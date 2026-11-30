@@ -11,15 +11,18 @@ but is new to the specific codebase. It covers reading the code, adapting it to
 this project's schema and units, and writing the verification test — not just
 getting an example to run.
 
-Every project listed was cloned and inspected directly; line counts and
-capability claims are measured, not taken from READMEs. Inspected at the state
-of each default branch, September 2026.
+The following is the historical September 2026 survey: line counts and
+capability observations refer to the inspected revisions. These effort ranges
+are planning estimates, not measured integration durations or guarantees.
+The November documentation reconciliation has not independently re-audited every
+external repository or re-executed its examples.
 
-**Licensing is not a constraint on this project** — the repository will adopt
-whatever licence the chosen dependencies require. §5 records what each project
-imposes so the final choice is made deliberately, but it is not a reason to
-prefer one tool over another. The real constraint is §6: the DOLFINx / legacy
-FEniCS split.
+**Licensing and compatibility are independent constraints.** Confirm the exact
+code, documentation, data and redistribution terms of every pinned dependency
+before incorporating it. Do not assume approval to relicense this repository,
+or that running a dependency in a separate process automatically removes its
+obligations. §5 is a historical starting point, not current legal clearance.
+§6 describes the other major constraint: the DOLFINx / legacy FEniCS split.
 
 ---
 
@@ -470,7 +473,7 @@ Two entries need care for different reasons:
 
 ## 6. The real constraint: DOLFINx vs legacy FEniCS
 
-This, not licensing, is the decision that shapes the project.
+Version compatibility and licensing both affect the integration decision.
 
 | Project | Stack |
 | --- | --- |
@@ -482,8 +485,9 @@ This, not licensing, is the decision that shapes the project.
 | **Maurini `damage-course` / VarFrac** | **legacy FEniCS** |
 
 Legacy FEniCS (2019.1) and DOLFINx are different codebases with incompatible
-APIs. The anisotropic phase-field work — the part most specific to FDM — sits
-entirely on the legacy side.
+APIs. Several anisotropic phase-field candidates in the historical survey are legacy
+implementations. Newer research examples in the corrected dossier are additional
+candidates, not verified drop-in FDM fracture solvers.
 
 Three options:
 
@@ -509,7 +513,15 @@ worst of both worlds.
 
 ---
 
-## 7. Recommended adoption order
+## 7. Historical recommended adoption order
+
+The list below preserves the earlier long-term research recommendation. It is
+not the current SOP critical path. For the revised parallel schedule, start with
+[the execution plan](sop/01_Software_Development_Plan.md), stable neutral-specimen
+capture/reduction, and the existing verified isotropic baseline. The
+[full dossier](sop/Research_Dossier/00_Index.md) documents newer candidate
+comparisons, including filaSim, fenics-constitutive and the Hageman reference.
+Reproduce bounded, pinned examples before integrating optional models.
 
 By value per hour, not by roadmap sequence:
 
