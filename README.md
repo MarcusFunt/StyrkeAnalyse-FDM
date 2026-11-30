@@ -5,6 +5,15 @@ strength and fracture predictions. The project will compare analytical statics,
 conventional isotropic FEM, homogenised orthotropic FEM, and eventually local
 G-code-informed material fields against measurements from printed specimens.
 
+## SO3A three-point bending
+
+[Run the flexural reduction](docs/sop/Flexure_Workflow.md) or use **Three-point
+bending** in the browser with the same native CSV and metadata sidecar. The
+[protocol](docs/sop/Flexure_Protocol.md) and [pilot sheet](docs/sop/Flexure_Pilot.md)
+describe the experimental profile and the evidence needed for laboratory results.
+The [findings ledger](docs/sop/Flexure_Findings_Disposition.md) tracks all 52
+readiness findings.
+
 ## What is implemented now
 
 The project separates three interactive development environments from the GUI,

@@ -1,0 +1,172 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from fdm_strength.flexure import reduce_flexure
+from fdm_strength.flexure_bundle import create_bundle, replay_bundle
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples/flexure"
+
+
+@pytest.fixture
+def golden():
+    return (EXAMPLE / "golden.csv").read_bytes(), json.loads((EXAMPLE / "golden.json").read_text())
+
+
+def values(result):
+    return {key: metric["value"] for key, metric in result["metrics"].items()}
+
+
+def test_golden_three_point_bend_and_signed_trace(golden):
+    result = reduce_flexure(*golden)
+    actual = values(result)
+    assert result["metadata"]["source_origin"] == "synthetic"
+    assert result["trace"][-1]["force_n"] == -900
+    assert result["conventional_target_mm"] == 6
+    assert result["metrics"]["peak_force_n"]["rows"] == [6]
+    assert result["metrics"]["modulus_mpa"]["rows"] == [3, 5]
+    assert actual["slope_n_per_mm"] == pytest.approx(29.296875, rel=1e-10)
+    assert actual["modulus_mpa"] == pytest.approx(3000, rel=1e-10)
+    assert actual["rigidity_n_mm2"] == pytest.approx(160000, rel=1e-10)
+    assert actual["peak_force_n"] == 120
+    assert actual["peak_moment_n_mm"] == 1920
+    assert actual["peak_nominal_stress_mpa"] == actual["flexural_strength_mpa"] == 72
+    assert actual["break_stress_mpa"] is actual["conventional_stress_mpa"] is None
+
+
+def test_early_stop_is_an_observed_peak_only(golden):
+    source, params = golden
+    params.pop("peak_event")
+    params["window"]["loading_end_row"] = 6
+    measured = values(reduce_flexure(source, params))
+    assert measured["peak_force_n"] == 120
+    assert measured["flexural_strength_mpa"] is None
+    assert measured["break_force_n"] is None
+
+
+def test_break_and_conventional_are_independent(golden):
+    source, params = golden
+    params.pop("peak_event")
+    params["window"]["stop_reason"] = "break"
+    params["break_event"] = {
+        "event_id": "break",
+        "row": 6,
+        "mode": "fracture",
+        "location": "midspan",
+        "evidence_id": "photo-01",
+    }
+    assert values(reduce_flexure(source, params))["break_stress_mpa"] == 72
+    params.pop("break_event")
+    params["window"].update(loading_end_row=7, stop_reason="conventional_deflection")
+    source = source.replace(b"4,120,3.8,3.8\n5,98,4,4", b"4,80,5,5\n5,100,7,7")
+    result = reduce_flexure(source, params)
+    assert result["metrics"]["conventional_force_n"]["value"] == 90
+    assert result["metrics"]["conventional_force_n"]["rows"] == [6, 7]
+    assert values(result)["flexural_strength_mpa"] is None
+
+
+def test_decimal_comma_native_preamble_and_signed_force_only(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params["machine"]["displacement_method"] = "force_only"
+    params["csv"].update(
+        header_line=2,
+        delimiter=";",
+        decimal=",",
+        time_column="Zeit",
+        force_column="Kraft",
+        force_unit="kN",
+        compression="negative",
+        direct_column=None,
+        crosshead_column=None,
+    )
+    params["window"].update(
+        contact_row=3, origin_row=3, loading_start_row=3, loading_end_row=5, stop_reason="break"
+    )
+    params["break_event"] = {
+        "event_id": "operator-evt-9",
+        "row": 5,
+        "mode": "separation",
+        "location": "support",
+        "evidence_id": "photo-2",
+    }
+    result = reduce_flexure(b"Preamble\r\nZeit;Kraft\r\n0;0,0\r\n1;-0,01\r\n2;-0,12\r\n", params)
+    assert result["trace"][-1]["row"] == 5
+    assert values(result)["break_stress_mpa"] == 72
+    assert values(result)["modulus_mpa"] is None
+    assert values(result)["conventional_stress_mpa"] is None
+
+
+def test_crosshead_correction_and_missing_calibration(golden):
+    source, params = golden
+    lines = source.decode().splitlines()
+    for i, line in enumerate(lines[1:], start=1):
+        time, force, direct, _ = line.split(",")
+        lines[i] = f"{time},{force},{direct},{float(direct) + 0.005 * float(force)}"
+    corrected = ("\n".join(lines) + "\n").encode()
+    params["machine"].update(
+        displacement_method="corrected_crosshead",
+        compliance_mm_per_n=0.005,
+        compliance_calibration_id="synthetic-reference",
+        compliance_residual_mm=0,
+    )
+    assert values(reduce_flexure(corrected, params))["modulus_mpa"] == pytest.approx(3000)
+    params["machine"]["compliance_calibration_id"] = None
+    result = reduce_flexure(corrected, params)
+    assert result["metrics"]["modulus_mpa"]["reason"] == "missing_fixture_compliance_evidence"
+    assert values(result)["peak_force_n"] == 120
+
+
+def test_gaps_reversals_and_wrong_test_type(golden):
+    source, params = golden
+    changed = source.replace(b"0.256,0.256", b"0.070,0.070")
+    result = reduce_flexure(changed, params)
+    assert result["metrics"]["modulus_mpa"]["reason"] == "displacement_reversal_in_chord"
+    changed = source.replace(b"2,7.5,", b"2,NaN,")
+    result = reduce_flexure(changed, params)
+    assert result["metrics"]["modulus_mpa"]["reason"] == "missing_or_interrupted_chord_samples"
+    assert result["metrics"]["peak_force_n"]["reason"] == "observed_samples_only_incomplete_loading"
+    with pytest.raises(ValueError, match="timestamps must increase"):
+        reduce_flexure(source.replace(b"2,7.5,", b"1,7.5,"), params)
+    with pytest.raises(ValueError, match="gauge_length_mm"):
+        reduce_flexure(source, {**params, "gauge_length_mm": 64})
+
+
+def test_immutable_bundle_replay_tampering_and_distinct_processing(golden, tmp_path):
+    source, params = golden
+    parameters = json.dumps(params).encode()
+    bundle = create_bundle(source, parameters, tmp_path)
+    assert create_bundle(source, parameters, tmp_path) == bundle
+    assert (bundle / "source.csv").read_bytes() == source
+    assert replay_bundle(bundle) == reduce_flexure(source, params)
+    changed = {**params, "exclusion_reason": "fixture misalignment"}
+    second = create_bundle(source, json.dumps(changed).encode(), tmp_path)
+    assert second != bundle
+    assert values(replay_bundle(second))["peak_force_n"] is None
+    (bundle / "source.csv").write_bytes(source + b" ")
+    with pytest.raises(ValueError, match="SHA-256"):
+        replay_bundle(bundle)
+
+
+def test_observed_nominal_moment_at_brittle_break_with_calibration(golden):
+    source, params = golden
+    params.pop("peak_event")
+    params["source_origin"] = "laboratory"
+    params["machine"].update(
+        displacement_method="force_only",
+        force_calibration_id="fixture-id",
+        force_min_n=1.0,
+        force_max_n=200.0,
+    )
+    params["window"].update(stop_reason="break", loading_end_row=6)
+    params["break_event"] = {
+        "event_id": "fixture-break",
+        "row": 6,
+        "mode": "synthetic fixture",
+        "location": "midspan",
+        "evidence_id": "fixture-image",
+    }
+    assert values(reduce_flexure(source, params))["break_stress_mpa"] == 72
+    params["machine"].pop("force_calibration_id")
+    assert values(reduce_flexure(source, params))["break_stress_mpa"] is None

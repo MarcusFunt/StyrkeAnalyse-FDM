@@ -198,3 +198,18 @@ Use the full preserved dossier and its source register as research authority; us
 
 - Revision D supersedes revision C for working documentation, not historical evidence. Prior archive remains unchanged. The source correction register is the explanation of edits. Dates remain targets; no new development completion claimed.
 - The user requested a separate GitHub branch; canonical active planning path is `docs/sop/` when published. Only an integrator may approve incompatible changes; agents append unique records instead of editing historical entries.
+
+### DEC-20261130-flexure-001 — Flexure-only SOP critical path
+
+- User authorization: merge the reviewed Revision D documentation into main and implement the attached 52 pre-implementation findings in a fresh branch.
+- Base: PR #14 merged at 7045d1ba79d91765da277e9dc7b2f31b495454a8. Main and docs/sop-revision-d were checked at the same commit before implementation.
+- Scope: the flexure-only SOP path takes precedence over the tensile, recorder and FEM ordering in the Revision D execution plan. The primary experiment compares dense flat and upright PLA. A pre-frozen sparse elastic holdout is conditional on available data and core leverage.
+- Contract owner: implementation integrator. The neutral specimen protocol, portable CLI, browser operation and stage replay use the same versioned reduction. Separate records capture protocol and fixture approvals, evidence and per-metric eligibility.
+- Status: see the [52-item disposition](Flexure_Findings_Disposition.md), [protocol](Flexure_Protocol.md) and [pilot sheet](Flexure_Pilot.md). Native exports, verified installed sensor records and the supervised pilot remain due.
+
+### TEST-20261130-flexure-001 — Local implementation and synthetic pipeline
+
+- Branch: feat/sop-flexure from 7045d1ba79d91765da277e9dc7b2f31b495454a8. Fixture: examples/flexure/golden.csv and golden.json. Trace includes a signed opposite-direction -900 N reading outside the loading window.
+- Commands: uv run --locked pytest -q (174 passed, 1 skipped for the container-backed isotropic solver), npm test --prefix frontend (57 passed), npm run build --prefix frontend (success), Ruff on touched Python and git diff --check.
+- Numerical evidence: 120 N, 1,920 N·mm and 72 MPa; chord 29.296875 N/mm, 160,000 N·mm² and 3,000 MPa. The backend integration test runs the actual experimental worker through a local harness and verifies exact source bytes and formal replay. The optional holdout and campaign tests each use marked synthetic data.
+- Browser/container evidence: local system Chromium was missing its executable and the Playwright download was denied. The GitHub verification workflow includes the new browser and Docker smoke checks. Local results establish software behavior and numerical correctness on the tested synthetic inputs.

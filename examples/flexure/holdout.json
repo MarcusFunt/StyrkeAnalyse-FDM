@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "campaign_id": "SYN-BEND",
+  "source_origin": "synthetic",
+  "sparse_protocol_id": "sop-flexure-sparse",
+  "sparse_protocol_version": "1",
+  "rate_mm_min": 2,
+  "force_levels_n": [4, 8, 10],
+  "coupons": [
+    {
+      "specimen_id": "SYN-HOLDOUT-01",
+      "print_run_id": "SYN-BATCH-HOLDOUT",
+      "configuration_id": "SYN-SPARSE-FLAT",
+      "orientation": "flat",
+      "width_mm": 10,
+      "depth_mm": 4,
+      "span_mm": 64,
+      "core_width_mm": 8.4,
+      "core_depth_mm": 2.4,
+      "infill_fraction": 0.3,
+      "section_evidence_id": "synthetic-section",
+      "inspection_id": "synthetic-midspan-inspection"
+    }
+  ]
+}

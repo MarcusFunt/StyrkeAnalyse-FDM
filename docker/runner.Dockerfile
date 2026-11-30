@@ -20,6 +20,8 @@ RUN groupadd --system --gid 10001 runner \
     && python -m pip install --no-cache-dir "pydantic==${PYDANTIC_VERSION}" "docker==${DOCKER_SDK_VERSION}"
 
 COPY src/fdm_strength/__init__.py /app/src/fdm_strength/__init__.py
+COPY src/fdm_strength/analytical.py /app/src/fdm_strength/analytical.py
+COPY src/fdm_strength/flexure.py /app/src/fdm_strength/flexure.py
 COPY src/fdm_strength/run_models.py /app/src/fdm_strength/run_models.py
 COPY src/fdm_strength/run_jobs.py /app/src/fdm_strength/run_jobs.py
 COPY src/fdm_strength/run_store.py /app/src/fdm_strength/run_store.py

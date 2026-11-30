@@ -319,3 +319,24 @@ test("shows scalar results and exact downloads when the field preview is corrupt
     await expect(page.getByRole("link", { name: new RegExp(artifactName.replaceAll(".", "\\.")) })).toBeVisible();
   }
 });
+
+test("reduce and reopen a three-point bending run", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Three-point bending" }).click();
+  await page.getByLabel("Native CSV").setInputFiles("../examples/flexure/golden.csv");
+  await page.getByLabel("Flexure metadata JSON").setInputFiles("../examples/flexure/golden.json");
+  await page.getByRole("button", { name: "Analyze flexure" }).click();
+  await expect(page.getByRole("heading", { name: "Flexure results for SYN-001" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("row", { name: /Observed peak nominal stress/ })).toContainText("72 MPa");
+  await expect(page.getByRole("row", { name: /Apparent flexural modulus/ })).toContainText("3,000 MPa");
+  const source = page.getByRole("link", { name: "Download native CSV" });
+  const response = await request.get((await source.getAttribute("href"))!);
+  expect(response.ok()).toBeTruthy();
+  expect((await response.text())).toContain("7,-900,3.5,3.5");
+  const id = await page.locator("p").filter({ hasText: /^Run ID / }).locator("code").innerText();
+  await page.reload();
+  await page.getByRole("button", { name: "Three-point bending" }).click();
+  await page.getByLabel("Saved run ID").fill(id);
+  await page.getByRole("button", { name: "Open run" }).click();
+  await expect(page.getByRole("heading", { name: "Flexure results for SYN-001" })).toBeVisible();
+});

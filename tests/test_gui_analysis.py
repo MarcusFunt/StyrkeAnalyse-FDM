@@ -635,3 +635,23 @@ def test_retention_policy_is_readable_and_bounded(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_tensile_peak_ignores_larger_opposite_sign_excursion():
+    from fdm_strength.gui_analysis import analyze_tensile_rows
+
+    result = analyze_tensile_rows(
+        [
+            {"force": 0, "position": 0},
+            {"force": 400, "position": 1},
+            {"force": -900, "position": 0},
+        ],
+        force_column="force",
+        displacement_column="position",
+        width_mm=10,
+        thickness_mm=4,
+        gauge_length_mm=50,
+    )
+    assert result["peak_force_n"] == 400
+    assert result["peak_force_row"] == 2
+    assert result["points"][-1]["force_n"] == -900
