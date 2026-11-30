@@ -220,3 +220,16 @@ Use the full preserved dossier and its source register as research authority; us
 - Locked Python suite: 176 passed, 1 skipped for the optional solver container. A 100,001-sample synthetic trace retained the last-row peak. Additional fixtures exercise reversals near seating, stable plateaus, nonlinearity and incomplete chord coverage.
 - Browser smoke: headless Chromium via Playwright, with the GUI proxy and production experimental-reduction entry point in a local stage harness. Uploaded golden.csv and golden.json, verified 72 MPa and 3,000 MPa, downloaded the original force excursion, then reopened the result by Run ID after a page reload. This supersedes the earlier browser-binary blocker. The harness replaces the Docker transport, which is checked separately in GitHub Actions.
 - CLI replay, campaign CSV/JSON/SVG export and sparse freeze commands ran on the golden fixture. The public Revision D ZIP passed ZIP integrity checks. No physical test or installed calibration data were supplied.
+
+### EVT-20261130-flexreview-001 — Flexure eligibility and portable evidence
+
+- Date: 2026-11-30T15:18:30+01:00. Base: `0afad123afa25649e149abb3ade76df3a44b686b`. The [Verify run on that base](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/46433462170) completed successfully, including browser and isolated stage checks.
+- Reducer 1.2 bounds material properties at the documented break, tests sampled chord support inside calibration range, requires an independently sampled interior chord point and qualifies the actual peak only with adequate displacement and peak-capture evidence. Observed force and documented break remain distinct metrics.
+- Campaign reporting requires a declared orientation pair with a matching measurement setup and packages replayable inputs. Sparse freezes record and enforce the corresponding dense measurement setup. Protocol, pilot instructions and live planning entry points reflect these rules.
+- Pending physical evidence: native flat and upright files, installed calibration and sampling checks, lab approval, hand checks against the pilot results and any optional physical holdout. The standalone replay and CI checks are software evidence.
+
+### TEST-20261130-flexreview-001 — Local regression and export verification
+
+- Implementation verified locally at commit `a0704feef01eaaeadd1d2cc6523854f751b7c41a`, tree `7d8e3cbc772d0a9bcb18cdf1dedb5bc0ee9b485a`. The fixture `examples/flexure/golden.csv` has SHA-256 `bc16d9483d04b899c015f9f542cd82f0a0bbfba2315e97648099a0e7e64bbc5a`.
+- PASS: `uv run --frozen pytest -q` (183 passed). SKIP: one solver-backed case that requires the configured isotropic solver image. PASS: Ruff check and format check for the changed Python files, `git diff --check`, `npm test --prefix frontend` (57 passed), and `npm run build --prefix frontend`.
+- PASS: `fdm-strength flexure`, `flexure-campaign --comparisons`, `flexure-replay` and `flexure-freeze` on the golden trace and a synthetic upright copy with the peak changed from 120 to 110 N. The portable bundle replay gave 72 MPa and 3,000 MPa. The declared orientation contrast gave −10 N. Campaign JSON SHA-256: `45b42dd286c20c2b872b2772b823d6a2f7db08ec6493ae69407185963ad98b32`. Archived Revision D manifest passed all 19 checks.

@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.1.0"
+REDUCER_VERSION = "1.2.0"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
@@ -175,6 +175,22 @@ class FlexureParameters(Record):
 
 def validate_flexure_parameters(parameters: dict) -> FlexureParameters:
     return FlexureParameters.model_validate(parameters)
+
+
+def measurement_setup(metadata: dict) -> dict:
+    machine = metadata["machine"]
+    return {
+        "span_mm": metadata["span_mm"],
+        **{
+            field: machine[field]
+            for field in (
+                "instrument_id",
+                "fixture_id",
+                "displacement_method",
+                "displacement_reference",
+            )
+        },
+    }
 
 
 @dataclass
@@ -425,8 +441,11 @@ def _measure_chord(
         highest = max(highest, d)
     if f2 <= f1:
         return "nonpositive_chord"
-    if not all(_within_force_range(f, settings) for f in (f1, f2)):
+    if not all(_within_force_range(point["force_n"], settings) for point in support):
         return "chord_force_outside_verified_range"
+    interior = [point for point in support if d1 + 1e-12 < point["deflection_mm"] < d2 - 1e-12]
+    if not interior:
+        return "insufficient_independent_chord_samples"
     span = d2 - d1
     error = machine.displacement_change_accuracy_mm
     if error is None and settings.source_origin == "laboratory":
@@ -471,8 +490,60 @@ def _record_force(
     )
 
 
+def _qualify_peak(
+    loading: list[dict],
+    settings: FlexureParameters,
+    conventional_mm: float,
+    conventional: tuple | None,
+) -> dict:
+    window, event = settings.window, settings.break_event
+    if window.stop_reason == "unload":
+        return _result_metric("MPa", reason="material_peak_not_confirmed")
+    # The first crossing's upper bracket may lie beyond the conventional limit.
+    eligible = loading if conventional is None else loading[: conventional[0] + 1]
+    if _gap(eligible, window.max_gap_s, deflection=True):
+        return _result_metric("MPa", reason="incomplete_peak_force_or_deflection")
+    if conventional is not None:
+        eligible = (
+            eligible[: conventional[0]]
+            if eligible[-1]["deflection_mm"] > conventional_mm + 1e-12
+            else eligible
+        )
+    candidate = max(eligible, key=lambda point: point["force_n"], default=None)
+    if candidate is None or not 0 <= candidate["deflection_mm"] <= conventional_mm + 1e-12:
+        return _result_metric("MPa", reason="peak_outside_verified_deflection_limit")
+    force, row = candidate["force_n"], candidate["row"]
+    if force <= 0 or not _within_force_range(force, settings):
+        return _result_metric("MPa", reason="peak_force_outside_verified_range")
+    if settings.source_origin == "laboratory" and not settings.machine.sampling_evidence_id:
+        return _result_metric("MPa", reason="peak_capture_unverified")
+    after = [point for point in eligible if point["row"] > row]
+    documented_drop = (
+        settings.peak_event is not None
+        and settings.peak_event.row == row
+        and len(after) >= 2
+        and all(
+            0 <= point["force_n"] <= force - window.force_drop_n
+            and _within_force_range(point["force_n"], settings)
+            for point in after[-2:]
+        )
+    )
+    documented_break = (
+        event is not None
+        and eligible[-1]["row"] == event.row
+        and (_within_force_range(eligible[-1]["force_n"], settings))
+    )
+    if not (documented_drop or documented_break):
+        return _result_metric("MPa", reason="material_peak_not_confirmed")
+    stress = three_point_bend_stress_mpa(
+        force, settings.span_mm, settings.width_mm, settings.depth_mm
+    )
+    return _result_metric("MPa", stress, rows=(row,))
+
+
 def _endpoints(
     loading: list[dict],
+    material_loading: list[dict],
     settings: FlexureParameters,
     metrics: dict,
     conventional_mm: float,
@@ -507,18 +578,18 @@ def _endpoints(
     deflection_verified = displacement_status is None and (
         settings.machine.endpoint_deflection_verified or settings.source_origin == "synthetic"
     )
-    endpoint_loading = (
-        loading if event is None else [point for point in loading if point["row"] <= event.row]
-    )
-    conventional = _crossing(endpoint_loading, conventional_mm) if deflection_verified else None
+    conventional = _crossing(material_loading, conventional_mm) if deflection_verified else None
     conventional_reason = displacement_status or "endpoint_deflection_unverified"
     if deflection_verified:
         conventional_reason = "endpoint_not_observed"
     if conventional is not None:
         index, force, rows = conventional
-        if _gap(endpoint_loading[: index + 1], window.max_gap_s, deflection=True):
+        if _gap(material_loading[: index + 1], window.max_gap_s, deflection=True):
             conventional_reason = "missing_or_interrupted_conventional_samples"
-        elif force < 0 or not _within_force_range(force, settings):
+        elif any(
+            point["force_n"] < 0 or not _within_force_range(point["force_n"], settings)
+            for point in material_loading[index + 1 - len(rows) : index + 1]
+        ):
             conventional_reason = "conventional_force_outside_verified_range"
         else:
             _record_force(metrics, "conventional", force, rows, settings)
@@ -526,58 +597,19 @@ def _endpoints(
     if conventional_reason:
         for key in ("conventional_force_n", "conventional_stress_mpa", "conventional_moment_n_mm"):
             metrics[key]["reason"] = conventional_reason
-    # A continuously increasing trace truncated by a stop is only an observed peak.
-    # A recorded stop to unload cannot independently prove a material peak.
-    peak_strength = None
-    if deflection_verified and not gap and window.stop_reason not in ("unload", "rig_fault"):
-        eligible = (
-            observed
-            if conventional is None
-            else [
-                point
-                for point in observed
-                if point["row"] <= endpoint_loading[conventional[0]]["row"]
-            ]
-        )
-        eligible = [
-            point
-            for point in eligible
-            if point["deflection_mm"] is not None
-            and 0 <= point["deflection_mm"] <= conventional_mm
-            and (event is None or point["row"] <= event.row)
-        ]
-        candidate = max(eligible, key=lambda point: point["force_n"], default=None)
-        if candidate is not None and _within_force_range(candidate["force_n"], settings):
-            after = [point for point in eligible if point["row"] > candidate["row"]]
-            falling = len(after) >= 2 and all(
-                point["force_n"] <= candidate["force_n"] - window.force_drop_n
-                for point in after[-2:]
-            )
-            documented = event is not None and any(point["row"] == event.row for point in eligible)
-            qualified_drop = (
-                falling
-                and settings.peak_event is not None
-                and settings.peak_event.row == candidate["row"]
-            )
-            if qualified_drop or documented:
-                peak_strength = candidate
-                value = (
-                    three_point_bend_stress_mpa(
-                        candidate["force_n"], settings.span_mm, settings.width_mm, settings.depth_mm
-                    )
-                    if candidate["force_n"]
-                    else 0.0
-                )
-                metrics["flexural_strength_mpa"] = _result_metric(
-                    "MPa", value, rows=(candidate["row"],)
-                )
+    strength = (
+        _qualify_peak(material_loading, settings, conventional_mm, conventional)
+        if deflection_verified
+        else _result_metric("MPa", reason=displacement_status or "endpoint_deflection_unverified")
+    )
+    metrics["flexural_strength_mpa"] = strength
     return {
         "stop_reason": window.stop_reason,
         "observed_peak_row": peak["row"] if peak else None,
         "observed_peak_time_s": peak["time_s"] if peak else None,
         "loading_has_gap": gap,
         "break_time_s": break_point["time_s"] if break_point else None,
-        "qualified_strength_row": peak_strength["row"] if peak_strength else None,
+        "qualified_strength_row": strength["rows"][0] if strength["rows"] else None,
     }
 
 
@@ -607,8 +639,12 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
         for metric in metrics.values():
             metric["reason"] = excluded
     else:
-        endpoints = _endpoints(loading, settings, metrics, conventional_mm, displacement_status)
-        _chord(loading, settings, chord_targets, displacement_status, metrics)
+        material_end = settings.break_event.row if settings.break_event else window.loading_end_row
+        material_loading = [point for point in loading if point["row"] <= material_end]
+        endpoints = _endpoints(
+            loading, material_loading, settings, metrics, conventional_mm, displacement_status
+        )
+        _chord(material_loading, settings, chord_targets, displacement_status, metrics)
     metadata = settings.model_dump(mode="json")
     raw_sha256 = hashlib.sha256(source).hexdigest()
     identity = canonical_json([REDUCER_VERSION, raw_sha256, metadata])

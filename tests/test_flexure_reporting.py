@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from fdm_strength.flexure_bundle import create_bundle
+from fdm_strength.flexure_bundle import create_bundle, replay_bundle
 from fdm_strength.flexure_campaign import campaign_report, write_campaign
 from fdm_strength.flexure_prediction import (
     Section,
@@ -16,6 +16,14 @@ from fdm_strength.flexure_prediction import (
 )
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/flexure"
+COMPARISONS = [
+    {
+        "campaign_id": "SYN-BEND",
+        "flat_configuration_id": "SYN-DENSE-FLAT",
+        "upright_configuration_id": "SYN-DENSE-UP",
+        "evidence_id": "matched-fixture-and-recipe",
+    }
+]
 
 
 @pytest.fixture
@@ -41,19 +49,56 @@ def test_campaign_links_figures_counts_and_uncertainty(setup_bundles, tmp_path):
         ).encode(),
         tmp_path,
     )
-    report, _ = campaign_report([first, second], {"depth_mm": 0.02})
+    report, _ = campaign_report([first, second], {"depth_mm": 0.02}, COMPARISONS)
     contrast = next(row for row in report["contrasts"] if row["metric"] == "peak_force_n")
     assert contrast["upright_minus_flat"] == -10
+    assert contrast["comparison_evidence_id"] == COMPARISONS[0]["evidence_id"]
     assert all(row["n_print_runs"] == 1 for row in report["groups"])
     test_row = next(row for row in report["groups"] if row["metric"] == "break_force_n")
     assert test_row["n_valid"] == 0 and test_row["sample_sd"] is None
     assert len(report["geometry_sensitivity"]) == 2
     output = tmp_path / "report"
-    write_campaign([first, second], output)
+    write_campaign([first, second], output, comparisons=COMPARISONS)
     assert len(list(output.glob("*.svg"))) == 2
     assert "trace_figure" in (output / "specimen-metrics.csv").read_text()
+    portable = json.loads((output / "campaign.json").read_bytes())
+    for processing_id, evidence in portable["specimen_evidence"].items():
+        replayed = replay_bundle(output / evidence["bundle"])
+        assert replayed["processing_id"] == processing_id
+        assert replayed["metadata"] == evidence["metadata"]
+        assert (
+            "analytical.py"
+            in json.loads((output / evidence["bundle"] / "manifest.json").read_bytes())[
+                "reducer_sources"
+            ]
+        )
+    assert campaign_report([first, second])[0]["contrasts"] == []
     with pytest.raises(ValueError, match="duplicate specimen_id"):
         campaign_report([first, first])
+
+
+@pytest.mark.parametrize("change", [{"span_mm": 60}, {"fixture_id": "different-fixture"}])
+def test_campaign_retains_groups_but_blocks_unmatched_setup(setup_bundles, tmp_path, change):
+    source, params, first = setup_bundles
+    params.update(
+        specimen_id="SYN-UP",
+        raw_run_id="SYN-UP-RAW",
+        orientation="upright",
+        configuration_id="SYN-DENSE-UP",
+    )
+    if "span_mm" in change:
+        params.update(change)
+    else:
+        params["machine"].update(change)
+    second = create_bundle(
+        source.replace(b"4,120", b"4,110"), json.dumps(params).encode(), tmp_path
+    )
+    report, _ = campaign_report([first, second], comparisons=COMPARISONS)
+    assert {group["orientation"] for group in report["groups"]} == {"flat", "upright"}
+    assert report["contrasts"] == []
+    assert report["unmatched_comparisons"] == [
+        {**COMPARISONS[0], "reason": "missing_pair_or_different_measurement_setup"}
+    ]
 
 
 def test_holdout_predeclared_geometry_model_baselines_and_error(setup_bundles, tmp_path):
@@ -88,6 +133,16 @@ def test_holdout_predeclared_geometry_model_baselines_and_error(setup_bundles, t
         evaluate_holdout({**frozen, "score": "changed"}, expected, [holdout])
     with pytest.raises(ValueError, match="independently acquired"):
         evaluate_holdout(frozen, expected, [dense])
+    incompatible = json.loads((holdout / "parameters.json").read_bytes())
+    incompatible["machine"]["displacement_reference"] = "measured by actuator"
+    different = create_bundle(
+        (holdout / "source.csv").read_bytes(), json.dumps(incompatible).encode(), tmp_path
+    )
+    with pytest.raises(ValueError, match="frozen measurement setup"):
+        evaluate_holdout(frozen, expected, [different])
+    plan["coupons"][0]["span_mm"] = 60
+    with pytest.raises(ValueError, match="support span"):
+        freeze_holdout(plan, [dense])
 
 
 def test_ideal_beam_statics_and_shell_limiting_cases():

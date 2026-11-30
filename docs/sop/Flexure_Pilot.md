@@ -17,6 +17,13 @@ Target a supervised pilot or confirm fallback access by Friday 4 December. Revie
 
 A nominal 42–200 N range follows from assuming 25–120 MPa strength on the proposed geometry. Benwood's 103.3 MPa gives about 172 N on that geometry as a numerical illustration. Use the independently confirmed installed equipment limits. A 10 Hz ramp at 2 mm/min has about 3.3 µm crosshead travel per sample. A sudden fracture needs a separate capture check. [ISO 7500-1](https://www.iso.org/standard/72572.html) · [Benwood et al.](https://pubs.acs.org/doi/abs/10.1021/acsomega.8b00129)
 
+## Map the native export
+
+1. Copy the original export byte-for-byte and hash it with `fdm-strength inspect ORIGINAL.csv`. Copy the [example sidecar](../../examples/flexure/golden.json) for that acquisition. Set `source_origin` to `laboratory` for an actual lab run. Replace the specimen, campaign, print, recipe and evidence IDs and the measured dimensions and rate.
+2. Inspect the header and first samples. Set CSV encoding, one-based header line, delimiter, decimal mark, exact column names, units and directions from the export documentation. Map direct and crosshead channels individually. Compare normalized force and displacement signs and magnitudes with the machine readout.
+3. Record installed instrument and fixture IDs and link the lab calibration records. Keep the channel, setup, accepted date, applicable range and change accuracy, reference observations, uncertainty and reviewer with those records. For corrected crosshead, retain the independent compliance result and residual. Leave missing or unapproved evidence fields empty. Record peak-capture evidence separately.
+4. Map tare, contact, deflection origin, loading bounds and event evidence to one-based physical file rows. The break row represents the documented pre-drop force. Record any ambiguous export or operator annotations and review both reductions with the original files and evidence.
+
 ## Acceptance
 
 1. Obtain one native export for each pilot orientation, preferably including seating and unload. Preserve the original in a separate archive with an evidence sheet and the source digest. Confirm timestamp order, force/displacement units and sign, and map event annotations to original rows. At 1 kHz a 180-second acquisition contains roughly 180,000 samples. If the native file exceeds current import limits of 24 MiB or 500,000 samples, preserve the native file and validate a separately documented view with source linkage and intact peaks and chord brackets.

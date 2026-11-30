@@ -69,6 +69,9 @@ def flexure_campaign(
     width_step_mm: float | None = None,
     depth_step_mm: float | None = None,
     span_step_mm: float | None = None,
+    comparisons: Path | None = typer.Option(
+        None, help="JSON list of explicitly matched orientation configurations."
+    ),
 ) -> None:
     """Export specimen-level results, group statistics and traces from sealed bundles."""
     from fdm_strength.flexure_campaign import write_campaign
@@ -83,7 +86,8 @@ def flexure_campaign(
         if step is not None
     }
     try:
-        write_campaign(bundles, output_directory, steps)
+        declared = json.loads(comparisons.read_bytes()) if comparisons else None
+        write_campaign(bundles, output_directory, steps, declared)
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(output_directory.resolve())

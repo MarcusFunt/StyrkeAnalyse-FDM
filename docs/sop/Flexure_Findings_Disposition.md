@@ -2,6 +2,8 @@
 
 The ledger follows the 52 pre-implementation findings. **Implemented** means the branch supplies the software or documented procedure. **Lab evidence due** means the procedure is in place and a real observation, calibration or approval is outstanding. Synthetic data are labelled in the fixture and derived outputs.
 
+The [review follow-up](04_Development_Log.md#evt-20261130-flexreview-001--flexure-eligibility-and-portable-evidence) tightens P04 and V02–V04 with a pre-break chord, independently sampled interior point, force-range checks at measured anchors and complete peak evidence. S02, C09 and V07 use declared orientation pairs, matched setup and portable specimen bundles. S06 and V06 freeze and verify the holdout setup. The [active plan](01_Software_Development_Plan.md) addresses P01. The [pilot mapping procedure](Flexure_Pilot.md#map-the-native-export) prepares C05 and V08 for the first exports. Lab evidence remains pending for method approval, installed calibration, physical measurements, equipment access and optional holdout data.
+
 | ID | Disposition |
 | --- | --- |
 | P01 | Implemented. The flexure-only critical path supersedes the tensile-first execution plan in the living log and workflow. |

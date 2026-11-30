@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from fdm_strength import analytical, flexure
 from fdm_strength.flexure import MAX_SOURCE_BYTES, canonical_json, reduce_flexure
 
 FILES = ("source.csv", "parameters.json", "result.json")
@@ -31,6 +32,12 @@ def create_bundle(source: bytes, parameters_bytes: bytes, output_root: Path) -> 
         "schema_version": 1,
         "processing_id": result["processing_id"],
         "reducer_version": result["reducer_version"],
+        "reducer_sources": _fingerprints(
+            {
+                "flexure.py": Path(flexure.__file__).read_bytes(),
+                "analytical.py": Path(analytical.__file__).read_bytes(),
+            }
+        ),
         "files": _fingerprints(files),
     }
     output_root.mkdir(parents=True, exist_ok=True)
@@ -77,6 +84,12 @@ def read_bundle(directory: Path) -> tuple[bytes, dict, dict]:
 
 def replay_bundle(directory: Path) -> dict:
     source, parameters, result = read_bundle(directory)
+    if result["reducer_version"] != flexure.REDUCER_VERSION:
+        raise ValueError(
+            f"bundle requires reducer {result['reducer_version']}; "
+            f"installed reducer is {flexure.REDUCER_VERSION}. "
+            "Use the recorded revision for replay or reduce the archived inputs into a new bundle."
+        )
     replay = reduce_flexure(source, parameters)
     if canonical_json(result) != canonical_json(replay):
         raise ValueError("flexure scientific replay differs from the archived result")

@@ -6,21 +6,39 @@ import csv
 from collections import defaultdict
 from html import escape
 from pathlib import Path
+from shutil import copyfile
 from statistics import mean, stdev
+from tempfile import TemporaryDirectory
 
-from fdm_strength.flexure import canonical_json, reduce_flexure
-from fdm_strength.flexure_bundle import read_bundle
+from pydantic import TypeAdapter
 
-STRATUM = (
+from fdm_strength.flexure import Record, Text, canonical_json, measurement_setup, reduce_flexure
+from fdm_strength.flexure_bundle import FILES, replay_bundle
+
+METADATA_STRATUM = (
     "campaign_id",
     "source_origin",
     "protocol_id",
     "protocol_version",
     "profile",
     "rate_mm_min",
+)
+STRATUM = (
+    *METADATA_STRATUM,
     "displacement_method",
+    "displacement_reference",
+    "span_mm",
+    "instrument_id",
+    "fixture_id",
 )
 GROUP = (*STRATUM, "orientation", "configuration_id")
+
+
+class OrientationComparison(Record):
+    campaign_id: Text
+    flat_configuration_id: Text
+    upright_configuration_id: Text
+    evidence_id: Text
 
 
 def measurement_sensitivity(
@@ -66,10 +84,25 @@ def _summary(rows: list[dict]) -> dict:
     }
 
 
-def campaign_report(bundles: list[Path], dimension_steps_mm: dict[str, float] | None = None):
+def campaign_report(
+    bundles: list[Path],
+    dimension_steps_mm: dict[str, float] | None = None,
+    comparisons: list[dict] | None = None,
+):
     """Return one row per specimen/metric, aggregate tables, and the verified traces."""
     if not bundles:
         raise ValueError("provide at least one flexure bundle")
+    declared = {}
+    supplied = [] if comparisons is None else comparisons
+    for comparison in TypeAdapter(list[OrientationComparison]).validate_python(supplied):
+        key = (
+            comparison.campaign_id,
+            comparison.flat_configuration_id,
+            comparison.upright_configuration_id,
+        )
+        if key in declared:
+            raise ValueError(f"duplicate orientation comparison {key}")
+        declared[key] = comparison.evidence_id
     identifiers: dict[str, set] = {
         field: set() for field in ("specimen_id", "raw_run_id", "raw_sha256", "processing_id")
     }
@@ -77,11 +110,9 @@ def campaign_report(bundles: list[Path], dimension_steps_mm: dict[str, float] | 
     grouped = defaultdict(list)
     traces = []
     uncertainty = {}
+    evidence = {}
     for directory in bundles:
-        source, parameters, saved = read_bundle(directory)
-        result = reduce_flexure(source, parameters)
-        if canonical_json(saved) != canonical_json(result):
-            raise ValueError(f"{directory} does not reproduce its archived result")
+        result = replay_bundle(directory)
         metadata = result["metadata"]
         keyspace = (metadata["campaign_id"], metadata["source_origin"])
         for field, seen in identifiers.items():
@@ -92,7 +123,7 @@ def campaign_report(bundles: list[Path], dimension_steps_mm: dict[str, float] | 
         identity = {
             key: metadata[key]
             for key in (
-                *STRATUM[:-1],
+                *METADATA_STRATUM,
                 "orientation",
                 "configuration_id",
                 "specimen_id",
@@ -100,17 +131,25 @@ def campaign_report(bundles: list[Path], dimension_steps_mm: dict[str, float] | 
                 "raw_run_id",
             )
         }
-        identity["displacement_method"] = metadata["machine"]["displacement_method"]
+        identity.update(measurement_setup(metadata))
         identity.update(
             processing_id=result["processing_id"],
             raw_sha256=result["raw_sha256"],
-            bundle=str(directory),
+            bundle=f"evidence/{result['processing_id']}",
             exclusion_reason=result["exclusion_reason"],
+            reducer_version=result["reducer_version"],
         )
+        evidence[result["processing_id"]] = {
+            "bundle": identity["bundle"],
+            "raw_sha256": result["raw_sha256"],
+            "reducer_version": result["reducer_version"],
+            "metadata": metadata,
+            "quality_flags": result["quality_flags"],
+        }
         traces.append((identity, result))
         if dimension_steps_mm:
             uncertainty[result["processing_id"]] = measurement_sensitivity(
-                source, parameters, result, dimension_steps_mm
+                (directory / "source.csv").read_bytes(), metadata, result, dimension_steps_mm
             )
         for metric, entry in result["metrics"].items():
             row = {
@@ -134,25 +173,46 @@ def campaign_report(bundles: list[Path], dimension_steps_mm: dict[str, float] | 
             group
         )
     contrasts = []
+    matched = set()
     for key, comparable in strata.items():
-        flat = [group for group in comparable if group["orientation"] == "flat"]
-        upright = [group for group in comparable if group["orientation"] == "upright"]
-        if len(flat) == len(upright) == 1 and all(group["n_valid"] for group in (*flat, *upright)):
-            contrasts.append(
-                {
-                    **dict(zip((*STRATUM, "metric", "unit"), key)),
-                    "flat_configuration": flat[0]["configuration_id"],
-                    "upright_configuration": upright[0]["configuration_id"],
-                    "upright_minus_flat": upright[0]["mean"] - flat[0]["mean"],
-                }
-            )
+        available = {
+            (group["orientation"], group["configuration_id"]): group for group in comparable
+        }
+        for pair, evidence_id in declared.items():
+            campaign_id, flat_id, upright_id = pair
+            flat = available.get(("flat", flat_id))
+            upright = available.get(("upright", upright_id))
+            if campaign_id != key[0] or flat is None or upright is None:
+                continue
+            matched.add(pair)
+            if flat["n_valid"] and upright["n_valid"]:
+                contrasts.append(
+                    {
+                        **dict(zip((*STRATUM, "metric", "unit"), key)),
+                        "flat_configuration": flat_id,
+                        "upright_configuration": upright_id,
+                        "comparison_evidence_id": evidence_id,
+                        "upright_minus_flat": upright["mean"] - flat["mean"],
+                    }
+                )
     return (
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "specimen_metrics": rows,
             "groups": groups,
             "contrasts": contrasts,
+            "unmatched_comparisons": [
+                {
+                    "campaign_id": pair[0],
+                    "flat_configuration_id": pair[1],
+                    "upright_configuration_id": pair[2],
+                    "evidence_id": declared[pair],
+                    "reason": "missing_pair_or_different_measurement_setup",
+                }
+                for pair in sorted(declared.keys() - matched)
+            ],
             "geometry_sensitivity": uncertainty,
+            "specimen_evidence": evidence,
         },
         traces,
     )
@@ -216,18 +276,36 @@ def _draw_trace(path: Path, identity: dict, result: dict) -> None:
 
 
 def write_campaign(
-    bundles: list[Path], output: Path, steps: dict[str, float] | None = None
+    bundles: list[Path],
+    output: Path,
+    steps: dict[str, float] | None = None,
+    comparisons: list[dict] | None = None,
 ) -> None:
-    report, traces = campaign_report(bundles, steps)
-    output.mkdir(parents=True, exist_ok=False)
-    for identity, result in traces:
-        filename = f"{identity['processing_id']}.svg"
-        _draw_trace(output / filename, identity, result)
+    if output.exists():
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as temporary:
+        staging = Path(temporary) / "campaign"
+        evidence = staging / "evidence"
+        evidence.mkdir(parents=True)
+        copies = [evidence / str(index) for index in range(len(bundles))]
+        for bundle, copy in zip(bundles, copies, strict=True):
+            copy.mkdir()
+            for name in (*FILES, "manifest.json"):
+                copyfile(bundle / name, copy / name)
+        report, traces = campaign_report(copies, steps, comparisons)
+        figures = {}
+        for copy, (identity, result) in zip(copies, traces, strict=True):
+            copy.rename(staging / identity["bundle"])
+            processing_id = identity["processing_id"]
+            filename = f"{processing_id}.svg"
+            _draw_trace(staging / filename, identity, result)
+            figures[processing_id] = filename if (staging / filename).is_file() else None
         for row in report["specimen_metrics"]:
-            if row["processing_id"] == identity["processing_id"]:
-                row["trace_figure"] = filename if (output / filename).is_file() else None
-    (output / "campaign.json").write_bytes(canonical_json(report))
-    _write_csv(output / "specimen-metrics.csv", report["specimen_metrics"])
-    _write_csv(output / "group-metrics.csv", report["groups"])
-    if report["contrasts"]:
-        _write_csv(output / "orientation-contrasts.csv", report["contrasts"])
+            row["trace_figure"] = figures[row["processing_id"]]
+        (staging / "campaign.json").write_bytes(canonical_json(report))
+        _write_csv(staging / "specimen-metrics.csv", report["specimen_metrics"])
+        _write_csv(staging / "group-metrics.csv", report["groups"])
+        if report["contrasts"]:
+            _write_csv(staging / "orientation-contrasts.csv", report["contrasts"])
+        staging.rename(output)

@@ -12,7 +12,14 @@ from typing import Annotated, Literal
 import numpy as np
 from pydantic import Field, model_validator
 
-from fdm_strength.flexure import Nonnegative, Positive, Record, Text, canonical_json
+from fdm_strength.flexure import (
+    Nonnegative,
+    Positive,
+    Record,
+    Text,
+    canonical_json,
+    measurement_setup,
+)
 from fdm_strength.flexure_bundle import replay_bundle
 
 MODEL_VERSION = "shell-core-proportional-v1"
@@ -143,8 +150,8 @@ def freeze_holdout(plan: dict, calibration: list[Path]) -> dict:
                 "configuration_id": meta["configuration_id"],
                 "protocol_id": meta["protocol_id"],
                 "protocol_version": meta["protocol_version"],
-                "displacement_method": meta["machine"]["displacement_method"],
                 "span_mm": meta["span_mm"],
+                "measurement_setup": measurement_setup(meta),
                 "modulus_mpa": modulus["value"],
             }
         )
@@ -159,7 +166,7 @@ def freeze_holdout(plan: dict, calibration: list[Path]) -> dict:
                 row["configuration_id"],
                 row["protocol_id"],
                 row["protocol_version"],
-                row["displacement_method"],
+                canonical_json(row["measurement_setup"]),
             )
             for row in candidates
         }
@@ -167,6 +174,9 @@ def freeze_holdout(plan: dict, calibration: list[Path]) -> dict:
             raise ValueError(
                 "dense calibration must use comparable method and recipe per orientation"
             )
+        setup = candidates[0]["measurement_setup"]
+        if coupon.span_mm != setup["span_mm"]:
+            raise ValueError("holdout support span must match the dense calibration setup")
         modulus_values = [row["modulus_mpa"] for row in candidates]
         modulus = mean(modulus_values)
         predictions[coupon.specimen_id] = {
@@ -178,6 +188,7 @@ def freeze_holdout(plan: dict, calibration: list[Path]) -> dict:
                 max(row["span_mm"] for row in candidates),
             ],
             "dense_sample_sd_mpa": stdev(modulus_values) if len(modulus_values) > 1 else None,
+            "measurement_setup": setup,
         }
     freeze = {
         "model_version": MODEL_VERSION,
@@ -217,6 +228,8 @@ def evaluate_holdout(frozen: dict, expected_sha256: str, outcomes: list[Path]) -
     ):
         raise ValueError("holdout manifest differs from the recorded freeze")
     plan = HoldoutPlan.model_validate(payload["plan"])
+    if any("measurement_setup" not in prediction for prediction in payload["predictions"].values()):
+        raise ValueError("holdout freeze predates measurement setup; freeze again before review")
     coupons = {coupon.specimen_id: coupon for coupon in plan.coupons}
     seen = set()
     calibration_hashes = {row["raw_sha256"] for row in payload["calibration"]}
@@ -256,6 +269,8 @@ def evaluate_holdout(frozen: dict, expected_sha256: str, outcomes: list[Path]) -
             "sparse",
         ):
             raise ValueError(f"holdout {specimen} differs from its frozen specimen/protocol")
+        if measurement_setup(meta) != payload["predictions"][specimen]["measurement_setup"]:
+            raise ValueError(f"holdout {specimen} differs from its frozen measurement setup")
         metric = result["metrics"]["rigidity_n_mm2"]
         actual = metric["value"] if metric["reason"] is None else None
         row = {

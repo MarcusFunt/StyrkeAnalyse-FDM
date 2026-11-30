@@ -220,3 +220,83 @@ def test_recording_past_legacy_row_limit_preserves_late_peak(golden):
     assert len(result["trace"]) == 100_001
     assert values(result)["peak_force_n"] == 120
     assert result["metrics"]["peak_force_n"]["rows"] == [100_002]
+
+
+@pytest.mark.parametrize("break_row, eligible", [(3, False), (5, True)])
+def test_modulus_uses_only_samples_through_documented_break(golden, break_row, eligible):
+    source, params = golden
+    params.pop("peak_event")
+    params["window"]["stop_reason"] = "break"
+    params["break_event"] = {
+        "event_id": "break",
+        "row": break_row,
+        "mode": "fracture",
+        "location": "midspan",
+        "evidence_id": "photo",
+    }
+    result = reduce_flexure(source, params)
+    assert result["trace"][-1]["force_n"] == -900
+    assert result["metrics"]["peak_force_n"]["value"] == 120
+    modulus = result["metrics"]["modulus_mpa"]
+    if eligible:
+        assert modulus["value"] == pytest.approx(3000)
+        assert modulus["rows"] == [3, 5]
+    else:
+        assert modulus["value"] is None
+        assert modulus["reason"] == "chord_not_covered"
+
+
+def test_missing_peak_displacement_preserves_break_but_cannot_replace_peak(golden):
+    source, params = golden
+    params["window"]["stop_reason"] = "break"
+    params["break_event"] = {
+        "event_id": "break",
+        "row": 7,
+        "mode": "fracture",
+        "location": "midspan",
+        "evidence_id": "photo",
+    }
+    result = reduce_flexure(source.replace(b"4,120,3.8,3.8", b"4,120,,3.8"), params)
+    assert values(result)["peak_force_n"] == 120
+    assert values(result)["break_force_n"] == 98
+    assert values(result)["flexural_strength_mpa"] is None
+    assert result["metrics"]["flexural_strength_mpa"]["reason"] == (
+        "incomplete_peak_force_or_deflection"
+    )
+    assert values(result)["modulus_mpa"] == pytest.approx(3000)
+
+
+def test_lab_chord_checks_sampled_anchors_and_peak_capture(golden):
+    source, params = golden
+    params["source_origin"] = "laboratory"
+    params["machine"].update(
+        force_calibration_id="load-cell",
+        force_min_n=2,
+        force_max_n=200,
+        displacement_calibration_id="gauge",
+        displacement_change_accuracy_mm=0.001,
+        endpoint_deflection_verified=True,
+    )
+    unverified = reduce_flexure(source, params)
+    assert values(unverified)["modulus_mpa"] == pytest.approx(3000)
+    assert values(unverified)["peak_force_n"] == 120
+    assert unverified["metrics"]["flexural_strength_mpa"]["reason"] == "peak_capture_unverified"
+    params["machine"]["sampling_evidence_id"] = "fixture-peak-capture"
+    assert values(reduce_flexure(source, params))["flexural_strength_mpa"] == 72
+    source = source.replace(
+        b"1,2.5,0.08533333333333333,0.08533333333333333",
+        b"1,1.25,0.04266666666666667,0.04266666666666667",
+    )
+    assert reduce_flexure(source, params)["metrics"]["modulus_mpa"]["reason"] == (
+        "chord_force_outside_verified_range"
+    )
+
+
+def test_single_interpolation_interval_cannot_support_chord(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params["window"]["loading_end_row"] = 3
+    source = b"time_s,force_N,midspan_mm,crosshead_mm\n0,0,0,0\n1,20,0.68267,0.68267\n"
+    metric = reduce_flexure(source, params)["metrics"]["modulus_mpa"]
+    assert metric["value"] is None
+    assert metric["reason"] == "insufficient_independent_chord_samples"
