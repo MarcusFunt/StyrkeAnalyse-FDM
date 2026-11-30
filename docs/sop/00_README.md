@@ -6,6 +6,7 @@
 
 - [Current project state](Current_Project_State.md)
 - [Software development plan](01_Software_Development_Plan.md)
+- [Pre-hardware test-data policy and external archive](Pre_Hardware_Test_Data_Policy.md) — mandatory reading, software testing only
 - [Codex pre-hardware verification prompt](Codex_Pre_Hardware_Verification_Prompt.md) — prepared, not executed; [38-recommendation traceability](Prompt_Review_Traceability.md)
 - [Parallel computational research track](Computational_Research_Track.md) — active research, separately assigned
 - [Prompt B: acquisition/calibration task brief](Codex_Acquisition_Calibration_Task_Brief.md) and [Prompt C: computational research task brief](Codex_Computational_Research_Task_Brief.md) — prepared, not executed

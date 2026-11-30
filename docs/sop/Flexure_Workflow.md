@@ -1,6 +1,6 @@
 # Flexure workflow
 
-> **Current phase:** the workflow below is implemented, not newly executed in this documentation revision. Run it on independent synthetic fixtures only when the [verification prompt](Codex_Pre_Hardware_Verification_Prompt.md) is assigned. Native laboratory files and physical pilot are future work. The reducer expects engineering-valued channels; mapping/unit normalization is not raw sensor calibration. Both displacement channels currently share a unit and sign declaration. See [current state](Current_Project_State.md).
+> **Current phase:** the workflow below is implemented, not newly executed in this documentation revision. When the [verification prompt](Codex_Pre_Hardware_Verification_Prompt.md) is assigned, use independent synthetic fixtures and the owner's external published replay archive. See [test-data policy](Pre_Hardware_Test_Data_Policy.md) for permissive, segregated software exercising; neither is actual SOP evidence. Native laboratory files and physical pilot are future work. The reducer expects engineering-valued channels; mapping/unit normalization is not raw sensor calibration. Both displacement channels currently share a unit and sign declaration. See [current state](Current_Project_State.md).
 
 The active SOP path is [three-point bending](Flexure_Protocol.md). The [pilot checklist](Flexure_Pilot.md) is the physical acceptance gate. The Revision D archive and its milestone PDF describe the earlier tensile-first ordering. Current sequencing is in the append-only [development log](04_Development_Log.md).
 
@@ -17,6 +17,10 @@ Use the actual directory printed by the first command in place of PROCESSING_ID.
 The processing ID depends on raw data SHA-256, reducer version and validated parameters. The bundle manifest records the reducer and analytical source fingerprints. Keep the source revision with CLI output. The formal runner records its exact Git commit and dependency lock with the stage inputs. Use the original reducer revision to replay older bundles. To apply current eligibility rules to old data, create a new bundle from the archived CSV and sidecar. Preserve both processing IDs.
 
 Open **Three-point bending** in the GUI, choose the same native CSV and sidecar, and reopen finished analyses by Run ID. Download the original CSV and the full result trace with its evidence rows. Use the [pilot mapping procedure](Flexure_Pilot.md#map-the-native-export) to prepare a real sidecar. Each acquisition has its own raw-run ID, repeat analyses keep the same physical specimen ID, and the print batch has its own ID.
+
+## External software-test replay
+
+Follow [Pre_Hardware_Test_Data_Policy.md](Pre_Hardware_Test_Data_Policy.md). The five published Baker replay CSVs are available on the owner's computer. Use their actual nominal geometry and declared travel proxy for non-qualifying test previews/calculations; preserve the unknown fields and source records. Exercise all available GUI, import, plotting, reporting and replay paths even if the dataset is not scientifically qualified. Where the current software blocks exploratory results, verify the strict rejection and report the missing permissive test feature; use supported isolated test paths or a segregated harness rather than falsely approving physical data. No archive or derived outputs belong in the actual SOP.
 
 ## Campaign reporting
 

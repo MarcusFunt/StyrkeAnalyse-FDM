@@ -1,6 +1,6 @@
 # Supervised flexure pilot and evidence sheet
 
-> **Future physical gate, not a prerequisite for current software verification.** The machine is not built and native exports/approved calibration records are unavailable. Use isolated synthetic cases for the [pre-hardware verification task](Codex_Pre_Hardware_Verification_Prompt.md); do not promote laboratory-flagged test fixtures into the real dataset. Once approved hardware or fallback is available, follow this sheet. Current targets are in [active timeline](03_Active_Timeline_and_Milestones.md).
+> **Future physical gate, not a prerequisite for current software verification.** The machine is not built and native exports/approved calibration records are unavailable. Use isolated synthetic and external published cases for the [pre-hardware verification task](Codex_Pre_Hardware_Verification_Prompt.md), under the [test-data policy](Pre_Hardware_Test_Data_Policy.md). They need not meet these physical pilot criteria to exercise software. Do not promote test-only records or their outputs into the real dataset or SOP. Once approved hardware or fallback is available, follow this sheet. Current targets are in [active timeline](03_Active_Timeline_and_Milestones.md).
 
 **Status** · Lab access, installed calibration and physical measurements pending.
 

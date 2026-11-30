@@ -46,3 +46,5 @@ All 38 recommendations from the 30 November prompt review are incorporated in [t
 The prompt is prepared for later explicit assignment; no instruction in it has been executed by this documentation change.
 
 Revision E/v1.3 retains all R01–R38 requirements for Prompt A. The active parallel computational research track and separate B/C task briefs do not expand or execute Prompt A.
+
+Revision E/v1.4 retains R01–R38 and adds DEC-20261130-testdata-001: §3a and §7 of Prompt A cover the external archive, permissive isolated non-qualifying software exercises and evidence segregation. See [test-data policy](Pre_Hardware_Test_Data_Policy.md). No change to strict scientific eligibility or prior test results.

@@ -7,7 +7,7 @@ The independent computational lane is active in planning and may progress concur
 | Date | Track A software | Physical evidence / academic work |
 |---|---|---|
 | Mon 30 Nov | Reconcile docs, pin baseline; prepare pre-hardware verification prompt (not run by doc revision) | Plan generic coupons, confirm fallback access, continue theory/source work |
-| Tue 1 Dec–Wed 2 Dec | Independent synthetic verification, findings and calibration capability inventory; focused fixes if authorized by execution task | Confirm protocol, specimen geometry and IDs; identify installed measurement requirements |
+| Tue 1 Dec–Wed 2 Dec | Independent synthetic verification plus external published test-only GUI/analysis replay, findings and calibration capability inventory; focused fixes if authorized by execution task | Confirm protocol, specimen geometry and IDs; identify installed measurement requirements |
 | Thu 3–Fri 4 Dec | Review verified essentials and missing calibration/acquisition interface; separate decision for new feature work | Conditional readiness target; supervised apparatus/approved fallback, installed checks before testing |
 | Sat 5–Mon 7 Dec | Pilot support if real approved exports exist; no fabricated data | Aim for two pilot files and first usable dense flat/upright data; otherwise record blocker and consult supervisors |
 | Tue 8–Wed 9 Dec | Incremental reports, conventional mechanics cross-checks, code freeze Wed evening | Complete core analyses; optional sparse holdout only if feasible and independent |
@@ -26,4 +26,4 @@ See [active plan](01_Software_Development_Plan.md), [physical pilot](Flexure_Pil
 | 5–9 Dec | If assigned, report eligible comparison evidence for generic coupons and document assumptions/limitations. G-code-informed research remains active even if it cannot be completed before the SOP. |
 | 10 Dec | Freeze only usable, documented results for the report. Unfinished research continues later without blocking submission. |
 
-Numerical verification may precede hardware. Physical validation waits for appropriate independent measurements. Track A capture and writing have resource priority; no new job is launched by this document.
+Numerical verification and isolated external software-test exercises may precede hardware. See [test-data policy](Pre_Hardware_Test_Data_Policy.md); archive data and derivatives are excluded from the SOP evidence freeze. Physical validation waits for appropriate independent measurements. Track A capture and writing have resource priority; no new job is launched by this document.
