@@ -160,7 +160,6 @@ def freeze_holdout(plan: dict, calibration: list[Path]) -> dict:
                 row["protocol_id"],
                 row["protocol_version"],
                 row["displacement_method"],
-                row["span_mm"],
             )
             for row in candidates
         }
@@ -174,6 +173,10 @@ def freeze_holdout(plan: dict, calibration: list[Path]) -> dict:
             **shell_predictions(coupon, modulus, modulus),
             "dense_apparent_modulus_mpa": modulus,
             "dense_n": len(modulus_values),
+            "dense_span_range_mm": [
+                min(row["span_mm"] for row in candidates),
+                max(row["span_mm"] for row in candidates),
+            ],
             "dense_sample_sd_mpa": stdev(modulus_values) if len(modulus_values) > 1 else None,
         }
     freeze = {

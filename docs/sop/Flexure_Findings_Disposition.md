@@ -50,12 +50,12 @@ The ledger follows the 52 pre-implementation findings. **Implemented** means the
 | C12 | Addressed by experimental and analytical delivery independent of FEM and queue recovery. Building and validating a bending FEM stage is separate optional work. |
 | V01 | Numerically verified on the synthetic golden data with stated tolerances. |
 | V02 | Synthetic tests cover break, declining peak, conventional endpoint, early stop and later opposite-sign force. |
-| V03 | Synthetic tests cover within-chord reversal, missing channel sample and unload. Further pilot variants are recorded in the readiness sheet when native evidence exists. |
+| V03 | Synthetic tests cover within-chord reversal, near-contact reversal, plateaus, nonlinearity, insufficient coverage, missing samples and unload. Native behavior is checked at the pilot. |
 | V04 | Synthetic tests cover direct, corrected crosshead and force-only, conversion, missing calibration and range gating. |
 | V05 | Verified sample evidence, deterministic identity and hash-verified replay. |
 | V06 | Verified holdout freeze, independent identity, two baselines and signed/absolute errors on synthetic data. Physical holdout is conditional. |
 | V07 | Implemented metric-specific specimen and batch counts, sample SD and separate raw-trace geometry sensitivity. |
-| V08 | Formal stage replay verified with synthetic source. Both native pilot exports, calibrations, manual review and lab acceptance are due. |
+| V08 | Browser upload, original-byte download, reopen and formal stage replay verified with synthetic source in the local worker harness. Both native pilot exports, calibrations, manual review and lab acceptance are due. |
 
 - [Protocol and source references](Flexure_Protocol.md)
 - [Supervised pilot and fallback checklist](Flexure_Pilot.md)

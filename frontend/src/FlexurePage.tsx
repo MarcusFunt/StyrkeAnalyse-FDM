@@ -164,7 +164,7 @@ export default function FlexurePage({ apiReady, submit, hash, base64, download }
           <input type="file" accept=".json,application/json" required disabled={busy}
             onChange={(event) => setParameters(event.target.files?.[0])} />
         </label>
-        <button className="primary-button" disabled={!apiReady || busy || !source || !parameters}>
+        <button className="button button-primary" disabled={!apiReady || busy || !source || !parameters}>
           Analyze flexure
         </button>
       </form>
@@ -172,7 +172,7 @@ export default function FlexurePage({ apiReady, submit, hash, base64, download }
         <label className="field"><span>Saved run ID</span>
           <input value={savedId} onChange={(event) => setSavedId(event.target.value)} disabled={busy} />
         </label>
-        <button className="secondary-button" disabled={!apiReady || busy || !savedId.trim()}>Open run</button>
+        <button className="button button-secondary" disabled={!apiReady || busy || !savedId.trim()}>Open run</button>
       </form>
       {busy && <p role="status">Processing flexure run</p>}
       {error && <p role="alert">{error}</p>}
@@ -184,11 +184,11 @@ export default function FlexurePage({ apiReady, submit, hash, base64, download }
       <p>Run ID <code>{run.id}</code></p>
       <p>Processing ID <code>{result.processing_id}</code></p>
       <div>
-        <a className="secondary-button" href={"/api/artifacts/" + result.raw_sha256} download="source.csv">Download native CSV</a>
-        <button className="secondary-button" onClick={() => download("flexure-parameters.json", JSON.stringify(result.metadata, null, 2), "application/json")}>
+        <a className="button button-secondary" href={"/api/artifacts/" + result.raw_sha256} download="source.csv">Download native CSV</a>
+        <button className="button button-secondary" onClick={() => download("flexure-parameters.json", JSON.stringify(result.metadata, null, 2), "application/json")}>
           Download metadata
         </button>
-        <button className="secondary-button" onClick={() => download("flexure-result.json", JSON.stringify(result, null, 2), "application/json")}>
+        <button className="button button-secondary" onClick={() => download("flexure-result.json", JSON.stringify(result, null, 2), "application/json")}>
           Download result and full trace
         </button>
       </div>

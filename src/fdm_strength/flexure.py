@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.0.0"
+REDUCER_VERSION = "1.1.0"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
@@ -495,7 +495,9 @@ def _endpoints(
         for key in ("peak_force_n", "peak_moment_n_mm", "peak_nominal_stress_mpa"):
             metrics[key]["reason"] = "missing_peak_or_force_outside_verified_range"
     event = settings.break_event
+    break_point = None
     if event:
+        break_point = next((point for point in loading if point["row"] == event.row), None)
         point = next((point for point in observed if point["row"] == event.row), None)
         if point is not None and _within_force_range(point["force_n"], settings):
             _record_force(metrics, "break", point["force_n"], (point["row"],), settings)
@@ -505,16 +507,25 @@ def _endpoints(
     deflection_verified = displacement_status is None and (
         settings.machine.endpoint_deflection_verified or settings.source_origin == "synthetic"
     )
-    conventional = _crossing(loading, conventional_mm) if deflection_verified else None
+    endpoint_loading = (
+        loading if event is None else [point for point in loading if point["row"] <= event.row]
+    )
+    conventional = _crossing(endpoint_loading, conventional_mm) if deflection_verified else None
+    conventional_reason = displacement_status or "endpoint_deflection_unverified"
+    if deflection_verified:
+        conventional_reason = "endpoint_not_observed"
     if conventional is not None:
         index, force, rows = conventional
-        if not _gap(loading[: index + 1], window.max_gap_s, deflection=True) and (
-            force >= 0 and _within_force_range(force, settings)
-        ):
+        if _gap(endpoint_loading[: index + 1], window.max_gap_s, deflection=True):
+            conventional_reason = "missing_or_interrupted_conventional_samples"
+        elif force < 0 or not _within_force_range(force, settings):
+            conventional_reason = "conventional_force_outside_verified_range"
+        else:
             _record_force(metrics, "conventional", force, rows, settings)
-    elif not deflection_verified:
+            conventional_reason = None
+    if conventional_reason:
         for key in ("conventional_force_n", "conventional_stress_mpa", "conventional_moment_n_mm"):
-            metrics[key]["reason"] = displacement_status or "endpoint_deflection_unverified"
+            metrics[key]["reason"] = conventional_reason
     # A continuously increasing trace truncated by a stop is only an observed peak.
     # A recorded stop to unload cannot independently prove a material peak.
     peak_strength = None
@@ -522,12 +533,18 @@ def _endpoints(
         eligible = (
             observed
             if conventional is None
-            else [point for point in observed if point["row"] < loading[conventional[0]]["row"]]
+            else [
+                point
+                for point in observed
+                if point["row"] <= endpoint_loading[conventional[0]]["row"]
+            ]
         )
         eligible = [
             point
             for point in eligible
-            if point["deflection_mm"] is not None and 0 <= point["deflection_mm"] <= conventional_mm
+            if point["deflection_mm"] is not None
+            and 0 <= point["deflection_mm"] <= conventional_mm
+            and (event is None or point["row"] <= event.row)
         ]
         candidate = max(eligible, key=lambda point: point["force_n"], default=None)
         if candidate is not None and _within_force_range(candidate["force_n"], settings):
@@ -559,6 +576,7 @@ def _endpoints(
         "observed_peak_row": peak["row"] if peak else None,
         "observed_peak_time_s": peak["time_s"] if peak else None,
         "loading_has_gap": gap,
+        "break_time_s": break_point["time_s"] if break_point else None,
         "qualified_strength_row": peak_strength["row"] if peak_strength else None,
     }
 

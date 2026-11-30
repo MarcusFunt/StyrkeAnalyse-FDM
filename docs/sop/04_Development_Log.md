@@ -213,3 +213,10 @@ Use the full preserved dossier and its source register as research authority; us
 - Commands: uv run --locked pytest -q (174 passed, 1 skipped for the container-backed isotropic solver), npm test --prefix frontend (57 passed), npm run build --prefix frontend (success), Ruff on touched Python and git diff --check.
 - Numerical evidence: 120 N, 1,920 N·mm and 72 MPa; chord 29.296875 N/mm, 160,000 N·mm² and 3,000 MPa. The backend integration test runs the actual experimental worker through a local harness and verifies exact source bytes and formal replay. The optional holdout and campaign tests each use marked synthetic data.
 - Browser/container evidence: local system Chromium was missing its executable and the Playwright download was denied. The GitHub verification workflow includes the new browser and Docker smoke checks. Local results establish software behavior and numerical correctness on the tested synthetic inputs.
+
+### TEST-20261130-flexure-002 — Browser replay and edge-case follow-up
+
+- Prior record: TEST-20261130-flexure-001. The pushed implementation parent is 92af8924f2ad59d518dea0aed70f8034ae9aab0b.
+- Locked Python suite: 176 passed, 1 skipped for the optional solver container. A 100,001-sample synthetic trace retained the last-row peak. Additional fixtures exercise reversals near seating, stable plateaus, nonlinearity and incomplete chord coverage.
+- Browser smoke: headless Chromium via Playwright, with the GUI proxy and production experimental-reduction entry point in a local stage harness. Uploaded golden.csv and golden.json, verified 72 MPa and 3,000 MPa, downloaded the original force excursion, then reopened the result by Run ID after a page reload. This supersedes the earlier browser-binary blocker. The harness replaces the Docker transport, which is checked separately in GitHub Actions.
+- CLI replay, campaign CSV/JSON/SVG export and sparse freeze commands ran on the golden fixture. The public Revision D ZIP passed ZIP integrity checks. No physical test or installed calibration data were supplied.

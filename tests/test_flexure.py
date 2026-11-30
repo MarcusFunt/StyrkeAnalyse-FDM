@@ -170,3 +170,53 @@ def test_observed_nominal_moment_at_brittle_break_with_calibration(golden):
     assert values(reduce_flexure(source, params))["break_stress_mpa"] == 72
     params["machine"].pop("force_calibration_id")
     assert values(reduce_flexure(source, params))["break_stress_mpa"] is None
+
+
+def test_chord_seating_plateau_insufficient_range_and_nonlinearity(golden):
+    _, params = golden
+    params.pop("peak_event")
+    points = [
+        (0, 0),
+        (0.5, 0.01),
+        (0.7, 0.008),
+        (2.5, 0.08533333333333333),
+        (7.49, 0.256),
+        (7.5, 0.256),
+        (12.5, 0.42666666666666665),
+        (120, 3.8),
+    ]
+
+    def trace():
+        return (
+            "time_s,force_N,midspan_mm,crosshead_mm\n"
+            + "".join(
+                f"{time},{force},{deflection},{deflection}\n"
+                for time, (force, deflection) in enumerate(points)
+            )
+        ).encode()
+
+    params["window"]["loading_end_row"] = len(points) + 1
+    result = reduce_flexure(trace(), params)
+    assert values(result)["modulus_mpa"] == pytest.approx(3000)
+    points[4] = (10.5, 0.256)
+    assert reduce_flexure(trace(), params)["metrics"]["modulus_mpa"]["reason"] == (
+        "chord_nonlinear_or_unstable"
+    )
+    params["window"]["loading_end_row"] = 7
+    assert (
+        reduce_flexure(trace(), params)["metrics"]["modulus_mpa"]["reason"] == "chord_not_covered"
+    )
+
+
+def test_recording_past_legacy_row_limit_preserves_late_peak(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params["machine"]["displacement_method"] = "force_only"
+    params["window"]["loading_end_row"] = 100_002
+    raw = b"time_s,force_N,midspan_mm,crosshead_mm\n" + b"".join(
+        f"{index},{120 if index == 100_000 else 0},0,0\n".encode() for index in range(100_001)
+    )
+    result = reduce_flexure(raw, params)
+    assert len(result["trace"]) == 100_001
+    assert values(result)["peak_force_n"] == 120
+    assert result["metrics"]["peak_force_n"]["rows"] == [100_002]
