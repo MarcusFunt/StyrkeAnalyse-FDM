@@ -103,6 +103,7 @@ jobs:
           import hashlib
           import json
           import time
+          from pathlib import Path
           from urllib.request import Request, urlopen
 
           source = b"force_N,displacement_mm\n0,0\n12,0.0125\n24,0.025\n"
@@ -151,6 +152,31 @@ jobs:
           replay = wait_job(replay_queued["job"]["id"])
           assert replay["run"]["status"] == "succeeded", replay
           assert replay["result"] == run_response["result"]
+
+          flexure_path = Path("examples/flexure")
+          flexure_source = (flexure_path / "golden.csv").read_bytes()
+          flexure_parameters = json.loads((flexure_path / "golden.json").read_bytes())
+          flexure_payload = {
+              "operation": "flexural",
+              "input_file": {
+                  "filename": "golden.csv",
+                  "media_type": "text/csv",
+                  "sha256": hashlib.sha256(flexure_source).hexdigest(),
+                  "content_base64": base64.b64encode(flexure_source).decode(),
+              },
+              "parameters": flexure_parameters,
+          }
+          flexure_queued = call("http://127.0.0.1:18010/api/runs", json.dumps(flexure_payload).encode())
+          flexure_run = wait_job(flexure_queued["job"]["id"])
+          result = flexure_run["result"]
+          assert result["operation"] == "flexural"
+          assert result["raw_sha256"] == flexure_payload["input_file"]["sha256"]
+          assert result["metrics"]["peak_nominal_stress_mpa"]["value"] == 72
+          assert abs(result["metrics"]["modulus_mpa"]["value"] - 3000) < 1e-8
+          flexure_replay = call(
+              f"http://127.0.0.1:18010/api/runs/{flexure_run['run']['id']}/replay", b"{}"
+          )
+          assert wait_job(flexure_replay["job"]["id"])["result"] == result
 
           fem_request = {
               "boundary_conditions": {

@@ -11,12 +11,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fdm_strength.experimental_reduction import analyze_uploaded_csv, reduce_campaign_workspace
+from fdm_strength.flexure import reduce_flexure
 from fdm_strength.provenance import ProvenanceArtifact, StageProvenance
 from fdm_strength.stage_contract import load_stage_contract
 
 
-def main() -> int:
-    work_root = Path("/work")
+def main(work_root: Path = Path("/work"), lock_path: Path = Path("/app/uv.lock")) -> int:
     try:
         started_at = datetime.now(timezone.utc)
         contract = load_stage_contract(work_root)
@@ -28,6 +28,13 @@ def main() -> int:
             if source is None:
                 raise ValueError("tensile stage requires source.csv")
             result = analyze_uploaded_csv(source, contract.parameters)
+        elif contract.operation == "flexural":
+            source = inputs.get("source.csv")
+            if source is None:
+                raise ValueError("flexural stage requires source.csv")
+            parameters = dict(contract.parameters)
+            parameters.pop("_source_filename", None)
+            result = reduce_flexure(source, parameters)
         elif contract.operation == "campaign":
             source = inputs.get("workspace.json")
             upstream_source = inputs.get("upstream-results.json")
@@ -78,7 +85,6 @@ def main() -> int:
                 "experimental-reduction stage requires result.json and provenance.json outputs"
             )
         if contract.schema_version == 2:
-            lock_path = Path("/app/uv.lock")
             lock_bytes = lock_path.read_bytes()
             lock_digest = hashlib.sha256(lock_bytes).hexdigest()
             if lock_digest != contract.dependency_lock_sha256:
@@ -169,7 +175,7 @@ def main() -> int:
         for name, content in outputs.items():
             (work_root / "out" / name).write_bytes(content)
         return 0
-    except (OSError, TypeError, ValueError) as error:
+    except (OSError, TypeError, ValueError, ArithmeticError) as error:
         print(f"experimental-reduction failed: {error}", file=sys.stderr, flush=True)
         return 2
 

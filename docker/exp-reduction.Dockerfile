@@ -22,6 +22,8 @@ RUN uv venv --python /usr/local/bin/python /opt/venv \
     && test "${lock_sha256}" = "${FDM_DEPENDENCY_LOCK_SHA256}"
 
 COPY src/fdm_strength/__init__.py /app/src/fdm_strength/__init__.py
+COPY src/fdm_strength/analytical.py /app/src/fdm_strength/analytical.py
+COPY src/fdm_strength/flexure.py /app/src/fdm_strength/flexure.py
 COPY src/fdm_strength/baseline.py /app/src/fdm_strength/baseline.py
 COPY src/fdm_strength/gui_analysis.py /app/src/fdm_strength/gui_analysis.py
 COPY src/fdm_strength/replicates.py /app/src/fdm_strength/replicates.py

@@ -511,3 +511,12 @@ tbody tr:hover { background: #f8fbfa; }
   .chart-heading { padding: 0 5px; }
   .result-table-panel .panel-heading { flex-direction: row; align-items: center; }
 }
+
+.flexure-panel { padding: 18px; min-width: 0; margin-bottom: 14px; }
+.flexure-panel h2 { font-size: 16px; margin: 0 0 8px; }
+.flexure-panel form { display: grid; gap: 10px; justify-items: start; margin: 14px 0; }
+.flexure-panel input { max-width: 100%; }
+.flexure-panel code { overflow-wrap: anywhere; }
+.flexure-panel table { width: 100%; border-collapse: collapse; text-align: left; }
+.flexure-panel th, .flexure-panel td { padding: 8px; border-bottom: 1px solid #e0e7ea; }
+.flexure-panel .measurement-table { overflow-x: auto; }

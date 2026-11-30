@@ -28,17 +28,18 @@ from fdm_strength.fem_models import (
     model_sha256,
     parse_isotropic_tensile_request,
 )
+from fdm_strength.flexure import validate_flexure_parameters
 from fdm_strength.provenance import StageProvenance
 from fdm_strength.run_jobs import JobStore, RunJob
 from fdm_strength.run_models import ArtifactReference, Run, StageRecord
 from fdm_strength.run_store import ArtifactStore, RunStore
+from fdm_strength.specimen_catalog import d638_geometry_metadata
 from fdm_strength.stage_contract import (
     StageContract,
     StageInput,
     canonical_contract_bytes,
 )
 from fdm_strength.stage_registry import StageDefinition, stage_for_operation
-from fdm_strength.specimen_catalog import d638_geometry_metadata
 from fdm_strength.study_models import StudyWorkspaceV3, migrate_workspace_v2_to_v3
 
 MAX_INPUT_BYTES = 24 * 1024 * 1024
@@ -444,6 +445,8 @@ class RunService:
             expected_outputs = replay_expected_outputs
         _validate_input_media_type(submission.operation, submission.input_file.media_type)
         parameters = _json_object(submission.parameters, "parameters")
+        if submission.operation == "flexural":
+            parameters = validate_flexure_parameters(parameters).model_dump(mode="json")
         fem_request = None
         if submission.operation == ISOTROPIC_FEM_OPERATION:
             if parameters:
@@ -605,6 +608,15 @@ class RunService:
                         or not isinstance(result_payload.get("result"), dict)
                     ):
                         raise ValueError("stage result has an invalid envelope")
+                    if submission.operation == "flexural":
+                        scientific = result_payload["result"]
+                        if (
+                            scientific.get("schema_version") != 1
+                            or scientific.get("operation") != "flexural"
+                            or scientific.get("raw_sha256") != computed_digest
+                            or scientific.get("metadata") != parameters
+                        ):
+                            raise ValueError("flexural stage result does not match its inputs")
                     provenance_bytes = execution.outputs.get("provenance.json")
                     if provenance_bytes is None:
                         raise ValueError("stage omitted provenance.json")
@@ -1031,12 +1043,12 @@ def _decode_input(source: RunInputFile) -> bytes:
 
 
 def _validate_input_media_type(operation: str, media_type: str) -> None:
-    if operation == "tensile" and media_type not in {
+    if operation in {"tensile", "flexural"} and media_type not in {
         "text/csv",
         "text/tab-separated-values",
         "application/vnd.ms-excel",
     }:
-        raise ValueError("tensile input must be a CSV or tab-separated file")
+        raise ValueError(f"{operation} input must be a CSV or tab-separated file")
     if operation == "campaign" and media_type not in {
         "application/json",
         "application/vnd.styrkeanalyse.study+json",
@@ -1049,7 +1061,7 @@ def _validate_input_media_type(operation: str, media_type: str) -> None:
 
 
 def _source_input_name(operation: str) -> str:
-    if operation == "tensile":
+    if operation in {"tensile", "flexural"}:
         return "source.csv"
     if operation == ISOTROPIC_FEM_OPERATION:
         return "request.json"

@@ -91,8 +91,8 @@ def reduce_tensile_modulus(
     Direct gauge-strain sensors use the recorded engineering strain. Crosshead
     displacement is eligible only with a documented machine compliance, which
     is subtracted using the force change from the first recorded point.
-    Acquisition order is retained; non-monotonic corrected strain is rejected
-    rather than sorted into a potentially different loading path.
+    Check acquisition order through the first upper chord crossing. Retain
+    later samples in the underlying trace, including ordinary unloading.
     """
     correction_method = str(compliance_correction.get("method", "unknown"))
     sensor = sensor_source.strip().lower()
@@ -160,14 +160,16 @@ def reduce_tensile_modulus(
         except (KeyError, TypeError, ValueError) as error:
             return _ineligible(specimen_id, str(error), sensor, correction_method)
 
-    if any(current < previous for previous, current in zip(strains, strains[1:], strict=False)):
+    lower, upper = MODULUS_STRAIN_WINDOW
+    end = next((i + 1 for i, strain in enumerate(strains) if strain >= upper), len(strains))
+    strains, stresses = strains[:end], stresses[:end]
+    if any(current < previous for previous, current in zip(strains, strains[1:])):
         return _ineligible(
             specimen_id,
             "Corrected strain is non-monotonic; the loading interval is ambiguous.",
             sensor,
             correction_method,
         )
-    lower, upper = MODULUS_STRAIN_WINDOW
     stress_lower = _interpolate_at(lower, strains, stresses)
     stress_upper = _interpolate_at(upper, strains, stresses)
     if stress_lower is None or stress_upper is None:

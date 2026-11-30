@@ -48,7 +48,9 @@ import FemPage from "./FemPage";
 
 const ResultsChart = lazy(() => import("./ResultsChart"));
 
-type Page = "overview" | "data" | "results" | "fem";
+const FlexurePage = lazy(() => import("./FlexurePage"));
+
+type Page = "overview" | "data" | "results" | "fem" | "flexure";
 type ApiState = "checking" | "ready" | "offline";
 type ForceUnit = "N" | "kN";
 type DisplacementUnit = "mm" | "cm";
@@ -1118,7 +1120,7 @@ export default function App() {
     ? "Study overview"
     : page === "data"
       ? "Data & setup"
-      : page === "fem" ? "Finite element models" : "Results explorer";
+      : page === "fem" ? "Finite element models" : page === "flexure" ? "Three-point bending" : "Results explorer";
   const campaignSpecimens = createWorkspace().specimens;
 
   return (
@@ -1146,6 +1148,9 @@ export default function App() {
           </button>
           <button aria-label="Results" className={page === "results" ? "nav-item active" : "nav-item"} onClick={() => setPage("results")}>
             <BarChart3 size={17} /><span>Results</span>
+          </button>
+          <button aria-label="Three-point bending" className={page === "flexure" ? "nav-item active" : "nav-item"} onClick={() => setPage("flexure")}>
+            <Activity size={18} /><span>Three-point bending</span>
           </button>
           <button aria-label="Finite element models" className={page === "fem" ? "nav-item active" : "nav-item"} onClick={() => setPage("fem")}>
             <Box size={17} /><span>Finite element models</span>
@@ -1234,9 +1239,9 @@ export default function App() {
             <div>
               <div className="page-kicker">FDM STRENGTH ANALYSIS</div>
               <h1>{pageTitle}</h1>
-              <p>{page === "overview" ? "A clear path from test data to traceable results." : page === "data" ? "Bring in a tensile test, confirm the columns and specimen dimensions." : page === "fem" ? "Configure an isotropic solve and inspect its immutable results." : "Inspect the measured curve and the calculation behind it."}</p>
+              <p>{page === "overview" ? "A clear path from test data to traceable results." : page === "data" ? "Bring in a tensile test, confirm the columns and specimen dimensions." : page === "fem" ? "Configure an isotropic solve and inspect its immutable results." : page === "flexure" ? "Reduce and reopen flexural test runs." : "Inspect the measured curve and the calculation behind it."}</p>
             </div>
-            {page !== "fem" && <div className="heading-state"><span className={rows.length ? "state-check complete" : "state-check"}>{rows.length ? <Check size={13} /> : "1"}</span><span>Data</span><span className="state-line" /><span className={analysis ? "state-check complete" : "state-check"}>{analysis ? <Check size={13} /> : "2"}</span><span>Results</span></div>}
+            {page !== "fem" && page !== "flexure" && <div className="heading-state"><span className={rows.length ? "state-check complete" : "state-check"}>{rows.length ? <Check size={13} /> : "1"}</span><span>Data</span><span className="state-line" /><span className={analysis ? "state-check complete" : "state-check"}>{analysis ? <Check size={13} /> : "2"}</span><span>Results</span></div>}
           </div>
 
           {message && <div className="alert-box" role="alert"><CircleAlert size={17} /><span>{message}</span><button aria-label="Dismiss message" onClick={() => setMessage("")}>×</button></div>}
@@ -1308,6 +1313,13 @@ export default function App() {
               campaignRunId={campaignRunId}
               isReducingCampaign={isReducingCampaign}
             />
+          )}
+
+          {page === "flexure" && (
+            <Suspense fallback={<p>Loading flexure analysis</p>}>
+              <FlexurePage apiReady={apiState === "ready"} submit={submitRunAndWait}
+                hash={hashBytes} base64={arrayBufferToBase64} download={downloadFile} />
+            </Suspense>
           )}
 
           {page === "fem" && (

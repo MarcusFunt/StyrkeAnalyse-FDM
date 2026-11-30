@@ -8,6 +8,8 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 
+from fdm_strength.flexure import MAX_SOURCE_BYTES, canonical_json
+from fdm_strength.flexure_bundle import create_bundle, replay_bundle
 from fdm_strength.provenance import StageProvenance
 from fdm_strength.run_models import StageRecord
 from fdm_strength.run_store import ArtifactStore, RunStore
@@ -36,6 +38,89 @@ def inspect(
     console.print(f"Input: {path.resolve()}")
     console.print(f"Size: {path.stat().st_size:,} bytes")
     console.print(f"SHA-256: {digest.hexdigest()}")
+
+
+@app.command("flexure")
+def flexure(source: Path, parameters: Path, output_directory: Path) -> None:
+    """Reduce an original three-point bending CSV into a portable evidence bundle."""
+    try:
+        with source.open("rb") as handle:
+            raw = handle.read(MAX_SOURCE_BYTES + 1)
+        bundle = create_bundle(raw, parameters.read_bytes(), output_directory)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(bundle.resolve())
+
+
+@app.command("flexure-replay")
+def flexure_replay(bundle: Path) -> None:
+    """Verify bundle hashes and repeat the sealed flexural reduction."""
+    try:
+        result = replay_bundle(bundle)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(json.dumps(result["metrics"], ensure_ascii=False, indent=2))
+
+
+@app.command("flexure-campaign")
+def flexure_campaign(
+    output_directory: Path,
+    bundles: list[Path],
+    width_step_mm: float | None = None,
+    depth_step_mm: float | None = None,
+    span_step_mm: float | None = None,
+    comparisons: Path | None = typer.Option(
+        None, help="JSON list of explicitly matched orientation configurations."
+    ),
+) -> None:
+    """Export specimen-level results, group statistics and traces from sealed bundles."""
+    from fdm_strength.flexure_campaign import write_campaign
+
+    steps = {
+        key: step
+        for key, step in (
+            ("width_mm", width_step_mm),
+            ("depth_mm", depth_step_mm),
+            ("span_mm", span_step_mm),
+        )
+        if step is not None
+    }
+    try:
+        declared = json.loads(comparisons.read_bytes()) if comparisons else None
+        write_campaign(bundles, output_directory, steps, declared)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(output_directory.resolve())
+
+
+@app.command("flexure-freeze")
+def flexure_freeze(plan: Path, output: Path, calibration_bundles: list[Path]) -> None:
+    """Freeze a sparse-beam prediction using only independent calibration bundles."""
+    from fdm_strength.flexure_prediction import freeze_holdout
+
+    try:
+        result = freeze_holdout(json.loads(plan.read_bytes()), calibration_bundles)
+        with output.open("xb") as handle:
+            handle.write(canonical_json(result))
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(result["frozen_sha256"])
+
+
+@app.command("flexure-score")
+def flexure_score(
+    frozen: Path, expected_sha256: str, output: Path, holdout_bundles: list[Path]
+) -> None:
+    """Compare measured holdouts with the previously recorded prediction digest."""
+    from fdm_strength.flexure_prediction import evaluate_holdout
+
+    try:
+        result = evaluate_holdout(json.loads(frozen.read_bytes()), expected_sha256, holdout_bundles)
+        with output.open("xb") as handle:
+            handle.write(canonical_json(result))
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(output.resolve())
 
 
 @app.command()

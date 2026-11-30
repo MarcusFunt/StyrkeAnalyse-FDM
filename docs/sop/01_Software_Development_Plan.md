@@ -5,6 +5,8 @@
 **Scope:** generic polymer test specimens and civilian material-characterization research; the company case in the SOP is an academic, source-critical discussion, not a component-design or manufacturing optimization project.  
 **Companion files:** `02_Updated_Research_Dossier.md`, `03_SOP_Timeline_and_Milestones.pdf`, `04_Development_Log.md`.
 
+The [flexure-only decision](04_Development_Log.md#dec-20261130-flexure-001--flexure-only-sop-critical-path) sets the active order. Run the [flexure workflow](Flexure_Workflow.md) on the synthetic fixture, then verify native flat and upright exports against the [supervised pilot gate](Flexure_Pilot.md). After pilot acceptance, export the dense orientation comparison and hand calculations. Consider the sparse holdout when the pilot supports it. The work packages and PDF below retain the Revision D platform planning baseline.
+
 ## 0. Start here — handoff for the first agent
 
 1. Read all four documents; read the existing repository's `AGENTS.md` (if present), README, roadmap, execution-environments documentation, and existing tests before changing code. Read the development log before proposing a change. The latest validated decision and the actual repository evidence outrank an old plan; report conflicts instead of silently choosing a side.

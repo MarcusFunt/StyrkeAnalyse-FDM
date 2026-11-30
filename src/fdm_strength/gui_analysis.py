@@ -117,15 +117,15 @@ def analyze_tensile_rows(
             }
         )
 
-    peak_force_point = max(points, key=lambda point: abs(point["force_n"]))
-    peak_stress_point = max(points, key=lambda point: abs(point["stress_mpa"]))
+    peak_force_point = max(points, key=lambda point: point["force_n"])
+    peak_stress_point = peak_force_point
     return {
         "sample_count": len(points),
         "cross_section_area_mm2": area,
         "gauge_length_mm": gauge_length,
-        "peak_force_n": abs(peak_force_point["force_n"]),
+        "peak_force_n": max(0.0, peak_force_point["force_n"]),
         "peak_force_row": peak_force_point["row_number"],
-        "peak_stress_mpa": abs(peak_stress_point["stress_mpa"]),
+        "peak_stress_mpa": max(0.0, peak_stress_point["stress_mpa"]),
         "peak_stress_row": peak_stress_point["row_number"],
         "points": points,
     }

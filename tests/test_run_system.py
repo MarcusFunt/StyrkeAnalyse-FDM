@@ -292,9 +292,7 @@ def test_isotropic_fem_runs_as_a_persistent_job_and_replays_saved_request(tmp_pa
         run.id,
         run.stages[0],
         contract_value,
-        StageProvenance.model_validate_json(
-            service.read_artifact(provenance_reference.sha256)
-        ),
+        StageProvenance.model_validate_json(service.read_artifact(provenance_reference.sha256)),
     )
 
     replay_queued = service.enqueue_replay(run.id)
@@ -864,3 +862,72 @@ def _sample_run() -> Run:
         stages=(stage,),
         upstream_run_ids=(),
     )
+
+
+def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_path):
+    from dataclasses import replace
+    from pathlib import Path
+
+    from fdm_strength.exp_reduction_stage import main
+
+    repo = Path(__file__).resolve().parents[1]
+    source = (repo / "examples/flexure/golden.csv").read_bytes()
+    settings = json.loads((repo / "examples/flexure/golden.json").read_bytes())
+    digest = hashlib.sha256(source).hexdigest()
+
+    class LocalStage(_FakeStageExecutor):
+        def inspect_image(self, image_reference=None):
+            image = super().inspect_image(image_reference)
+            return replace(
+                image,
+                dependency_lock_sha256=hashlib.sha256((repo / "uv.lock").read_bytes()).hexdigest(),
+            )
+
+        def execute(self, contract_bytes, inputs, image_digest, definition):
+            contract = StageContract.model_validate_json(contract_bytes)
+            self.seen_contracts.append(contract)
+            work = tmp_path / contract.run_id
+            (work / "in").mkdir(parents=True)
+            (work / "out").mkdir()
+            (work / "run.json").write_bytes(contract_bytes)
+            for entry in contract.inputs:
+                (work / "in" / entry.name).write_bytes(inputs[entry.sha256])
+            started = datetime.now(timezone.utc)
+            assert main(work, repo / "uv.lock") == 0
+            return StageExecution(
+                success=True,
+                outputs={
+                    name: (work / "out" / name).read_bytes() for name in definition.expected_outputs
+                },
+                stdout=b"",
+                stderr=b"",
+                started_at=started,
+                completed_at=datetime.now(timezone.utc),
+                error=None,
+            )
+
+    stage = LocalStage()
+    service = RunService(tmp_path / "runs", executor=stage)
+    request = RunSubmission(
+        operation="flexural",
+        input_file={
+            "filename": "lab-reference.csv",
+            "media_type": "text/csv",
+            "sha256": digest,
+            "content_base64": base64.b64encode(source).decode(),
+        },
+        parameters=settings,
+    )
+    run, result = service.submit(request)
+    assert run.status == "succeeded", run.error
+    assert result["metrics"]["peak_nominal_stress_mpa"]["value"] == 72
+    assert service.read_artifact(digest) == source
+    assert stage.seen_contracts[0].inputs[0].name == "source.csv"
+    replay, new_result = service.replay(run.id)
+    assert replay.status == "succeeded", replay.error
+    assert new_result == result
+    assert replay.id != run.id
+    with pytest.raises(ValueError, match="gauge_length_mm"):
+        service.submit(
+            request.model_copy(update={"parameters": {**settings, "gauge_length_mm": 64}})
+        )

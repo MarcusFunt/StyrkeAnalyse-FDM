@@ -177,3 +177,17 @@ def test_campaign_reports_undefined_statistics_without_enough_valid_specimens():
     assert campaign.sample_standard_deviation_mpa is None
     assert campaign.coefficient_of_variation_percent is None
     assert campaign.replicate_ready is False
+
+
+def test_completed_tensile_chord_survives_later_unloading():
+    measured = points([0, 0.001, 0.003, 0.002, 0.001], [0, 2, 6, 3, 1])
+    result = reduce_tensile_modulus(
+        "unloaded",
+        measured,
+        gauge_length_mm=50,
+        sensor_source="extensometer",
+        compliance_correction={"method": "not_required"},
+    )
+    assert result.status == "eligible"
+    assert result.modulus_mpa == pytest.approx(2000)
+    assert len(measured) == 5
