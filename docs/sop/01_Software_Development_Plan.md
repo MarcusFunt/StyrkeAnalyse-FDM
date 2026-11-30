@@ -1,6 +1,6 @@
 # StyrkeAnalyse-FDM — active software development plan
 
-**Revision E / v1.6 — 30 November 2026, documentation reconciliation only.** Software baseline [b550adf](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/commit/b550adfe77f5e68a20c2c5bed5bc9bf620184a9d), PR #15. Time zone Europe/Copenhagen. Scope: generic polymer coupons and civilian material characterization; the SOP company case is academic source criticism. No implementation, tests, calibration or experiments performed by this revision.
+**Revision E / v1.6 — 30 November 2026, documentation reconciliation only.** Software baseline [b550adf](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/commit/b550adfe77f5e68a20c2c5bed5bc9bf620184a9d), PR #15. Time zone Europe/Copenhagen. Scope: generic polymer coupons and civilian material characterization; the SOP company case is academic source criticism. No application implementation, completed fresh software tests, calibration or experiments performed by this revision.
 
 The [Revision D plan at the baseline](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/blob/b550adfe77f5e68a20c2c5bed5bc9bf620184a9d/docs/sop/01_Software_Development_Plan.md) remains the complete historical planning baseline. DEC-20261130-flexure-001 and current user direction supersede its tensile-first sequence, mandatory recorder/queue/solver work and stale implementation descriptions for Prompt A only; the wider computational research program is retained as an active parallel track. Preserve immutable archive and historical test records.
 

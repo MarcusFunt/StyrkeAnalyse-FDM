@@ -1,6 +1,6 @@
 # Current project state — 30 November 2026
 
-**Authority:** active working overlay, not a test record. Software baseline [main b550adf](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/commit/b550adfe77f5e68a20c2c5bed5bc9bf620184a9d) (PR #15); [Verify 46439106110](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/46439106110) completed successfully at that SHA. This documentation refresh performs no software execution. Local checkout, actual machine exports, installed calibration and physical test evidence remain unverified.
+**Authority:** active working overlay, not a test record. Software baseline [main b550adf](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/commit/b550adfe77f5e68a20c2c5bed5bc9bf620184a9d) (PR #15); [Verify 46439106110](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/46439106110) completed successfully at that SHA. This documentation refresh does not execute the application or complete software tests; targeted offline regression was blocked before collection (see readiness review). Local checkout, actual machine exports, installed calibration and physical test evidence remain unverified.
 
 ## Approved scope and priorities
 
@@ -15,7 +15,7 @@
 
 | Subsystem | Current documented evidence | Remaining work |
 |---|---|---|
-| External published software-test archives | Primary: owner-supplied Dataverse ZIP, package checksums 77/77 matched; reported 45 originals / 102,775 rows; five selected / 11,339 rows. Secondary: Baker local on Marcus_Computer, five slow curves / 17,278 rows; ten originals | Confirm Dataverse execution path; independent inventory/numeric checks and D0–D7; both test-only; no reducer execution or physical validation claimed |
+| External published software-test archives | Primary: owner-supplied Dataverse ZIP, package checksums 77/77 matched; 45 unique originals / 102,775 rows checked independently; five selected / 11,339 rows. Secondary: Baker local on Marcus_Computer, five slow curves / 17,278 rows; ten originals | Confirm Dataverse execution path; independent inventory/numeric checks and D0–D7; both test-only; no reducer execution or physical validation claimed |
 | Permissive test context | Required project behavior; current implementation not established | Verify available paths and identify gaps; keep external/synthetic outputs segregated, with visible unqualified labels |
 | Flexure protocol and pure reducer | Implemented, reducer 1.2; documented synthetic checks | Independent adversarial verification, actual exports and physical approval |
 | Native CSV mapping | Explicit UTF-8-sig/CP1252, comma/semicolon/tab, point/comma, header row, N/kN, mm/um/cm, s/ms and signs; 24 MiB/500,000 samples | Actual instrument format; both displacement channels currently share unit/direction |
