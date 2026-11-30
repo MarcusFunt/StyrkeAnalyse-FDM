@@ -1,5 +1,7 @@
 # Replicate analysis and verified mechanics design
 
+> **Historical planning/design record — not an active agent assignment.** Retained for research and implementation history. Current SOP scope is three-point bending and pre-hardware synthetic verification; see [active state](../../sop/Current_Project_State.md) and [active plan](../../sop/01_Software_Development_Plan.md). Do not execute historical checklists unless separately authorized.
+
 **Status:** Proposed for review
 
 **Date:** 2026-09-24

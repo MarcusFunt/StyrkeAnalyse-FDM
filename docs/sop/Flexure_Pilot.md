@@ -1,5 +1,7 @@
 # Supervised flexure pilot and evidence sheet
 
+> **Future physical gate, not a prerequisite for current software verification.** The machine is not built and native exports/approved calibration records are unavailable. Use isolated synthetic cases for the [pre-hardware verification task](Codex_Pre_Hardware_Verification_Prompt.md); do not promote laboratory-flagged test fixtures into the real dataset. Once approved hardware or fallback is available, follow this sheet. Current targets are in [active timeline](03_Active_Timeline_and_Milestones.md).
+
 **Status** · Lab access, installed calibration and physical measurements pending.
 
 Target a supervised pilot or confirm fallback access by Friday 4 December. Review two pilot files before Monday 7 December where feasible. Freeze experimental evidence Thursday 10 December. The school deadline is Sunday 13 December at 14:30 Copenhagen. The laboratory owns supervision, load and travel limits and stop controls.

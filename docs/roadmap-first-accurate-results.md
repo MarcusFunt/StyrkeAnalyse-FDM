@@ -1,5 +1,7 @@
 # Roadmap to the first accurate simulation results
 
+> **Active overlay (30 Nov 2026, post-PR #15):** this is a long-term simulation research roadmap, not the current SOP task. [Current state](sop/Current_Project_State.md) and [active plan](sop/01_Software_Development_Plan.md) supersede earlier tensile/solver priorities. Documented baseline is b550adf with dedicated flexure CLI, reducer, GUI/formal stage, reporting and optional elastic holdout; historical signed-peak/chord findings were addressed according to the disposition ledger. Installed calibration, acquisition and physical data remain pending. Pre-hardware synthetic verification comes first; no new solver or queue work is required by that task. Historical paragraphs below retain their original evidence scope.
+
 This document defines what "accurate" has to mean before the word is usable and
 lays out the shortest defensible path to a first validated prediction. The
 inventory in §1.1–§1.3 is a historical snapshot of the baseline commit below;
@@ -10,7 +12,7 @@ It is written against commit `0269782` (branch `main`) and against the project's
 source review (`Kilder – alle kilder med metoder`, 86 entries). Bracketed numbers
 such as [17] refer to that list; §10 maps each milestone back to its sources.
 
-## Documentation reconciliation — 2026-11-30
+## Historical documentation reconciliation — 2026-11-30 (before PR #15)
 
 Remote main was read back at `512a9130e66db0d55cd6c12a38194b8b0ed1d972`. The [historical Verify run
 37127467518](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/37127467518)
@@ -312,7 +314,7 @@ parts. Each one needs an explicit decision recorded in the material profile.
 
 ---
 
-## 5. The critical path
+## 5. Historical simulation research critical path (not SOP execution)
 
 Milestones are ordered by dependency. Each has an explicit gate — do not start
 the next milestone until the gate is green.
@@ -683,7 +685,7 @@ Where each part of the plan comes from. Numbers refer to
 
 ---
 
-## 11. Immediate next commits
+## 11. Historical proposed next commits (not current assignments)
 
 The `codex/m4-isotropic-verification` branch now implements the solver-generated
 four-gate evidence bundle and connects it to Verify CI. After that branch is

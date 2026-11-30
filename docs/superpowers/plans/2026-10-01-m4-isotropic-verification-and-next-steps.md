@@ -1,5 +1,7 @@
 # M4 Isotropic FEM Verification and Next Steps
 
+> **Historical planning/design record — not an active agent assignment.** Retained for research and implementation history. Current SOP scope is three-point bending and pre-hardware synthetic verification; see [active state](../../sop/Current_Project_State.md) and [active plan](../../sop/01_Software_Development_Plan.md). Do not execute historical checklists unless separately authorized.
+
 For agentic workers: follow this plan in order. Treat the M4 evidence as solver output, not as hand-authored fixture data. Keep each verification case small and independently reviewable, and run the repository's full `Verify` workflow before proposing the verification PR for merge.
 
 ## Goal

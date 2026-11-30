@@ -1,5 +1,7 @@
 # Replicate analysis and verified mechanics implementation plan
 
+> **Historical planning/design record — not an active agent assignment.** Retained for research and implementation history. Current SOP scope is three-point bending and pre-hardware synthetic verification; see [active state](../../sop/Current_Project_State.md) and [active plan](../../sop/01_Software_Development_Plan.md). Do not execute historical checklists unless separately authorized.
+
 > **Execution note:** implement one numbered task at a time, test-first, and keep the API/UI build green at each boundary. Do not report scientific gates as passed without executing the pinned solver checks and recording their artifacts.
 
 **Goal:** turn the desktop tensile GUI into a provenance-preserving campaign workflow with specimen-level replicate statistics, conflict-safe retention controls, accessible mobile UX, and gated mechanics validation through the roadmap’s orthotropic and fracture milestones.

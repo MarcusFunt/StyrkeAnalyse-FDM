@@ -1,5 +1,7 @@
 # GUI FEM Workflow Design
 
+> **Historical planning/design record — not an active agent assignment.** Retained for research and implementation history. Current SOP scope is three-point bending and pre-hardware synthetic verification; see [active state](../../sop/Current_Project_State.md) and [active plan](../../sop/01_Software_Development_Plan.md). Do not execute historical checklists unless separately authorized.
+
 ## Goal
 
 Let a researcher configure and submit the existing `fdm-l2-isotropic` tensile stage in the web GUI, then inspect that immutable Run's solver-produced mesh and field preview, scalar results, provenance, and verification state.

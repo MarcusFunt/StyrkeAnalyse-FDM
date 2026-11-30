@@ -1,5 +1,7 @@
 # Jupyter Container Framework Implementation Plan
 
+> **Historical planning/design record — not an active agent assignment.** Retained for research and implementation history. Current SOP scope is three-point bending and pre-hardware synthetic verification; see [active state](../../sop/Current_Project_State.md) and [active plan](../../sop/01_Software_Development_Plan.md). Do not execute historical checklists unless separately authorized.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add three isolated, local-only Jupyter environments for baseline analysis, FEniCSx modelling, and Python-3.10 RVE work.

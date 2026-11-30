@@ -1,5 +1,7 @@
 # Reference implementations: what to build on, and what it costs
 
+> **Scope note (30 Nov 2026):** candidate research implementations are background, not mandatory current work. Active task is synthetic verification of existing generic flexure software. See [current state](sop/Current_Project_State.md) and [active plan](sop/01_Software_Development_Plan.md); do not initiate external solver integration during this task.
+
 You do not have to derive every simulation method yourself. For nearly every
 tier in `roadmap-first-accurate-results.md` there is an existing open-source
 implementation worth building on. This document records which ones, what each

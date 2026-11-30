@@ -1,0 +1,16 @@
+# Active SOP timeline — 30 November 2026
+
+This supersedes the execution priorities of the historical [Revision D timeline PDF](03_SOP_Timeline_and_Milestones.pdf), retained unchanged. All dates are Copenhagen local time; targets do not establish completion. Individual official assignment fixes Sunday 13 December 2026, 14:30.
+
+| Date | Software | Physical evidence / academic work |
+|---|---|---|
+| Mon 30 Nov | Reconcile docs, pin baseline; prepare pre-hardware verification prompt (not run by doc revision) | Plan generic coupons, confirm fallback access, continue theory/source work |
+| Tue 1 Dec–Wed 2 Dec | Independent synthetic verification, findings and calibration capability inventory; focused fixes if authorized by execution task | Confirm protocol, specimen geometry and IDs; identify installed measurement requirements |
+| Thu 3–Fri 4 Dec | Review verified essentials and missing calibration/acquisition interface; separate decision for new feature work | Conditional readiness target; supervised apparatus/approved fallback, installed checks before testing |
+| Sat 5–Mon 7 Dec | Pilot support if real approved exports exist; no fabricated data | Aim for two pilot files and first usable dense flat/upright data; otherwise record blocker and consult supervisors |
+| Tue 8–Wed 9 Dec | Incremental reports, conventional mechanics cross-checks, code freeze Wed evening | Complete core analyses; optional sparse holdout only if feasible and independent |
+| Thu 10 Dec | Freeze evidence and model outputs, preserve hashes and limitations | Integrate final evidence and comparison; no optional work blocking report |
+| Fri 11–Sat 12 Dec | Only approved critical corrections with new evidence IDs | Final Danish manuscript, APA, figures, appendices and PDF checks |
+| Sun 13 Dec 14:30 | No new development required | Official Netprøver submission; aim earlier |
+
+See [active plan](01_Software_Development_Plan.md), [physical pilot](Flexure_Pilot.md), [current state](Current_Project_State.md) and [living log](04_Development_Log.md).

@@ -1,5 +1,7 @@
 # Solver Provenance and Toolpath Model Implementation Plan
 
+> **Historical planning/design record — not an active agent assignment.** Retained for research and implementation history. Current SOP scope is three-point bending and pre-hardware synthetic verification; see [active state](../../sop/Current_Project_State.md) and [active plan](../../sop/01_Software_Development_Plan.md). Do not execute historical checklists unless separately authorized.
+
 > **For agentic workers:** Implement the tasks in order in the current checkout. Keep the M4 solver comparison gate fail-closed.
 
 **Goal:** Complete the M0 stage-provenance foundation and immutable DOLFINx image pin, then add a normalized G-code toolpath model as the first M7 deliverable.

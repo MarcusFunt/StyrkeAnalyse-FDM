@@ -1,11 +1,13 @@
 # StyrkeAnalyse-FDM — updated research dossier and SOP synthesis
 
+> **Revision E active overlay:** this document retains Revision D's synthesis as historical background. The original full dossier was subsequently recovered (see research index and correction review). The latest documented software baseline is b550adf, PR #15, not the October snapshot below. Three-point bending is the only SOP mechanical test: dense flat/upright primary, optional sparse holdout. Dedicated flexure import/reduction, bundle/replay, formal runner/browser, campaigns and existing analytical prediction are implemented per the living log; historical tensile reduction defects are recorded as addressed. Physical machine and approved calibration data remain absent. The next task is synthetic pre-hardware verification and requirements-gap analysis, not new recorder/calibration fitting or advanced simulation implementation. [Current state](Current_Project_State.md) · [active plan](01_Software_Development_Plan.md) · [active timeline](03_Active_Timeline_and_Milestones.md) · [findings ledger](Flexure_Findings_Disposition.md). The official assignment, published comparator limitations and preserved historical evidence remain authoritative in their own domains.
+
 **Version:** 2026-11-30, revision D (repository-reconciled working edition)  
 **Purpose:** Research context and evidence register for Teknologi A / Statik og styrkelære C; technical platform for generic polymer specimen characterization. Not the submitted SOP manuscript.
 
 > **Source integrity:** This is a new, condensed reconstruction and planning update, not an in-place, verbatim revision of the 210 KB, 2,438-line original dossier. The re-uploaded raw Markdown was missing at the supplied sandbox path in both filesystem and Python checks; project raw-byte materialization was denied. The indexed original was accessible and its headings and selected detailed sections were reviewed, including §1, §4, §6–8, §10–11, §14, §17–18, §20–24, §26–27. The separate project review and official assignment were available directly. Keep the original in the project as the full historical research record; this edition supersedes its *execution priorities*, not its source inventory or previously documented evidence. No fresh GitHub checkout, numerical run or physical test was performed. External source links and audit findings below are inherited from the source documents and should be rechecked before formal citation. No actual experiment or calibration values exist in the evidence supplied.
 
-## 1. Executive synthesis and updated priorities
+## 1. Historical Revision D synthesis and priorities
 
 The project evolved from FDM failure prediction (SO3A) into a comparison of FDM and injection moulding (official SOP). Its ambitious research software should be retained, but its educational purpose is to support independently understood and documented mechanical and technological analysis, not replace it. The user now proposes three concurrent streams: agent-led software development through Friday 4 December; physical rig/specimens and experiments; and personally performed academic work through the writing period. Next week, verified simulations and physical tests can proceed alongside writing, with final results frozen Thursday 10 December and submission Sunday 13 December 14:30 Copenhagen time.
 
@@ -39,7 +41,7 @@ The official title is *3d print til produktion af droner*. The actual question i
 
 The school guidance gives 15–20 standard pages (2,400 characters with spaces each, with specified exclusions), Danish manuscript, official sheet, own cover, Danish resumé, contents, main sections, conclusion, APA references, page numbers and appendices. Oral examination is 30 minutes including assessment with up to 10 minutes presentation. The individual official sheet establishes extra time and 13 Dec 14:30, not the generic presentation's earlier hour. Use the actual school rules for AI assistance and individual authorship; verify formatting at submission. The project is interdisciplinary: conventional mechanics explains empirical response, and technology analysis explains process tradeoffs. Programming is an enabling method, not an extra exam subject.
 
-## 3. Current implementation — audited baseline, not a new inspection
+## 3. Historical October implementation baseline
 
 Repository: [MarcusFunt/StyrkeAnalyse-FDM](https://github.com/MarcusFunt/StyrkeAnalyse-FDM). Both supplied reviews identify `512a9130e66db0d55cd6c12a38194b8b0ed1d972`, 12 October, as the audited main revision. Prior tests: 159 passed / 1 skipped Python, 57 passed frontend, successful Vite production build (large viewer/chart chunks warned); separate [CI run 37127467518](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/37127467518) covers four numerical checks and GUI-to-runner integration including Type V smoke case. The skipped case requires container solver image. Treat reports of the same audit as one evidence stream. Revalidate actual head before agent edits; local/unpushed changes are outside the earlier audit.
 
@@ -67,7 +69,7 @@ The stage registry at the audit revision allows 1 MPI rank, 2 CPUs, 4 GiB RAM, 1
 
 The G-code parser bounds input to 64 MiB/one million moves at the audited revision. Rejects unsupported curves and unresolved transforms rather than making silent approximations. Commanded path is not a measurement of as-printed morphology. A coordinate registration and extrusion/geometry model would be needed for future work.
 
-### 3.2 Known data-reduction defects — open until reverified
+### 3.2 Historical data-reduction defects — see current disposition
 
 1. Positive-tension trace `0, +400, -900 N` was reported as 900 N due to absolute magnitude peak selection. Correct signed peak within a documented valid tensile interval. Preserve raw sign/time. Test negative excursion, alternate sign convention, all-compression and invalid data.
 2. A valid initial modulus window followed by unloading can fail the global strain monotonicity check. Define relevant loading window, preload and displacement origin; check only the relevant interval without ignoring slip or gaps. Chord range currently 0.0005–0.0025 strain. Record raw data and interval selection.
@@ -144,7 +146,7 @@ These are source-derived candidate references, not verified integrations. Reprod
 
 For neutral coupon research, reproduce matched simple elasticity first. Then independently explore reference examples of cohesive laws, creep, phase-field and homogenization only if isolated and scientifically justified. The software plan provides practical verification gates. GPL/AGPL/other obligations, separate dataset rights and no-license snapshots must be tracked. Separate process boundaries do not automatically resolve derivative-work questions. Never present unexecuted examples as integrated or validated.
 
-## 6. Experimental evidence and measurement program
+## 6. Historical experimental evidence and measurement proposal
 
 ### 6.1 Minimum campaign and standards
 
@@ -222,7 +224,7 @@ The supplied project review identifies F-Drones/LITAVR and cites a public Ukrain
 
 For the mandated economic comparison, use a published civilian case or generic polymer coupon and explicitly document material cost, investment, production time and quantity. Label quotations, measurements and assumptions; test sensitivity within the neutral scenario and avoid treating the cited ~79,000 specimen example as universal or as a real company threshold. The available material does not verify company-specific costs or capacity. Do not present a manufacturing recommendation for a military drone based on generic cost estimates. SLS/MJF may be acknowledged as future alternatives but do not change the official two-process comparison. Maintain source criticism and conditional scope of the final assessment. Cite the original publications rather than the AI-generated research summary.
 
-## 10. Report deliverables and research priorities
+## 10. Historical report deliverables and research priorities
 
 Recommended report allocation (planning only): introduction/scope 1 page, process theory 2, theory/method 2.5, experimental mechanical analysis 5, company 2, neutral economic analysis 2.5, discussion 2, conclusion 1 (18 standard pages/43,200 characters nominal). Preserve school exclusions and required front matter. Figures: process schematic, orientation sketch, specimen drawing, supervised setup photograph, calibration evidence, actual force-displacement/strain curves, group strengths and dispersion, fracture observations, simple beam/free-body/WinBeam examples, numerical verified field with BCs, neutral published cost comparison and model hierarchy. Raw data and long code outputs belong in appendices; core analysis remains in text. A plot is not evidence unless traceable to real data, parameters and code.
 

@@ -1,5 +1,7 @@
 # Flexure workflow
 
+> **Current phase:** the workflow below is implemented, not newly executed in this documentation revision. Run it on independent synthetic fixtures only when the [verification prompt](Codex_Pre_Hardware_Verification_Prompt.md) is assigned. Native laboratory files and physical pilot are future work. The reducer expects engineering-valued channels; mapping/unit normalization is not raw sensor calibration. Both displacement channels currently share a unit and sign declaration. See [current state](Current_Project_State.md).
+
 The active SOP path is [three-point bending](Flexure_Protocol.md). The [pilot checklist](Flexure_Pilot.md) is the physical acceptance gate. The Revision D archive and its milestone PDF describe the earlier tensile-first ordering. Current sequencing is in the append-only [development log](04_Development_Log.md).
 
 ## Synthetic replay

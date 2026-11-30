@@ -1,5 +1,7 @@
 # Complete research dossier review — revision C
 
+> **Revision E overlay (30 Nov 2026):** this review records historical Revision C/D corrections. Post-PR #15 current software status and sequencing are in [Current_Project_State.md](../Current_Project_State.md), [active plan](../01_Software_Development_Plan.md) and [52-item disposition](../Flexure_Findings_Disposition.md). DR-01 and old tensile-first order must not be interpreted as unresolved current implementation commands; the ledger records flexure work and inherited regressions. DR-02 remains a calibration/acquisition gap-analysis concern; no physical evidence exists. New synthetic verification is separate from historical work packages and does not implement new acquisition, fitting or simulations.
+
 **Date:** 30 November 2026 (Europe/Copenhagen)  
 **Scope:** Review of the eight original Markdown parts supplied in the ZIP, cross-checked against the teacher-issued assignment, previous project review, and revised parallel execution plan. The software research relates to neutral polymer specimens and generic material characterization. The company case remains a source-critical academic discussion.  
 **Evidence boundary:** This is a document review, not a fresh repository audit, laboratory test, or external literature verification. All original claims, including mistakes and proposed designs, remain preserved in the source files. Recommendations below are new review findings, not claims that changes were implemented.

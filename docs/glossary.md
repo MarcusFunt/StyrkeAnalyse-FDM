@@ -1,5 +1,7 @@
 # Glossary: the terms used in this project, explained
 
+> **Scope note (30 Nov 2026):** this is a terminology reference spanning historical and future research. For current implementation and active flexure-only SOP priorities see [Current_Project_State.md](sop/Current_Project_State.md). Terms describing calibration, FEM, acquisition or fracture do not imply those features are implemented.
+
 The other documents in `docs/` use a lot of shorthand. This one explains it in
 plain language, roughly in the order the project meets it. §9 is a compact
 alphabetical lookup for when you just need a reminder.

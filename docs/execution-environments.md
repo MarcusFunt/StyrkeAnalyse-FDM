@@ -9,9 +9,11 @@ This document records the image split, the data contract between stages, what
 that means for provenance, and an honest assessment of which orchestrator is
 worth the trouble.
 
-## Current implementation status — baseline inspected 30 November 2026
+## Current documented implementation status — 30 November 2026
 
-The remote main baseline is `512a9130e66db0d55cd6c12a38194b8b0ed1d972`; see the
+The active SOP path is [flexure-first](sop/Current_Project_State.md); verification uses synthetic data before hardware. Wider environment proposals below are background and not a mandate to implement new stages or queue features. Existing CI success is inherited evidence.
+
+The current documented software baseline is `b550adfe77f5e68a20c2c5bed5bc9bf620184a9d` (PR #15); see the
 [corrected research dossier](sop/Research_Dossier/00_Index.md) and
 [execution plan](sop/01_Software_Development_Plan.md). This is source readback,
 not a fresh numerical test or physical validation.
@@ -26,7 +28,7 @@ execution:
 | `rve` | Implemented development environment: Python 3.10 and JupyterLab only; VOLCO, fedoo, and fibergen are not installed. |
 | `gui` | Implemented control plane: React/ECharts UI, editable studies, local study storage, and proxying of job/Run/artifact APIs. It does not execute mechanics. |
 | `runner` | Implemented execution control plane: persistent job status, immutable Runs, content-addressed artifacts, provenance checks, and a server-owned allowlist of stage images/commands/resources. Complete durable requests and restart recovery remain open. |
-| `exp-reduction` | Implemented one-shot formal stage for tensile specimen reduction and campaign aggregation. Campaign aggregates immutable upstream tensile-Run results rather than editable row copies. |
+| `exp-reduction` | Implemented one-shot formal stage for flexure and legacy tensile specimen reduction/campaign operations. Flexure uses the shared reducer and exact source/metadata; legacy tensile campaign uses immutable upstream results. Standalone flexural campaign reports use portable bundles. |
 | `isotropic-fem` (`fdm-l2-isotropic`) | Implemented formal DOLFINx elastic tensile stage for rectangular and ASTM D638 Type I/IV/V geometry; emits result, mesh, fields and solver provenance. Historical CI verification does not imply physical validation. |
 
 The three Jupyter services are interactive development environments. Their
@@ -318,7 +320,7 @@ cost against the part being graded.
 
 ---
 
-## 7. Remaining repository work
+## 7. Historical architecture backlog (not the active verification assignment)
 
 The file-based contract, immutable Run/artifact store, baked experimental stage,
 allowlisted stage registry, and asynchronous local job queue now exist. The

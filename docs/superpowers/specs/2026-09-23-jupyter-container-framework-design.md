@@ -1,5 +1,7 @@
 # Jupyter container framework design
 
+> **Historical planning/design record — not an active agent assignment.** Retained for research and implementation history. Current SOP scope is three-point bending and pre-hardware synthetic verification; see [active state](../../sop/Current_Project_State.md) and [active plan](../../sop/01_Software_Development_Plan.md). Do not execute historical checklists unless separately authorized.
+
 ## Goal
 
 Provide a local, free, reproducible notebook workflow for the SOP without forcing incompatible FDM modelling dependencies into one Python installation.

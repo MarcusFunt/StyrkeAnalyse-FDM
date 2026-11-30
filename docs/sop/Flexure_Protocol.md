@@ -1,5 +1,7 @@
 # SO3A three-point bending protocol
 
+> **Pre-hardware status:** scientific rules below are unchanged. Synthetic verification does not establish installed accuracy, material properties or standards compliance. Any ambiguous eligibility rule requires explicit owner/lab review; do not change it to pass a test. See [active plan](01_Software_Development_Plan.md) and [current state](Current_Project_State.md).
+
 **Version 1 · 30 November 2026 · Generic PLA bars**
 **Status** · Replay profile implemented. Laboratory setup and instrument evidence pending.
 

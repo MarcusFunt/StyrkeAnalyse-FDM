@@ -1,5 +1,7 @@
 # Pre-rig software completion plan
 
+> **Historical planning/design record — not an active agent assignment.** Retained for research and implementation history. Current SOP scope is three-point bending and pre-hardware synthetic verification; see [active state](../../sop/Current_Project_State.md) and [active plan](../../sop/01_Software_Development_Plan.md). Do not execute historical checklists unless separately authorized.
+
 ## Context
 
 The physical tensile/bending rig is not ready yet because parts are still in transit. Until the hardware is available, the project should use the waiting time to finish the software path that would otherwise block or slow down the experimental campaign.
