@@ -1,6 +1,6 @@
 # Track B — active parallel computational research
 
-Revision E / v1.5, 30 November 2026. **Research planning, not execution.** Generic civilian polymer test specimens only. The SOP company case is separate academic source criticism; do not design or optimize military components or production.
+Revision E / v1.6, 30 November 2026. **Research planning, not execution.** Generic civilian polymer test specimens only. The SOP company case is separate academic source criticism; do not design or optimize military components or production.
 
 ## Purpose
 
@@ -31,6 +31,6 @@ The preserved [original dossier Part 1](Research_Dossier/01_Project_and_Current_
 
 Track A (E00–E07) owns experiment software, calibration/acquisition gaps, physical evidence and academic exports. Track B (E09–E12) owns computational research review and comparison, with E08 conditional infrastructure. An integrator approves any shared contract changes and schedules resources so measurement and writing are not disrupted. Keep branches separate; preserve the stable reducer and baseline. Before any authorized study, declare intended observables, assumptions, data provenance, independent comparison and relevant limitations. Report numerical evidence, runtime/cost and physical-validation status separately; a synthetic benchmark or published developer benchmark is not an own measurement. Use only appropriate independent evidence for physical claims. Do not present an elastic calculation as a fracture prediction. Record unsuccessful or inconclusive comparisons.
 
-The [pre-hardware test-data policy](Pre_Hardware_Test_Data_Policy.md) permits the owner-supplied published curves to exercise compatible existing generic calculations and fitting in a segregated, non-qualifying test context. Use explicit nominal geometry, proxy and test assumptions where applicable; missing original toolpaths or other necessary inputs remain actual limitations. The archive and its derived results are strictly excluded from the SOP. This does not authorize new model development or establish physical accuracy.
+The [pre-hardware test-data policy](Pre_Hardware_Test_Data_Policy.md) permits the owner-supplied Dataverse and Baker published curves to exercise compatible existing generic calculations and fitting in a segregated, non-qualifying test context. Use explicit nominal geometry, proxy and test assumptions where applicable; missing original toolpaths or other necessary inputs remain actual limitations. The archive and its derived results are strictly excluded from the SOP. This does not authorize new model development or establish physical accuracy.
 
 The [active timeline](03_Active_Timeline_and_Milestones.md) preserves the 9 December software and 10 December evidence freezes. Only usable evidence belongs in the SOP; research can continue after submission. See [Prompt C](Codex_Computational_Research_Task_Brief.md) for separately assigned C0–C5 research and bounded implementation stages, with explicit gates in the [execution contract](Execution_Contract.md). No execution is authorized by this document.

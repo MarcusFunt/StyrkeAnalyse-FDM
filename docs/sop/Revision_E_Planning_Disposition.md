@@ -24,3 +24,6 @@ Documentation-only response to the final planning review. F01–F05 are retained
 | F18 | R01–R38 crosswalk, preserved 52-item ledger and A9 individual reconciliation |
 
 Planning closure is not implementation closure. Remaining decisions: actual hardware interface, approved B1 contract, C2+ bounded research authorization, resource availability and physical calibration/pilot. A0 can be assigned immediately; later gates remain explicit. No physical measurements, tests or code execution performed. No archive or history altered.
+
+## v1.6 dataset planning addendum
+F01/F02/F04/F05 remain source gaps; D01–D05 assigned, not fixed: D01 native units-row/lineage (A1/D1), D02 external origin/context (A1/A4/D2), D03 conditional geometry/unknowns (A3/D2/D3), D04 grouping (A6/D4), D05 speed/preload (A2/D1/D2). D7/A9 reconcile affected regressions. Prior F06–F18 planning dispositions and historical evidence unchanged. See [D plan](Dataverse_Integration_Plan.md) and [contract](Dataset_Integration_Contract.md).

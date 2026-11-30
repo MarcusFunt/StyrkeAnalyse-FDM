@@ -15,7 +15,7 @@
 
 | Subsystem | Current documented evidence | Remaining work |
 |---|---|---|
-| External published software-test archive | Available locally on Marcus_Computer; five Baker slow-rate replay curves, 17,278 complete rows; ten originals | Inspect hashes and independently exercise GUI/CLI/existing calculations when Prompt A is assigned; not executed or included in SOP |
+| External published software-test archives | Primary: owner-supplied Dataverse ZIP, package checksums 77/77 matched; reported 45 originals / 102,775 rows; five selected / 11,339 rows. Secondary: Baker local on Marcus_Computer, five slow curves / 17,278 rows; ten originals | Confirm Dataverse execution path; independent inventory/numeric checks and D0–D7; both test-only; no reducer execution or physical validation claimed |
 | Permissive test context | Required project behavior; current implementation not established | Verify available paths and identify gaps; keep external/synthetic outputs segregated, with visible unqualified labels |
 | Flexure protocol and pure reducer | Implemented, reducer 1.2; documented synthetic checks | Independent adversarial verification, actual exports and physical approval |
 | Native CSV mapping | Explicit UTF-8-sig/CP1252, comma/semicolon/tab, point/comma, header row, N/kN, mm/um/cm, s/ms and signs; 24 MiB/500,000 samples | Actual instrument format; both displacement channels currently share unit/direction |
@@ -38,3 +38,5 @@ The log records 183 Python passed/1 solver skip, 57 frontend passed and successf
 [Active plan](01_Software_Development_Plan.md) · [Test-data policy](Pre_Hardware_Test_Data_Policy.md) · [Parallel computational research](Computational_Research_Track.md) · [Timeline](03_Active_Timeline_and_Milestones.md) · [Protocol](Flexure_Protocol.md) · [Workflow](Flexure_Workflow.md) · [Physical pilot](Flexure_Pilot.md) · [52-item ledger](Flexure_Findings_Disposition.md) · [Living log](04_Development_Log.md).
 
 Historical research, old work packages and Revision D PDF remain accessible, not active instructions. If documents disagree, report it and follow authority rules in AGENTS.md. Do not rewrite history or claim planned work completed.
+
+Dataverse adapter, external context, unknown geometry/orientation and two-speed handling, campaign group support and persistent test-only export are not established in baseline source. See [D plan](Dataverse_Integration_Plan.md) and [contract](Dataset_Integration_Contract.md). Existing laboratory protocol remains unchanged.

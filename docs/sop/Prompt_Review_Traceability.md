@@ -95,3 +95,6 @@ All original requirements remain in the master prompt. Every R ID is owned by th
 | R38 | A0/A7/A8/A9 |
 
 The 52 original IDs remain in Flexure_Findings_Disposition.md; A9 owns individual reconciliation. A1–A8 supply supporting evidence. F01–F05 from the later review remain implementation investigation, not pre-start fixes. See [final planning disposition](Revision_E_Planning_Disposition.md).
+
+## v1.6 — dataset crosswalk
+R01–R38 and original 52 findings unchanged. D01: A1/D1; D02: A1/A4/A5/A7/D2; D03: A3/D2/D3; D04: A6/D4; D05: A2/D1/D2. A9 and D7 reconcile; D0 archive registration, D3 independent raw/normalized oracles, D5 GUI, D6 compatible existing model exercises, D7 Baker and laboratory regression. Separate execution permission, no new evidence from planning. See [integration plan](Dataverse_Integration_Plan.md).

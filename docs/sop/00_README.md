@@ -1,6 +1,6 @@
 # SO3A / SOP — active documentation and historical research
 
-**30 November 2026 · Revision E v1.5 documentation overlay.** Software baseline b550adf (PR #15). No tests or implementation performed by this revision.
+**30 November 2026 · Revision E v1.6 documentation overlay.** Software baseline b550adf (PR #15). No tests or implementation performed by this revision.
 
 ## Start here (active)
 
@@ -23,3 +23,6 @@
 Revision C preserved original research bytes; Revision D corrected source IDs/navigation/provenance wording; Revision E updates active scope and status without rewriting historical evidence. Archived ZIP and its manifest remain immutable. Public redacted official assignment is a reference, not actual submission cover. Do not expose private school details or invent physical records.
 
 Friday 4 December readiness target, Wednesday 9 December software freeze, Thursday 10 December evidence freeze, Sunday 13 December 14:30 official deadline. See active timeline for conditional gates.
+
+## v1.6 dataset integration
+[Dataverse integration plan](Dataverse_Integration_Plan.md) · [proposed dataset contract](Dataset_Integration_Contract.md) · [test-data policy](Pre_Hardware_Test_Data_Policy.md). Primary Dataverse, secondary Baker, independent synthetic verification. Separate D0–D7 assignments; A0 remains start gate.

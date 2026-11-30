@@ -17,7 +17,7 @@ The independent computational lane is active in planning and may progress concur
 
 See [active plan](01_Software_Development_Plan.md), [physical pilot](Flexure_Pilot.md), [current state](Current_Project_State.md) and [living log](04_Development_Log.md).
 
-## Stage sequencing overlay (v1.5)
+## Stage sequencing overlay (v1.6)
 
 Use [execution contract](Execution_Contract.md) for A0–A9, B0–B5 and C0–C5 dependencies. A0 precedes other stages; B0/C0 may overlap verification after A0. B1 requires A2 findings and approval before B2–B5; C2+ are separately authorized and not a measurement dependency. No date changes, no automatic execution. If mandatory capture is blocked, use supervised native CSV fallback or consult supervisors; protect report and freezes.
 
@@ -31,3 +31,5 @@ Use [execution contract](Execution_Contract.md) for A0–A9, B0–B5 and C0–C5
 | 10 Dec | Freeze only usable, documented results for the report. Unfinished research continues later without blocking submission. |
 
 Numerical verification and isolated external software-test exercises may precede hardware. See [test-data policy](Pre_Hardware_Test_Data_Policy.md); archive data and derivatives are excluded from the SOP evidence freeze. Physical validation waits for appropriate independent measurements. Track A capture and writing have resource priority; no new job is launched by this document.
+
+D0 may overlap A1–A3 after A0. D1/D2/D3 separately assigned with approved shared contract; use supported isolated external tests even if D incomplete. Full 45-specimen campaign, expanded GUI and optional research conditional and may continue after submission. Do not delay acquisition, fallback, writing or freezes. See [D plan](Dataverse_Integration_Plan.md).

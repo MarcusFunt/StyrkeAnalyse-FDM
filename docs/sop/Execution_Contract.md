@@ -1,4 +1,4 @@
-# Revision E v1.5 — execution contract and handoff
+# Revision E v1.6 — execution contract and handoff
 
 Status: documentation prepared, not executed. This is the single coordination contract for explicitly assigned A, B and C stages; it does not launch them. All work is restricted to generic civilian polymer coupon characterization. No military design, production optimization, physical actuation or claims of installed calibration. The SOP company case remains academic source criticism.
 
@@ -12,7 +12,7 @@ A0 is the common baseline gate. One integrator records the approved starting SHA
 | A1 | A0 | parser/schema and import |
 | A2 | A1 | engineering-value conversion, zeros, compliance and calibration gap |
 | A3 | A2 | independent reduction and mechanics |
-| A4 | A3 | synthetic and five external dataset exercises; archive access not needed for synthetic cases |
+| A4 | A3 | synthetic and ten selected external dataset exercises; archive access not needed for synthetic cases |
 | A5 | A1–A3 | GUI/API/CLI; coordinate overlapping A4/A7 tests |
 | A6 | A3 | campaign comparisons and statistics |
 | A7 | A1–A3, A5 | replay and provenance |
@@ -26,7 +26,7 @@ A0 is the common baseline gate. One integrator records the approved starting SHA
 | Integration | A9 + relevant B/C stage gates | rebase/merge only with permission, regression of affected interfaces; C not prerequisite for measurement |
 | Physical pilot | approved physical equipment/records and usable capture path | human/lab gate, never inferred from software |
 
-A4/A5/A7 can share one immutable test-only archive manifest; assign separate run directories. A6 uses independent synthetic fixtures; A8 must not overwrite live workspaces. Record actual parallel resource limits (CPU/RAM/disk/solver licences/browser) and pause research if measurement/writing at risk. Block only dependents; continue independent stages. A stage may record a supported SKIP/BLOCKED/DEFERRED instead of claiming PASS, but that cannot satisfy a mandatory gate.
+A4/A5/A7 can share immutable test-only manifests for both archives; assign separate run directories. A6 uses independent synthetic fixtures; A8 must not overwrite live workspaces. Record actual parallel resource limits (CPU/RAM/disk/solver licences/browser) and pause research if measurement/writing at risk. Block only dependents; continue independent stages. A stage may record a supported SKIP/BLOCKED/DEFERRED instead of claiming PASS, but that cannot satisfy a mandatory gate.
 
 ## Shared contracts and change control
 - Parser/reducer owner controls versioned parameter schema and scientific rules; measurement owner controls raw capture and calibration records; computational owner consumes read-only normalized inputs and explicit geometry/assumptions; no implicit changes to experimental eligibility.
@@ -38,3 +38,6 @@ A4/A5/A7 can share one immutable test-only archive manifest; assign separate run
 ## Shared ledger and definition of done
 Use [Stage_Progress_Ledger.md](Stage_Progress_Ledger.md) and append unique entries in [living log](04_Development_Log.md); stage owners submit rows to integrator rather than racing on shared files. Every case: requirement/finding ID, stage, scope, expected/tolerance frozen before execution, input/assumption/hash, actual, status, evidence location, environment/commands/exit codes, branch/commit, defects and residual risks. Use PASS, FAIL, SKIP, BLOCKED, NOT_RUN, DEFERRED, NOT_IMPLEMENTED. Evidence levels remain separate (PROPOSED, IMPLEMENTED, UNIT_VERIFIED, NUMERICALLY_VERIFIED, PHYSICALLY_CALIBRATED, PHYSICALLY_VALIDATED, BLOCKED, DEFERRED, FAILED). Never relabel inherited evidence fresh.
 Stage completion means required outputs delivered, checks run or individually accounted for, changes and regressions documented, blockers assigned, no unresolved critical regression silently accepted, and next-stage gate explicitly stated. No repeated broad planning pass: after a stage establishes an unambiguous in-scope failure, fix and test it if authorized; otherwise hand off a precise blocker and proceed independently. Scope/timebox set at assignment; stop at gate or freeze, preserve partial results, do not claim readiness when mandatory checks fail. Integration checks: compare changes against baseline, run affected and unaffected regression suites, verify data isolation and interfaces, record CI and approvals; preserve rollback SHA. Wed 9 Dec software freeze, Thu 10 Dec evidence freeze, Sun 13 Dec 14:30 deadline; do not make optional work block submission.
+
+## Separate dataset implementation lane (D0–D7)
+[Dataverse integration plan](Dataverse_Integration_Plan.md) and [proposed contract](Dataset_Integration_Contract.md) define dependencies, owners and acceptance. D0 after A0, D1 after D0/A1, D2 after D1 design and A2/A3 findings plus explicit owner/integrator approval, D3 after implemented D1/D2 and A3; D4–D6 conditional, D7 after affected D stages before authorized integration. A4/A5/A7 can proceed on supported paths before D and rerun after D3; no circular dependency or mandatory D gate for physical pilot. Keep one shared parser/reducer owner, coordinate B1 with D2 schema, isolate external test storage and retain original vs canonical metadata. No broad feature implementation under A; D assignment does not authorize unrelated features or hardware. Archive path and licensing unresolved; no raw or derived archive data in Git/SOP.
