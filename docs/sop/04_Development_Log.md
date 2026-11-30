@@ -1,0 +1,200 @@
+# StyrkeAnalyse-FDM — persistent development and decision log
+
+**Initialized:** 2026-11-30 (Europe/Copenhagen)  
+**Canonical copy:** proposed repository path `docs/sop/04_Development_Log.md`; integrator must confirm path and commit it once.  
+**Purpose:** Shared append-only journal for agent handoffs, decisions, checks, implementation status and unresolved work. It is not a substitute for raw logs, source control or laboratory records. This copy is pre-seeded from the existing project documents and the user's revised plan. No fresh code execution or physical measurement is represented.
+
+## Operating rules — every agent must read before work
+
+1. Read the entire current log or its relevant decisions, open issues and evidence before editing. Compare with actual repository revision and uncommitted changes. Never revert user work simply to make the repository match an older plan. Report conflicts with evidence.
+2. Append new entries at the bottom. Do not edit or delete previous entries, not even if they are wrong. Correct by a new entry referencing the old ID and explaining why. A decision is not overwritten; a new approved decision may explicitly supersede it. A failed test stays in history even after a fix passes. An inherited result is not newly run.
+3. IDs: `DEC-<date>-<agent>-<seq>`, `ISS-...`, `TEST-...`, `RUN-...`, `EVT-...`; initial seed uses short unique numeric IDs. Never reuse IDs. Use actual timestamps with offset, not invented times. A single integrator owns canonical ordering; agents submit append-only patches or unique handoff fragments if working concurrently. Resolve conflicts by preserving both entries, not last-writer-wins.
+4. Decisions need scope, rationale, alternatives, conditions, source/evidence, reviewer/owner and status. Status: `proposed`, `accepted`, `superseded`, `rejected`, `blocked`. User-approved statements are distinguished from assistant recommendations. Only owner/integrator with review can approve reversals to shared contracts.
+5. Test evidence must specify revision, environment/image, exact command or procedure, input/fixture ID or hash, expected/observed outcome, exit status, raw log/artifact path/hash, scope and limitations. Verdict: `PASS`, `FAIL`, `SKIP`, `BLOCKED`, `NOT_RUN`; a report of old tests is `INHERITED`, not a fresh pass. Never infer test success from prose or a green badge alone. Record invalidating changes and re-run only with reason, not because an agent overlooked history.
+6. Record data origin: `synthetic`, `replayed`, `published`, `physical-own`; never mix. For physical data require immutable run and calibration IDs, actual sensor/protocol/fixture, timestamps, quality flags, raw hash and operator review. No instrument approval or scientific validation solely by agent. Data are linked, not embedded or altered in this log. Keep measured quantities distinct from fitted and assumed inputs.
+7. On handoff specify task, branch/worktree, commit(s), files changed, pending work, exact verification, issues/decisions touched, and next unambiguous action. Report unsuccessful and blocked work. State if test could not run. Do not merge unrelated work, replace the architecture without approval, or weaken regression criteria to force a pass.
+8. Check the last `EVT`/`DEC` that changes each work package before continuing. Use actual git artifacts, not just this ledger, as verification authority. Maintain a derived status summary if helpful, but never erase original entries. Every session should end with an appended record even if it made no code changes. Archive this file with the final commit and report evidence package.
+
+## Seed record — 30 November 2026
+
+### Source evidence register
+
+| ID | Source | Status / limits |
+|---|---|---|
+| SRC-001 | Official `SOP_opgaveformulering_2026-2027_searchable.pdf`, p.1 | Directly inspected; deadline 13 Dec 2026 14:30, extra time; five required questions |
+| SRC-002 | `SO3A_SOP_Project_Review.md`, 30 Nov | Directly accessible; contains prior audit, company and literature review |
+| SRC-003 | Indexed original `StyrkeAnalyse_FDM_Complete_Research_Dossier_2026-11-30.md`, 2,438 indexed lines | Selected detailed sections inspected; raw re-upload missing and materialization denied; no full verbatim copy |
+| SRC-004 | User revised strategy, 30 Nov conversation | User intention: parallel agents, hardware/software ready by Fri 4 Dec, tests and simulations next week, integrate Thu 10 Dec, conventional calculations incl. WinBeam |
+| SRC-005 | School `SOP 2026-2027. Elev information og vejledning.pdf` | Formalities, individual work, methods and examination criteria |
+| SRC-006 | `01_Software_Development_Plan.md` / `02_Updated_Research_Dossier.md` / `03_SOP_Timeline_and_Milestones.pdf` | New recommendations; not evidence that implementation happened |
+
+### Decision records — seed (not all approved)
+
+| ID | Status / source | Decision and rationale | Change trigger / owner |
+|---|---|---|---|
+| DEC-001 | Accepted user intention; SRC-004 | Agent-led coding concurrent with personal physical/academic work. Do not serialize the entire SOP behind software. | User changes strategy |
+| DEC-002 | Accepted official constraint; SRC-001 | Submission Sun 13 Dec 14:30; five questions remain mandatory; own orientation experiments required. | Only official updated brief |
+| DEC-003 | Accepted user target; SRC-004 | Target Fri 4 Dec rig/software readiness; Thu 10 Dec evidence integration. Not guaranteed. | User or schedule evidence; document fallback |
+| DEC-004 | Proposed; SRC-002/003/006 | Keep StyrkeAnalyse-FDM host and DOLFINx/PETSc baseline; CalculiX independent check; avoid wholesale replacement. | New evidence of blocking limitation; integrator approval |
+| DEC-005 | Proposed | Stable capture/import, calibration records and signed reduction take precedence over advanced solver dependencies; physical tests may proceed with supervised machine export. | Verified alternative path, user approval |
+| DEC-006 | Proposed | Preserve data origin, raw bytes and hashes, explicit signed loading intervals; separate instrument calibration, compliance, material fit and holdout validation. | Schema change with backwards compatibility and scientific review |
+| DEC-007 | Proposed | Durable local queue for long runs, one heavy job initially, explicit failure status and restart tests; current short-job path is fallback. | Host benchmarks and review |
+| DEC-008 | Proposed | Keep optional orthotropic, reference, CZM, creep, phase-field and RVE code isolated until verified. No unmeasured material properties presented as calibrated. | Verified integration and independent evidence |
+| DEC-009 | Proposed; SRC-004 | Hand/Maple calculations and WinBeam for applicable ideal statics; compare with verified FEM and physical data; do not treat WinBeam as fracture solver. | Actual fixture choice and method review |
+| DEC-010 | Proposed | One integrator, isolated agent branches, stable IDs and append-only canonical log; corrections by superseding entry. | Approved workflow change preserving history |
+| DEC-011 | Proposed | Generic polymer specimen software and civilian economic comparison; company case confined to source-critical academic discussion, no military component optimization. | Scope of supplied assignment and ethical boundaries |
+| DEC-012 | Proposed | Freeze code affecting required results Wed 9 Dec evening, freeze evidence Thu 10 Dec; late fixes require explicit review and new run IDs. | User-approved critical correction |
+
+### Verification records — inherited, not rerun
+
+| ID | Revision / source | Evidence reported | Verdict and scope | Missing evidence / next check |
+|---|---|---|---|---|
+| TEST-001 | `512a9130e66db0d55cd6c12a38194b8b0ed1d972`, 12 Oct; SRC-002/003 | Locked Python suite: 159 passed, 1 skipped (container solver image needed) | INHERITED; software behavior on prior inputs | Actual command/raw logs not supplied here; rerun current confirmed base and record artifacts |
+| TEST-002 | same commit; SRC-002/003 | Frontend 57 passed, Vite build success; chunk warnings | INHERITED; UI/build not physical validation | Rerun on actual base |
+| TEST-003 | CI [37127467518](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/37127467518); SRC-002/003 | Manufactured solution, uniform stress patch, analytical rectangular tension, CalculiX comparison, Type V smoke and GUI/runner checks | INHERITED; numerical/functional verification at cited CI revision | Reproduce exact gate; do not treat as physical validation |
+| TEST-004 | previous audit, same pinned repo; SRC-002/003 | Positive tension trace 0/+400/−900 N yields 900 N peak due to abs magnitude | INHERITED FAIL at prior revision | Confirm current branch; regression expected signed peak 400 N within valid selected loading interval |
+| TEST-005 | previous audit; SRC-002/003 | Valid early chord followed by unload rejected by full-series monotonicity check | INHERITED FAIL at prior revision | Confirm exact current fixture and define interval; preserve raw trace |
+| TEST-006 | standalone UTM calculator, SRC-002 | Two saved TOML examples reproduced; design stiffness estimates only | INHERITED; arithmetic/model output, not instrument evidence | No real rig calibration/strength verification |
+| TEST-007 | prior review, CSL.json-to-WordSource `65b88834f753c4b9799b1e879b2ab6ae01608cf7` | 10 tests pass and build; no Word desktop import checked | INHERITED; citation tool only | Check actual Word-rendered APA bibliography |
+| TEST-008 | filaSim developer report, SRC-003 §7.3 | ~1.05m cells / 3.26m DOF in 0.88 s native on developer host | INHERITED DEVELOPER BENCHMARK; not local or fracture result | Compare equivalent linear problem on user's host; license review |
+| TEST-009 | physical data/acquisition | No own raw curves or calibration records supplied | NOT_RUN / BLOCKED on physical evidence | Human approval and actual measurements |
+
+### Open issue register — initial observations, not current checkout confirmation
+
+| ID | Priority | Status | Issue / next action | Owner proposed |
+|---|---|---|---|---|
+| ISS-001 | P0 | Open | Actual current branch, dirty state, PRs and CI unknown; inventory before edits. | integrator |
+| ISS-002 | P0 | Open, prior defect | Signed peak selection; TEST-004. Verify present code before fix. | data agent |
+| ISS-003 | P0 | Open, prior defect | Modulus window; TEST-005. Verify before fix. | data agent |
+| ISS-004 | P0 | Blocked physical | Live acquisition interface/rig delivery not confirmed; fixture replay and CSV fallback first. | user + acquisition agent |
+| ISS-005 | P0 | Blocked physical | No approved calibration records; separate instrument/compliance/material fits. | user + calibration agent |
+| ISS-006 | P0 long-run | Open, prior audit | Queue status not complete request; startup fails pending work; tmpfs and short time limit. | infrastructure agent |
+| ISS-007 | P0 long-run | Open | Actual host resource and runtime measurements missing. | verification agent |
+| ISS-008 | P1 | Open | Production orthotropic stage not established; reference helpers only. | mechanics agent |
+| ISS-009 | P1 | Open | Comparable moulded dataset and exact material/protocol unresolved. | user |
+| ISS-010 | P1 | Open | Economic source assumptions and company facts need verification; no company-specific figures confirmed. | user |
+| ISS-011 | P1 | Open | Bibliography corrections and standard edition review; check source details. | user |
+| ISS-012 | P2 | Open | DOLFINx candidate environment mismatch, AGPL/GPL/data rights and unresolved licenses. | research agent |
+| ISS-013 | P2 | Open | Physical validation sets, directional tensor and interface/time-dependent parameters absent. | user + mechanics agent |
+| ISS-014 | P0 schedule | Open | Friday target conditional; identify supervised fallback machine before parts arrive. | user |
+| ISS-015 | Documentation | Blocked | Raw original dossier unavailable; condensed reconstruction cannot preserve every line. Keep original project source intact. | integrator |
+
+### Work package initial state (derived only as of seed)
+
+WP00–WP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIVE`. Existing implementation is inherited from the October audit, not counted as new WP completion. Actual agent owner, session and branch are unassigned. No coding task or physical rig was started through this archive. No physical or simulation result has been created. See the acceptance gates in the plan.
+
+### EVT-001 — Planning archive initialized
+
+- Date: 2026-11-30 (time not recorded).
+- Actor: planning assistant; no repo credentials/action assumed.
+- Scope: review official task, project review, accessible indexed dossier; create coordinated plan, consolidated dossier, dated schedule and log.
+- Outcome: decisions and inherited evidence seeded above; raw dossier retrieval failed; no code changes or tests performed.
+- Next: integrator reads actual repo state, confirms canonical log location and appends WP00 handoff. Human confirms rig component arrival and supervised fallback equipment.
+
+## Append-only entry templates (copy below; do not fill placeholders as historical facts)
+
+### EVT-YYYYMMDD-agent-001 — [session / handoff title]
+
+- Timestamp (local ISO 8601 with offset):
+- Actor / session ID / assigned WP:
+- Base branch + commit, worktree, dirty files before start:
+- Task scope, relevant DEC/ISS IDs:
+- Actual changes (files, commits, PR links):
+- Evidence: TEST/RUN IDs, artifacts, raw logs:
+- Outcomes: completed / in progress / blocked; why:
+- Limitations and untested behavior:
+- Shared-contract or dependency changes (reviewed by):
+- Next exact action and owner:
+- Review/merge status:
+
+### DEC-YYYYMMDD-agent-001 — [decision title]
+
+- Timestamp / proposer / reviewer:
+- Status: proposed / accepted / rejected / superseded / blocked
+- Scope / affected WP and files:
+- Previous decision(s), if any:
+- Alternatives considered:
+- New evidence (TEST/RUN/source IDs):
+- Decision, rationale and known tradeoffs:
+- Impact on previous tests, schemas and downstream jobs:
+- Migration/revert plan and revalidation trigger:
+- Approval by owner/integrator (or pending):
+
+### TEST-YYYYMMDD-agent-001 — [check title]
+
+- Timestamp / actor / WP / linked issue:
+- Revision, environment/image digest, actual host:
+- Exact command/procedure and fixture/source hash:
+- Preconditions and expected result:
+- Observed result, exit code, duration/peak memory if relevant:
+- Verdict: PASS / FAIL / SKIP / BLOCKED / NOT_RUN / INHERITED
+- Raw log/artifact path, SHA-256, PR/CI link:
+- Scope of claim and limitations:
+- Recheck trigger / next action:
+
+### RUN-YYYYMMDD-agent-001 — [experiment or simulation]
+
+- Timestamp / owner / data origin (`synthetic`, `replayed`, `published`, `physical-own`):
+- Immutable run ID / specimen ID / protocol / input and raw hashes:
+- Calibration ID(s) and reviewer, validity/range; or N/A with reason:
+- Model/material/mesh/BC/code/image identity (simulation), or machine/fixture/instrument (physical):
+- Observables and units; valid loading interval or numerical convergence:
+- Status and quality flags / exclusions / failed attempts:
+- Results and artifact links, uncertainties, validation scope:
+- Interpretation limitations and report destination:
+
+### ISS-YYYYMMDD-agent-001 — [issue or issue status update]
+
+- Timestamp / reporter / priority / WP:
+- References prior ISS/TEST/DEC IDs (if update):
+- Actual evidence / reproduction / affected revision:
+- Impact and severity:
+- Status: open / in-progress / blocked / fixed-pending-verification / verified-closed / deferred
+- Owner and next action:
+- Resolution evidence and recheck condition:
+
+## New records (append here)
+
+<!-- First active coding agent starts here. Preserve every entry above. -->
+
+
+### EVT-20261130-review-001 — Source archive recovered and reviewed
+
+- Date: 2026-11-30; exact time not recorded. Actor: document-review assistant.
+- Prior records: SRC-003, ISS-015, DEC-001 through DEC-012.
+- New source SRC-007: `StyrkeAnalyse_FDM_Dossier_Markdown_Parts.zip`, supplied by user; eight original parts plus index. All entries CRC-valid, UTF-8-readable. Combined original: 209,886 bytes / 2,438 lines, matching the prior indexed file's length and line count. Prior single-file bytes unavailable for comparison. SHA-256 manifest in archive.
+- Review: `Research_Dossier/09_Full_Dossier_Review.md`, all 27 sections, findings DR-01–20, schedule overlay. No previous test record overwritten.
+- ISS-015 disposition: resolved for this archive (raw split source readable and preserved); historical blocker remains recorded above.
+- Actual code changes/tests: NONE. Physical observations: NONE. Prior test records remain INHERITED.
+- Next handoff: WP00 confirm real checkout, reproduce signed-peak and loading-window defects if present; coordinate contract freeze and isolated branches.
+
+### DEC-20261130-review-001 — Source precedence (proposed)
+
+Use the full preserved dossier and its source register as research authority; use the full review as a correction and prioritization overlay. The condensed dossier is a navigation aid. The official assignment governs school requirements, and actual verified repository/test evidence governs implementation status. Do not erase the historical source or silently correct old entries. Owner/integrator to confirm in repository.
+
+### TEST-20261130-review-001 — Document archive integrity
+
+- Scope: supplied Markdown archive only, not software tests.
+- Procedure: Python zipfile.testzip(), UTF-8 decode, ordered concatenation, exact byte/line count, original section sequence, SHA-256 manifest, final archive CRC and exact original entry byte comparison.
+- Observed: eight original research files and index readable; sections 1–27 in order; original bytes preserved in deliverable. PASS for document integrity, not scientific validity or fresh external-source verification.
+- Evidence: `MANIFEST.sha256`; `Research_Dossier/09_Full_Dossier_Review.md`.
+
+### ISS-20261130-review-001 — Documentation correction register
+
+- Status: open for integration into future source revisions; findings DR-12, DR-13, DR-15, DR-18.
+- C01 is fenics-constitutive; C02 is dolfinx_materials. Verify actual verification module paths before citing. Do not claim cryptographic signing without evidence. Use the split index/combined file for navigation.
+- Owner: integrator. Review against original source and actual repository; close individually with evidence.
+
+### EVT-20261130-docs-001 — Repository reconciliation and documentation revision D
+
+- Actor: documentation assistant. Date: 2026-11-30, exact time not recorded.
+- Remote main readback: `512a9130e66db0d55cd6c12a38194b8b0ed1d972`; GitHub Actions 37127467518 completed successfully at feature head `ad6e2e5fad6ed812d662f6786a14319777f82bc7`. No local checkout or new test execution.
+- DR-12: corrected C01 vs C02. DR-13: both paths verified; generator `isotropic_fem_verification.py`, gate assessment `verification.py`. DR-15: replaced unsupported signed-provenance wording; hashing alone is not a signature. DR-18: repaired split TOC, retained self-contained combined navigation. DR-05/16: explicit parallel plan and durability caveats.
+- Documentation disposition: closed as text corrections for DR-12/13/15/18; implementation and scientific issues stay open. See full review correction disposition.
+- Source inspection: `gui_analysis.py` lines 120–128 still uses absolute magnitudes; `replicates.py` rejects non-monotonic corrected strain; `run_jobs.py` has `fail_interrupted`; stage registry still limits isotropic jobs to 600 s, 2 CPUs and 4 GiB. These are source observations, not new reproductions.
+- Next: use current actual checkout and execute recorded regression fixtures; avoid overwriting inherited FAIL entries.
+
+### DEC-20261130-docs-001 — Corrected working edition, preserved history
+
+- Revision D supersedes revision C for working documentation, not historical evidence. Prior archive remains unchanged. The source correction register is the explanation of edits. Dates remain targets; no new development completion claimed.
+- The user requested a separate GitHub branch; canonical active planning path is `docs/sop/` when published. Only an integrator may approve incompatible changes; agents append unique records instead of editing historical entries.

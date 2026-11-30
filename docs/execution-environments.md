@@ -1,14 +1,20 @@
 # Execution environments: scientific stages over dependency universes
 
-The tool survey in `reference-implementations.md` settles this question: the
-projects worth building on cannot share a Python environment. Isolating them in
-containers is not over-engineering, it is the only thing that works.
+The tool survey in `reference-implementations.md` identifies incompatible
+candidate Python and DOLFINx versions. Separate pinned containers are the
+selected reproducibility and integration strategy; version compatibility must
+be checked for each candidate rather than assumed.
 
 This document records the image split, the data contract between stages, what
 that means for provenance, and an honest assessment of which orchestrator is
 worth the trouble.
 
-## Current implementation status
+## Current implementation status — baseline inspected 30 November 2026
+
+The remote main baseline is `512a9130e66db0d55cd6c12a38194b8b0ed1d972`; see the
+[corrected research dossier](sop/Research_Dossier/00_Index.md) and
+[execution plan](sop/01_Software_Development_Plan.md). This is source readback,
+not a fresh numerical test or physical validation.
 
 Compose currently separates interactive development from formal scientific
 execution:
@@ -19,8 +25,9 @@ execution:
 | `fenicsx` | Implemented development environment: DOLFINx/PETSc/MPI, Gmsh, CalculiX, and JupyterLab. |
 | `rve` | Implemented development environment: Python 3.10 and JupyterLab only; VOLCO, fedoo, and fibergen are not installed. |
 | `gui` | Implemented control plane: React/ECharts UI, editable studies, local study storage, and proxying of job/Run/artifact APIs. It does not execute mechanics. |
-| `runner` | Implemented execution control plane: persistent asynchronous jobs, immutable Runs, content-addressed artifacts, provenance checks, and a server-owned allowlist of stage images/commands/resources. |
+| `runner` | Implemented execution control plane: persistent job status, immutable Runs, content-addressed artifacts, provenance checks, and a server-owned allowlist of stage images/commands/resources. Complete durable requests and restart recovery remain open. |
 | `exp-reduction` | Implemented one-shot formal stage for tensile specimen reduction and campaign aggregation. Campaign aggregates immutable upstream tensile-Run results rather than editable row copies. |
+| `isotropic-fem` (`fdm-l2-isotropic`) | Implemented formal DOLFINx elastic tensile stage for rectangular and ASTM D638 Type I/IV/V geometry; emits result, mesh, fields and solver provenance. Historical CI verification does not imply physical validation. |
 
 The three Jupyter services are interactive development environments. Their
 source mounts do not meet the formal simulation reproducibility rule below.
@@ -29,20 +36,28 @@ read-only stage container with code baked into the image. The runner returns a
 job ID immediately; clients poll the persistent job record until it points to a
 completed immutable Run.
 
-The separate image families for Level 1/2/3 models, voxel processing,
-homogenisation, DIC, and legacy FEniCS remain deferred until their actual stage
-implementations are added.
+Additional scientific stages beyond reduction and isotropic FEM (including
+orthotropy, voxel processing, homogenisation, DIC and legacy FEniCS) remain
+deferred until their actual implementations are added. Current isotropic limits
+are 600 seconds, 2 CPUs, 4 GiB RAM and 512 MiB maximum output. The current
+runner marks interrupted queued/running jobs failed on startup; status storage
+is not durable runnable-request storage. Keep the acquisition path independent
+of long-run recovery. The proposed SQLite/lease/checkpoint design is documented
+in the research dossier and is not implemented.
 
 ---
 
 ## 1. Why the dependency conflicts are real
 
-These are measured from the repositories, not assumed:
+These are historical source-survey pins, not a fresh inspection of all upstream
+repositories. Confirm actual versions and licences before adopting code:
 
 | Project | Requires | Conflicts with |
 | --- | --- | --- |
 | PhaseFieldX | `fenics-dolfinx==0.11.0` | everything below in this block |
-| comet-fenicsx | DOLFINx 0.8.0 | DOLFINx 0.11 |
+| comet-fenicsx | DOLFINx 0.8.0 (surveyed examples) | DOLFINx 0.11 |
+| fenics-constitutive | DOLFINx 0.9.x (dossier source C01) | Host 0.11 |
+| Hageman research example | DOLFINx 0.10 (dossier survey) | Host 0.11 |
 | anisotropic_phase-field_fracture | legacy FEniCS (`from dolfin`) | both DOLFINx versions |
 | GPFniCS, Maurini `damage-course` | legacy FEniCS | both DOLFINx versions |
 | VOLCO | Python 3.8–3.10 (stated in README) | DOLFINx images shipping newer Python |
@@ -52,9 +67,9 @@ These are measured from the repositories, not assumed:
 | pyxel | VTK | — |
 | dolfinx_materials | DOLFINx + TFEL/MFront + MGIS | adds a compiled toolchain |
 
-There are **three mutually exclusive FEniCS universes** in that list — legacy
-2019.1, DOLFINx 0.8, DOLFINx 0.11 — and no amount of virtualenv discipline
-reconciles them. The Python-version squeeze is independent and just as hard:
+There are several distinct FEniCS API environments in the survey — legacy
+2019.1 and DOLFINx 0.8, 0.9, 0.10 and 0.11. Reproduce the pinned reference
+example before attempting a port. The Python-version squeeze is independent and just as hard:
 VOLCO caps at 3.10 while the current DOLFINx images ship newer interpreters, and
 `pyproject.toml` already declares `>=3.10,<3.13`.
 
@@ -90,9 +105,9 @@ Notes on the split:
   and has no solver, so it can run the `unit` test tier in CI and on any machine.
   Everything that does not need a PDE solved should run here. Keeping this image
   solver-free is a design constraint worth defending.
-- **comet-fenicsx gets no image.** Rather than maintain a DOLFINx 0.8
-  environment for it, port the tours forward into `fdm-core` as you adopt them.
-  You are rewriting them for 3D and for the project schema anyway.
+- **Reference tours:** reproduce the relevant example in its original pinned
+  environment before porting it into `fdm-core`. Keep reference environments
+  isolated; integrate only after tests and licence review.
 - **`fdm-homog` may split in two.** fedoo is pure Python; fibergen is a C++ build.
   If they will not co-install cleanly, make them separate images — running both
   on the same voxel array and comparing is a feature, not a problem.
@@ -201,9 +216,10 @@ non-solver stage):
 The manifest is stored as a content-addressed artifact and linked from the
 immutable Run record. The runner verifies it against the saved contract, the
 resolved local image ID, the exact input/output bytes, and the executor time
-window. This formal stage currently reduces experimental data; the solver
-metadata fields are ready for FEM contracts but have not yet been populated by a
-solver run.
+window. The example is a reduction-stage manifest. The implemented isotropic solver
+populates and validates its own solver, mesh, material and boundary-condition
+metadata. These hashes establish integrity and traceability; cryptographic
+signatures are not demonstrated.
 
 Three details that are easy to miss and expensive later:
 
@@ -226,11 +242,13 @@ Three details that are easy to miss and expensive later:
      rve:           # bind-mounts source, for editing
      gui:           # control plane, no mechanics execution
      runner:        # launches data-only formal stage containers
-     exp-reduction: # baked one-shot stage image
+     exp-reduction: # baked one-shot reduction image
+     isotropic-fem: # baked one-shot isotropic FEM image
    ```
 
-   This is the mechanism that actually enforces the README's reproducibility
-   rule, which is currently a sentence rather than a constraint.
+   Formal-stage baked images and the server's provenance/contract checks enforce
+   the reproducibility rule; reruns must still record their actual image and
+   source identity.
 
 3. **Pin solver base images by digest and record each built stage image ID.**
    DOLFINx now defaults to the official `v0.11.0` digest in Compose and the

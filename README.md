@@ -7,7 +7,8 @@ G-code-informed material fields against measurements from printed specimens.
 
 ## What is implemented now
 
-The project currently has three local development environments:
+The project separates three interactive development environments from the GUI,
+runner, and formal scientific stage images:
 
 - `analysis` provides Python 3.12, scientific Python, JupyterLab, and the
   solver-independent test suite.
@@ -25,6 +26,9 @@ The project currently has three local development environments:
   Campaign reduction consumes the immutable result artifacts of the selected
   specimen Runs rather than recalculating from editable workspace row copies.
   `gui` can be shared privately over Tailscale Serve while bound to host loopback.
+- `isotropic-fem` is the formal one-shot `fdm-l2-isotropic` stage image. It
+  runs verified linear-elastic rectangular and ASTM D638 Type I/IV/V tensile
+  models and returns result, field, mesh and provenance artifacts.
 - `fdm_strength.toolpath` parses supported linear G-code moves into an immutable,
   hashed, millimetre-based `ToolpathModel`. It records deposition and travel
   vectors; curved moves and unresolved coordinate transforms fail explicitly.
@@ -61,9 +65,11 @@ they are not validated simulation models.
 the working tree for development; formal simulation runs must use baked images
 and record their provenance.
 
-The physical tensile/bending-rig data acquisition is intentionally outside the
-container. It should write files such as CSV or Parquet; calibration and
-simulation run in this environment.
+Physical rig acquisition and approved instrument-calibration records are
+not implemented in the audited repository. Keep the recorder and rig safety
+controls independent of the container solver; export compatible measurement
+files and traceable calibration metadata for the existing reduction stage.
+The SOP acquisition/recording work is specified in [the execution plan](docs/sop/01_Software_Development_Plan.md).
 
 The toolpath model is an initial M7 data layer only. It does not infer bead
 width, porosity, or local material properties, and it is not yet registered to
@@ -149,10 +155,10 @@ isolated container; Compose does not publish the runner API to the host.
    if [ -n "$(git status --porcelain)" ]; then export GIT_DIRTY=true; else export GIT_DIRTY=false; fi
    ```
 
-   Build all three images and start the GUI plus runner:
+   Build the four images and start the GUI plus runner:
 
    ```bash
-   docker compose build gui runner exp-reduction
+   docker compose build gui runner exp-reduction isotropic-fem
    docker compose up -d gui runner
    docker compose ps gui runner
    docker compose logs -f gui runner
@@ -193,17 +199,22 @@ FEM workflows through the asynchronous scientific runner and stores saved
 workspaces on the desktop. The FEM GUI can submit rectangular verification
 coupons and checked ASTM D638 Type I/IV/V tensile geometries. Stage provenance v2 records the
 resolved image ID, dependency-lock hash, contract and artifact hashes, source
-revision, runtime, and CPU/thread allocation for formal reduction Runs. The
-DOLFINx base image is pinned by digest. The FEM verification gate remains red
-until pinned DOLFINx and CalculiX stages produce recorded convergence,
-patch-test, analytical-agreement, and cross-solver evidence. FEM-versus-
-experiment comparison is not available before then. The GUI itself does not use
-the GPU, and the existing Compose configuration does not pass a GPU through to
-the FEM container.
+revision, runtime, and CPU/thread allocation for formal reduction and FEM Runs.
+The DOLFINx base image is pinned by digest. The [historical Verify CI run
+37127467518](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/37127467518)
+completed successfully at feature head `ad6e2e5fad6ed812d662f6786a14319777f82bc7`,
+including the numerical verification gate and GUI/runner integration. Reproduce
+applicable numerical checks for the exact clean source, images and configuration
+used for new results. No physical coupon-model validation is established by
+that CI run. The GUI itself does not use the GPU, and the existing Compose
+configuration does not pass a GPU through to the FEM container.
 
 The runner uses one local asynchronous worker and a server-controlled stage
-registry. Queued/running jobs are persisted and fail closed if the runner
-restarts rather than being presented as resumed. Formal stage images must record
+registry. Job status is persisted; the complete runnable request is not yet a
+durable queue contract. Queued/running jobs fail closed if the runner restarts,
+rather than being presented as resumed. The current isotropic stage is limited
+to 600 seconds, 2 CPUs and 4 GiB; the proposed long-run queue and checkpoint
+recovery are separate, unimplemented work. Formal stage images must record
 a clean 40-character Git commit, a dependency-lock hash, and their resolved image
 identity; builds with unknown or dirty source revisions are rejected.
 
@@ -220,8 +231,10 @@ FDM_DEPENDENCY_LOCK_SHA256=<sha256-of-uv.lock>
 
 Formal stage records bind the resolved image ID, lock hash, input/output
 checksums, stage contract, entrypoint, resource counts, git state, and timestamps.
-Solver runs still need to add their solver version, mesh, material, and boundary
-condition metadata and produce the M4 evidence before any FEM result is usable.
+The implemented isotropic stage records solver version, mesh, material and
+boundary-condition metadata. These hashes establish traceability, not digital
+signatures or physical accuracy. Numerical verification and independent physical
+validation remain separate gates for predictive claims.
 
 Inspect a saved Run and verify its referenced stage-manifest artifacts from the
 runner data directory with:
@@ -254,34 +267,42 @@ docker/Dockerfile      Scientific analysis image
 scripts/               Reproducible verification commands
 ```
 
-## What comes next
+## SOP execution context — 30 November 2026
 
-`docs/roadmap-first-accurate-results.md` audits the current implementation and
-sets out the critical path to a first validated prediction, including the
-verification gates that must pass before any comparison against measurements.
-It is written against the project's 86-entry source review and maps each step
-back to its references. `docs/reference-implementations.md` covers the existing
-open-source projects each milestone can build on, with licences and measured
-effort estimates, and `docs/execution-environments.md` covers how those
-mutually incompatible dependency sets are split across containers.
-`docs/glossary.md` explains the terminology all three use, with a compact
-lookup table at the end.
+The current development baseline is main at `512a9130e66db0d55cd6c12a38194b8b0ed1d972`. This documentation
+revision preserves the earlier code and CI evidence; no new solver or physical
+test has been run. Read the [SOP project index](docs/sop/00_README.md),
+[software plan](docs/sop/01_Software_Development_Plan.md),
+[full corrected research dossier](docs/sop/Research_Dossier/00_Index.md),
+[development log](docs/sop/04_Development_Log.md) and
+[timeline PDF](docs/sop/03_SOP_Timeline_and_Milestones.pdf).
 
-1. Add formal Level-1 stage images, then the isotropic Level-2 FEM stage. Pin
-   and record immutable DOLFINx and CalculiX images; run all four isotropic FEM
-   verification gates and retain their artifacts.
-2. Finalize the specimen matrix and collect at least five specimens per
-   configuration, including 0°, 90°, upright Z, held-out bend, notched, and DCB
-   specimens according to the planned modeling tiers.
-3. Implement the isotropic solver and cross-check it against the analytical and
-   CLT references before exposing any experiment comparison.
-4. Add orthotropic FEM, strength calibration, uncertainty, and a blinded held-out
-   bend prediction; only then assess validation.
-5. Add J-integral/LEFM and calibrated cohesive behavior after orthotropic
-   validation. Pursue phase-field only with mesh-objectivity evidence and the
-   required fracture data.
-6. Compare G-code-derived material fields against CAD geometry as a controlled
-   experiment, not as an assumed improvement.
+The user plans three parallel lanes: agent-driven software development,
+physical neutral-specimen testing, and academic work. Friday 4 December is a
+conditional target for the rig and essential software, Wednesday 9 December is
+the planned software freeze, Thursday 10 December is the evidence freeze and
+Sunday 13 December 14:30 Copenhagen time is the official submission deadline.
 
-The printed specimens are the schedule driver, so design the whole matrix and
-start that campaign alongside the software work rather than after it.
+Immediate priorities:
+
+1. Preserve and reproduce the verified isotropic numerical baseline. Record the
+   actual source, images, verification command and artifacts.
+2. Correct the known signed-peak and loading-window reduction defects after
+   regression tests, then establish acquisition and calibration records and
+   the stable CSV import path. Physical instrument checks and measurements are
+   still needed; use an appropriate supervised fallback machine if necessary.
+3. Independently develop the durable queue and restart-recovery path, with
+   bounded stateless jobs as fallback.
+4. Work on optional directional elasticity and independent reference examples
+   in isolated branches. Cohesive fracture, creep, phase-field and G-code
+   microstructure are research extensions, not mandatory prerequisites.
+5. Freeze usable evidence, report limitations and use the conventional
+   hand/WinBeam calculations where applicable. Do not equate imported data,
+   software testing or numerical convergence with physical validation.
+
+The detailed long-term research roadmap is in
+[roadmap-first-accurate-results.md](docs/roadmap-first-accurate-results.md),
+candidate implementations in [reference-implementations.md](docs/reference-implementations.md),
+environment contracts in [execution-environments.md](docs/execution-environments.md),
+and terminology in [glossary.md](docs/glossary.md).
+Read [AGENTS.md](AGENTS.md) before assigning or starting agent work.

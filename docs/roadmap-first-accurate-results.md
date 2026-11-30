@@ -3,22 +3,46 @@
 This document defines what "accurate" has to mean before the word is usable and
 lays out the shortest defensible path to a first validated prediction. The
 inventory in §1.1–§1.3 is a historical snapshot of the baseline commit below;
-the dated implementation update immediately after this note records the current
-GUI/mechanics branch state.
+the October implementation update records a historical GUI/mechanics state.
+The reconciliation below establishes the current documented baseline.
 
 It is written against commit `0269782` (branch `main`) and against the project's
 source review (`Kilder – alle kilder med metoder`, 86 entries). Bracketed numbers
 such as [17] refer to that list; §10 maps each milestone back to its sources.
 
-## Implementation update — 2026-10-01 (PR #9 merged)
+## Documentation reconciliation — 2026-11-30
+
+Remote main was read back at `512a9130e66db0d55cd6c12a38194b8b0ed1d972`. The [historical Verify run
+37127467518](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/37127467518)
+completed successfully at feature head `ad6e2e5fad6ed812d662f6786a14319777f82bc7`.
+The formal isotropic stage supports rectangular and ASTM D638 Type I/IV/V
+tensile models. `isotropic_fem_verification.py` generates solver evidence and
+`verification.py` assesses gate metrics; both exist at the pinned baseline.
+The solver's success or numerical verification does not prove physical strength
+prediction. Own measurements, approved calibration records and independent
+validation remain outstanding. Prior test totals are inherited, not rerun.
+
+The current SOP execution plan is parallel rather than the sequential M0–M7
+research ladder. See [the plan](sop/01_Software_Development_Plan.md), [dossier
+index](sop/Research_Dossier/00_Index.md), [development log](sop/04_Development_Log.md)
+and [timeline](sop/03_SOP_Timeline_and_Milestones.pdf). Stable recording/import,
+correct reduction, and the experimental evidence path are independent of
+optional modelling. Target essential software and rig readiness 4 December;
+freeze software 9 December and evidence 10 December. The official deadline is
+13 December 14:30 Copenhagen time. These dates are targets, not claims of
+completion. The signed peak and global strain-monotonicity findings remain
+visible in source, and durable scheduling is still planned.
+
+## Historical implementation update — 2026-10-01 (PR #9 merged)
 
 This branch adds an experimental tensile workflow, solver-independent
 mechanics references, stage-provenance v2 for the formal reduction stage, a
 digest-pinned DOLFINx development base, and the first G-code toolpath model. It
-does **not** contain a verified FEM solver result or an experimental validation
-result. Status by roadmap milestone:
+did not, at that point, establish the complete numerical M4 gate or an
+experimental validation result. The subsequent M4 evidence is noted below;
+physical validation is still pending. Historical status by roadmap milestone:
 
-| Milestone | Current state on this branch |
+| Milestone | Historical status at the October update (including the subsequent M4 note) |
 | --- | --- |
 | M0 foundations | Versioned workspaces and `mm / N / MPa` mechanics references exist. Formal reduction and FEM Runs use stage-provenance v2 with image identity, lock/contract/artifact hashes, command, git state, resources, timestamps, and runtime versions. The DOLFINx base is digest-pinned. PR #9 exercises solver provenance through a real asynchronous FEM solve and replay in CI. |
 | M1 analytical baselines | Tensile stress/strain and chord-modulus references plus three-point-bend nominal stress/strain/modulus functions have hand-calculated unit coverage. They are references, not a solver verification result. |
@@ -29,8 +53,9 @@ result. Status by roadmap milestone:
 | M6 fracture | The isotropic elastic `J ↔ K` conversion and a bilinear cohesive traction envelope are analytical helpers only. There is no domain-integral implementation, DCB calibration record, cohesive solver, phase-field model, or fracture validation. |
 | M7 G-code fields | The first data layer is implemented: `parse_toolpath(bytes)` hashes exact source bytes and emits immutable millimetre-based linear moves, extrusion, direction, raster angle, and deposition bounds. Curves and unsupported transforms fail explicitly. Specimen registration, mesh mapping, bead/porosity inference, local material fields, and FEM integration are not implemented. |
 
-The browser GUI now has a focused FEM setup page for the supported rectangular
-isotropic tensile stage. It submits an asynchronous Run and, on success, shows
+At that October update the browser GUI had a focused FEM setup page for the
+rectangular isotropic tensile stage; the later ASTM merge expanded the geometry
+presets as described in the current status above. It submits an asynchronous Run and, on success, shows
 scalar outputs, an interactive boundary-field preview, exact mesh/full-field
 downloads, and solver provenance. The page labels Run execution, M4 verification,
 and experimental validation separately: a successful Run is not a passing M4
@@ -39,9 +64,9 @@ experimental validation. The specimen workflow remains tensile-only and records
 metadata for later test types.
 
 For the existing open-source implementations behind most of these milestones —
-what each one contains, its licence, and a measured estimate of the work to
-adopt it — see `reference-implementations.md`. Those projects span three
-mutually incompatible FEniCS versions, so each runs in its own container;
+what each one contains, its licence, and a planning estimate of the work to
+adopt it — see `reference-implementations.md`. The candidates span several
+incompatible FEniCS/DOLFINx versions; reproduce them in pinned environments;
 `execution-environments.md` covers that split and the data contract between
 stages.
 
@@ -188,8 +213,9 @@ These fail for different reasons and are fixed by different work.
 
 Running validation before verification passes is the classic failure mode: you
 tune material constants to absorb a discretisation error, get agreement on the
-calibration geometry, and then the model fails on anything else. **Do not
-compare against experiment until §5 M4's verification gate is green.**
+calibration geometry, and then the model fails on anything else. **Do not claim validated numerical predictions until the applicable M4 checks
+pass for the exact model and image configuration.** Experimental collection
+and conventional strength analysis may proceed independently.
 
 ### 3.2 Name the quantities of interest up front
 
@@ -582,7 +608,9 @@ All of the following, together:
 
 - [ ] Container pinned by digest; a provenance record exists for the run and its
       hashes resolve.
-- [ ] All four M4 verification gates pass and are recorded in the run artefacts.
+- [ ] All four applicable M4 verification gates pass on the pinned numerical
+      configuration and are recorded in the run artefacts (a historical CI pass
+      does not establish verification of a changed build).
 - [ ] Material constants come from measured coupons on the same printer and
       profile, with CoV ≤ 15 % and n ≥ 5, and carry an identified uncertainty [36].
 - [ ] A prediction was written down **before** the comparison data was unblinded.
