@@ -17,6 +17,10 @@ The independent computational lane is active in planning and may progress concur
 
 See [active plan](01_Software_Development_Plan.md), [physical pilot](Flexure_Pilot.md), [current state](Current_Project_State.md) and [living log](04_Development_Log.md).
 
+## Stage sequencing overlay (v1.5)
+
+Use [execution contract](Execution_Contract.md) for A0–A9, B0–B5 and C0–C5 dependencies. A0 precedes other stages; B0/C0 may overlap verification after A0. B1 requires A2 findings and approval before B2–B5; C2+ are separately authorized and not a measurement dependency. No date changes, no automatic execution. If mandatory capture is blocked, use supervised native CSV fallback or consult supervisors; protect report and freezes.
+
 ## Track B — parallel numerical research milestones (conditional)
 
 | Window | Research deliverable |

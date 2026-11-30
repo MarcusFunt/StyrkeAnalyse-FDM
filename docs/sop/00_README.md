@@ -1,8 +1,10 @@
 # SO3A / SOP — active documentation and historical research
 
-**30 November 2026 · Revision E documentation overlay.** Software baseline b550adf (PR #15). No tests or implementation performed by this revision.
+**30 November 2026 · Revision E v1.5 documentation overlay.** Software baseline b550adf (PR #15). No tests or implementation performed by this revision.
 
 ## Start here (active)
+
+- [Execution contract](Execution_Contract.md), [progress ledger](Stage_Progress_Ledger.md), [final planning disposition F01–F18](Revision_E_Planning_Disposition.md) — A0–A9, B0–B5 and C0–C5; explicit stage assignment only
 
 - [Current project state](Current_Project_State.md)
 - [Software development plan](01_Software_Development_Plan.md)

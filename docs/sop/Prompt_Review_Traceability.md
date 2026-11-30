@@ -48,3 +48,50 @@ The prompt is prepared for later explicit assignment; no instruction in it has b
 Revision E/v1.3 retains all R01–R38 requirements for Prompt A. The active parallel computational research track and separate B/C task briefs do not expand or execute Prompt A.
 
 Revision E/v1.4 retains R01–R38 and adds DEC-20261130-testdata-001: §3a and §7 of Prompt A cover the external archive, permissive isolated non-qualifying software exercises and evidence segregation. See [test-data policy](Pre_Hardware_Test_Data_Policy.md). No change to strict scientific eligibility or prior test results.
+
+## Revision E v1.5 — stage crosswalk
+
+All original requirements remain in the master prompt. Every R ID is owned by the following stage(s); shared rules apply throughout.
+
+| Review ID | Execution owner |
+|---|---|
+| R01 | A0 |
+| R02 | A0 |
+| R03 | A0/A4 |
+| R04 | A2 |
+| R05 | A2/B0 |
+| R06 | A2 |
+| R07 | A0/A3 |
+| R08 | A2/A3 |
+| R09 | A9 |
+| R10 | A1 |
+| R11 | A2 |
+| R12 | A2 |
+| R13 | A2 |
+| R14 | A2 |
+| R15 | A3 |
+| R16 | A3 |
+| R17 | A3 |
+| R18 | A3 |
+| R19 | A3 |
+| R20 | A6 |
+| R21 | A6 |
+| R22 | A6 |
+| R23 | A7 |
+| R24 | A7 |
+| R25 | A5/A8 |
+| R26 | A1 |
+| R27 | A9 |
+| R28 | A9 |
+| R29 | A7 |
+| R30 | A1/A2/A5 |
+| R31 | A0/A9 |
+| R32 | A9 |
+| R33 | All A stages |
+| R34 | All A stages |
+| R35 | A9/B5 |
+| R36 | All stages |
+| R37 | A9 |
+| R38 | A0/A7/A8/A9 |
+
+The 52 original IDs remain in Flexure_Findings_Disposition.md; A9 owns individual reconciliation. A1–A8 supply supporting evidence. F01–F05 from the later review remain implementation investigation, not pre-start fixes. See [final planning disposition](Revision_E_Planning_Disposition.md).

@@ -1,6 +1,6 @@
 # Track B — active parallel computational research
 
-Revision E / v1.4, 30 November 2026. **Research planning, not execution.** Generic civilian polymer test specimens only. The SOP company case is separate academic source criticism; do not design or optimize military components or production.
+Revision E / v1.5, 30 November 2026. **Research planning, not execution.** Generic civilian polymer test specimens only. The SOP company case is separate academic source criticism; do not design or optimize military components or production.
 
 ## Purpose
 
@@ -33,4 +33,4 @@ Track A (E00–E07) owns experiment software, calibration/acquisition gaps, phys
 
 The [pre-hardware test-data policy](Pre_Hardware_Test_Data_Policy.md) permits the owner-supplied published curves to exercise compatible existing generic calculations and fitting in a segregated, non-qualifying test context. Use explicit nominal geometry, proxy and test assumptions where applicable; missing original toolpaths or other necessary inputs remain actual limitations. The archive and its derived results are strictly excluded from the SOP. This does not authorize new model development or establish physical accuracy.
 
-The [active timeline](03_Active_Timeline_and_Milestones.md) preserves the 9 December software and 10 December evidence freezes. Only usable evidence belongs in the SOP; research can continue after submission. See [Prompt C](Codex_Computational_Research_Task_Brief.md) for a separately assigned research review. No execution is authorized by this document.
+The [active timeline](03_Active_Timeline_and_Milestones.md) preserves the 9 December software and 10 December evidence freezes. Only usable evidence belongs in the SOP; research can continue after submission. See [Prompt C](Codex_Computational_Research_Task_Brief.md) for separately assigned C0–C5 research and bounded implementation stages, with explicit gates in the [execution contract](Execution_Contract.md). No execution is authorized by this document.

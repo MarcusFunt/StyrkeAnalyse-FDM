@@ -4,6 +4,21 @@ Repository: https://github.com/MarcusFunt/StyrkeAnalyse-FDM
 
 **Prompt A only.** The overall project also retains an active [parallel computational research track](Computational_Research_Track.md) and future acquisition/calibration work. The separate Prompt B and Prompt C briefs are not instructions to execute here. The restriction on new FEM development below applies to this assignment, not the project's research portfolio.
 
+## 0. Revision E v1.5 execution index
+
+This original full prompt remains the authoritative coverage register; do not execute it as one monolithic assignment. Assign one or more bounded stages explicitly following [execution contract](Execution_Contract.md) and [progress ledger](Stage_Progress_Ledger.md). The detailed sections below remain intact and apply only as selected by the stage prompt. No stage is automatically authorized.
+
+- [A0 — Baseline and environment](Verification_Stages/A0.md)
+- [A1 — CSV parsing and mapping](Verification_Stages/A1.md)
+- [A2 — Force, displacement and calibration handling](Verification_Stages/A2.md)
+- [A3 — Scientific reduction and statics](Verification_Stages/A3.md)
+- [A4 — Published and synthetic datasets](Verification_Stages/A4.md)
+- [A5 — GUI, API and CLI](Verification_Stages/A5.md)
+- [A6 — Campaign statistics](Verification_Stages/A6.md)
+- [A7 — Provenance, exports and replay](Verification_Stages/A7.md)
+- [A8 — Worker and container execution](Verification_Stages/A8.md)
+- [A9 — Existing analytical prediction, 52 findings and final integration](Verification_Stages/A9.md)
+
 ## 1. Goal and boundaries
 
 Perform a detailed independent software verification and requirements-gap analysis of the existing generic three-point bending workflow before the physical machine is built. No native machine exports, own experimental measurements or approved installed calibration records are available. Use two complementary pre-hardware test sources: controlled synthetic fixtures for independent mathematical oracles and the owner's external published PLA archive for realistic, broad software exercising. Hardware absence and incomplete external scientific metadata must not block otherwise feasible software verification. The external archive and every derived result are strictly software-test material, excluded from the actual SOP and its experimental dataset. See [Pre_Hardware_Test_Data_Policy.md](Pre_Hardware_Test_Data_Policy.md). The supervised physical pilot is separate future work.
