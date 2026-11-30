@@ -1,6 +1,6 @@
 # StyrkeAnalyse-FDM dossier
 
-> **Active scope note:** full dossier parts and combined version are preserved research/history, not current task instructions. Read [Current_Project_State.md](../Current_Project_State.md), [active plan](../01_Software_Development_Plan.md) and [flexure protocol](../Flexure_Protocol.md) first. Original research bytes, references and archived manifest are not rewritten to simulate progress.
+> **Active scope note (Revision E/v1.3):** the full dossier parts and combined version are preserved research/history, not automatic agent instructions. Their computational research questions remain active through [Track B](../Computational_Research_Track.md); the active task boundaries are in [current state](../Current_Project_State.md), [active plan](../01_Software_Development_Plan.md) and [flexure protocol](../Flexure_Protocol.md). Original research bytes, references and archived manifest are not rewritten to simulate progress.
 
 Use this index to open any section. The eight numbered files retain the original order and content, with documented corrections in revision D. The prior revision C archive preserves the original exact bytes. See [correction register](09_Full_Dossier_Review.md#9-revision-d-correction-disposition).
 

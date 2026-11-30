@@ -1,6 +1,6 @@
 # Reference implementations: what to build on, and what it costs
 
-> **Scope note (30 Nov 2026):** candidate research implementations are background, not mandatory current work. Active task is synthetic verification of existing generic flexure software. See [current state](sop/Current_Project_State.md) and [active plan](sop/01_Software_Development_Plan.md); do not initiate external solver integration during this task.
+> **Scope note (Revision E/v1.3):** these references support the active parallel [computational research track](sop/Computational_Research_Track.md), with separate assignments and evidence gates. They are not mandatory implementations or proof of local integration. Prompt A is synthetic verification of existing generic flexure software; external solver integration is not part of Prompt A. See [active plan](sop/01_Software_Development_Plan.md).
 
 You do not have to derive every simulation method yourself. For nearly every
 tier in `roadmap-first-accurate-results.md` there is an existing open-source

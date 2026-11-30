@@ -16,7 +16,7 @@ readiness findings.
 
 ## Current scope and verification status
 
-The active SOP experiment is generic three-point bending (dense flat/upright PLA); the optional sparse elastic holdout is conditional. The next assigned task, when authorized, is synthetic pre-hardware verification, not physical pilot or new feature development. See [current state](docs/sop/Current_Project_State.md), [active plan](docs/sop/01_Software_Development_Plan.md) and [prepared prompt](docs/sop/Codex_Pre_Hardware_Verification_Prompt.md). No own machine exports or approved installed calibration records are available.
+The active SOP experiment is generic three-point bending (dense flat/upright PLA); the optional sparse elastic holdout is conditional. The next assigned task, when authorized, is synthetic pre-hardware verification, not physical pilot or new feature development. See [current state](docs/sop/Current_Project_State.md), [active plan](docs/sop/01_Software_Development_Plan.md) and [prepared prompt](docs/sop/Codex_Pre_Hardware_Verification_Prompt.md). No own machine exports or approved installed calibration records are available. The [parallel computational research track](docs/sop/Computational_Research_Track.md) remains active at project level: P1 isotropic/orthotropic bending and G-code-informed representations, P2 voxel/RVE references and P3 advanced fracture/time-dependent research. This is separate from the immediate verification prompt; no new model implementation is claimed.
 
 ## What is implemented now
 
@@ -258,7 +258,7 @@ runner data directory with:
 fdm-strength provenance --run <run-uuid> --data-root /path/to/runner-data
 ```
 
-## Long-term research pipeline (optional for SOP)
+## Parallel computational research pipeline (not required for the SOP experiment)
 
 ```text
 STL + slicer G-code
@@ -286,4 +286,4 @@ scripts/               Reproducible verification commands
 
 Current software baseline: [b550adf](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/commit/b550adfe77f5e68a20c2c5bed5bc9bf620184a9d) (PR #15); [Verify 46439106110](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/46439106110) succeeded at that SHA. Documentation refresh only; no new tests or physical results.
 
-Start with [SOP index](docs/sop/00_README.md), [current state](docs/sop/Current_Project_State.md), [active plan](docs/sop/01_Software_Development_Plan.md), [active timeline](docs/sop/03_Active_Timeline_and_Milestones.md), [living log](docs/sop/04_Development_Log.md), and [AGENTS.md](AGENTS.md). Historical research roadmap and solver references remain valuable but cannot override flexure-first scope. Verify existing software before the rig; identify missing calibration/acquisition functions separately; supervised native exports and own experiments follow physical approval. Keep optional solver/queue work isolated. Friday 4 December readiness conditional, Wed 9 December software freeze, Thu 10 December evidence freeze, Sun 13 December 14:30 official deadline.
+Start with [SOP index](docs/sop/00_README.md), [current state](docs/sop/Current_Project_State.md), [active plan](docs/sop/01_Software_Development_Plan.md), [active timeline](docs/sop/03_Active_Timeline_and_Milestones.md), [living log](docs/sop/04_Development_Log.md), and [AGENTS.md](AGENTS.md). Historical research roadmap and solver references remain valuable but cannot override flexure-first scope. Verify existing software before the rig; identify missing calibration/acquisition functions separately; supervised native exports and own experiments follow physical approval. Keep the active numerical research lane isolated from Prompt A; use separately assigned work and conditional infrastructure. See [computational research track](docs/sop/Computational_Research_Track.md). Friday 4 December readiness conditional, Wed 9 December software freeze, Thu 10 December evidence freeze, Sun 13 December 14:30 official deadline.

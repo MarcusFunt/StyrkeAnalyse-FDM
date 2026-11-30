@@ -7,6 +7,8 @@
 - [Current project state](Current_Project_State.md)
 - [Software development plan](01_Software_Development_Plan.md)
 - [Codex pre-hardware verification prompt](Codex_Pre_Hardware_Verification_Prompt.md) — prepared, not executed; [38-recommendation traceability](Prompt_Review_Traceability.md)
+- [Parallel computational research track](Computational_Research_Track.md) — active research, separately assigned
+- [Prompt B: acquisition/calibration task brief](Codex_Acquisition_Calibration_Task_Brief.md) and [Prompt C: computational research task brief](Codex_Computational_Research_Task_Brief.md) — prepared, not executed
 - [Active timeline](03_Active_Timeline_and_Milestones.md)
 - [Flexure protocol](Flexure_Protocol.md), [workflow](Flexure_Workflow.md), [physical pilot](Flexure_Pilot.md), [52 findings](Flexure_Findings_Disposition.md)
 - [Living development log](04_Development_Log.md) and [agent instructions](AGENTS.md)

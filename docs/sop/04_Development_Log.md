@@ -248,3 +248,11 @@ Use the full preserved dossier and its source register as research authority; us
 
 - Clarify that the prepared prompt must use the reviewed Revision E documentation branch until merged, reconcile later code changes on main, and disclose if the full original pre-implementation findings attachment is unavailable. Add explicit protocol/profile metadata coverage and link the 38-item prompt traceability matrix.
 - Documentation only; no application/test execution, new scientific rules, merge or physical evidence.
+
+### DEC-20261130-parallel-001 — Restore active parallel computational research within Revision E
+
+- Status: accepted project-scope clarification; user requested all changes discussed after Revision E be added to the existing revision. This supersedes any implication that selection of three-point bending cancels the G-code-informed numerical research program. DEC-20261130-flexure-001 still controls the physical SOP critical path.
+- Track A: experimental software verification (Prompt A), later separately approved acquisition/calibration (Prompt B), physical pilot and academic evidence. Track B: computational research (Prompt C), P1 isotropic/orthotropic bending and G-code-informed representation research; P2 VOLCO/filaSim/RVE references; P3 cohesive/phase-field/creep research. Shared evidence/ownership coordinated; measurement and submission cannot be blocked by numerical research.
+- Scope: generic civilian material characterization only; no military component engineering or production optimization. Separate numerical verification from physical validation, with independent data where appropriate. No promise of model implementation or completion before SOP.
+- Documents: active plan E/v1.3, project state, timeline, agent instructions, dedicated computational track, separate B/C task briefs and Prompt A boundary clarification. Historical research and tests unchanged.
+- Authorization: documentation changes only on existing Revision E branch; no prompt, tests, solver, hardware or implementation launched. No merge authorized.

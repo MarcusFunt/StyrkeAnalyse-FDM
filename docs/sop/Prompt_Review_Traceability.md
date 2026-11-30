@@ -44,3 +44,5 @@ All 38 recommendations from the 30 November prompt review are incorporated in [t
 | R38 | §2, §6–7: revision, locks, environment, hashes, CI |
 
 The prompt is prepared for later explicit assignment; no instruction in it has been executed by this documentation change.
+
+Revision E/v1.3 retains all R01–R38 requirements for Prompt A. The active parallel computational research track and separate B/C task briefs do not expand or execute Prompt A.

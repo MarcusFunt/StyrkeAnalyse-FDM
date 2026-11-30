@@ -2,7 +2,9 @@
 
 This supersedes the execution priorities of the historical [Revision D timeline PDF](03_SOP_Timeline_and_Milestones.pdf), retained unchanged. All dates are Copenhagen local time; targets do not establish completion. Individual official assignment fixes Sunday 13 December 2026, 14:30.
 
-| Date | Software | Physical evidence / academic work |
+The independent computational lane is active in planning and may progress concurrently only when separately assigned. The dates below do not require completion of advanced FEA. See [computational research track](Computational_Research_Track.md).
+
+| Date | Track A software | Physical evidence / academic work |
 |---|---|---|
 | Mon 30 Nov | Reconcile docs, pin baseline; prepare pre-hardware verification prompt (not run by doc revision) | Plan generic coupons, confirm fallback access, continue theory/source work |
 | Tue 1 Dec–Wed 2 Dec | Independent synthetic verification, findings and calibration capability inventory; focused fixes if authorized by execution task | Confirm protocol, specimen geometry and IDs; identify installed measurement requirements |
@@ -14,3 +16,14 @@ This supersedes the execution priorities of the historical [Revision D timeline 
 | Sun 13 Dec 14:30 | No new development required | Official Netprøver submission; aim earlier |
 
 See [active plan](01_Software_Development_Plan.md), [physical pilot](Flexure_Pilot.md), [current state](Current_Project_State.md) and [living log](04_Development_Log.md).
+
+## Track B — parallel numerical research milestones (conditional)
+
+| Window | Research deliverable |
+|---|---|
+| 30 Nov–2 Dec | Review existing model status and reference evidence; prepare a separately scoped assignment. |
+| 3–4 Dec | If assigned, report bounded baseline numerical/reference verification status and unresolved interfaces. |
+| 5–9 Dec | If assigned, report eligible comparison evidence for generic coupons and document assumptions/limitations. G-code-informed research remains active even if it cannot be completed before the SOP. |
+| 10 Dec | Freeze only usable, documented results for the report. Unfinished research continues later without blocking submission. |
+
+Numerical verification may precede hardware. Physical validation waits for appropriate independent measurements. Track A capture and writing have resource priority; no new job is launched by this document.

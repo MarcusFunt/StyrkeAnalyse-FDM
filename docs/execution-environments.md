@@ -11,7 +11,7 @@ worth the trouble.
 
 ## Current documented implementation status — 30 November 2026
 
-The active SOP path is [flexure-first](sop/Current_Project_State.md); verification uses synthetic data before hardware. Wider environment proposals below are background and not a mandate to implement new stages or queue features. Existing CI success is inherited evidence.
+The active SOP path is [flexure-first](sop/Current_Project_State.md); verification uses synthetic data before hardware. Wider environment proposals below support [active parallel computational research](sop/Computational_Research_Track.md) but are not a mandate to implement new stages or queue features in Prompt A. A deferred stage status means implementation is not established, not cancellation of the research question. Existing CI success is inherited evidence.
 
 The current documented software baseline is `b550adfe77f5e68a20c2c5bed5bc9bf620184a9d` (PR #15); see the
 [corrected research dossier](sop/Research_Dossier/00_Index.md) and

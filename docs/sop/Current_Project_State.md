@@ -7,6 +7,7 @@
 - Official SOP: Teknologi A / Statik og styrkelære C; own print-orientation experiment, relevant strength calculations, comparison with corresponding injection-moulded properties, process explanation, company analysis, economic analysis and evaluation. Individual deadline 13 December 2026, 14:30 Copenhagen.
 - DEC-20261130-flexure-001: three-point bending is the only mechanical test on the SOP critical path. Primary: dense flat/upright generic PLA coupons under active protocol. Sparse independent elastic holdout optional, scoped to tested orientations. Do not substitute tensile or FEM for own experiments.
 - Current task: pre-hardware verification using controlled synthetic data, not physical pilot or new feature implementation. The [Codex prompt](Codex_Pre_Hardware_Verification_Prompt.md) is prepared, not executed.
+- Active parallel computational research: three-point bending restricts the physical campaign only. The original numerical comparison and G-code-informed research remain active under [Track B](Computational_Research_Track.md); separately assigned work may proceed before physical data exist. Prompt A stays focused.
 - User needs synchronized measurement path for eventual machine. Raw instrument calibration, acquisition and evidence-recording capabilities must be inventoried; responsibility/interface decisions pending. New calibration fitting/acquisition development is separate, not authorized by this documentation change.
 - Safety, actuation, force/travel limits and supervision remain independent; no military component engineering or production optimization. Company discussion is academic and source-critical.
 
@@ -22,11 +23,16 @@
 | Campaigns and prediction | Metric-specific reports, matching orientation pairs, portable evidence, optional shell/core freeze and score | Independent coverage checks, real specimens, comparator method qualification |
 | Legacy tensile and isotropic FEM | Retained; prior signed peak/chord regressions addressed in flexure implementation record; historical elastic solver gates | Regression if affected; no requirement for fresh advanced solver development |
 | Acquisition/calibration registry | Planned; no approved installed records or verified live recorder | Document boundaries and missing capabilities; future separate implementation and physical validation |
-| Queue/advanced numerical research | Historical architecture and optional research; not critical path | Isolated work only if later authorized |
+| Isotropic bending FEM | Not established by the current documented baseline | P1 research; existing tensile FEM is retained |
+| Orthotropic FEM | Constitutive helpers, not established production flexure stage | P1 research; separate evidence gates |
+| G-code-informed FEM | Initial normalized toolpath parser; spatial material/geometry mapping not established | P1 active research; no new implementation claimed |
+| VOLCO/filaSim/RVE | Research references; not established integrated stages | P2 conditional research |
+| Cohesive/phase-field/creep | Helpers or external references, not validated production solvers | P3 extended research requiring suitable data |
+| Queue reliability | Existing job status, historical durability proposals | P2 conditional, not a prerequisite for measurement |
 | Physical and academic evidence | Own measurements absent; published comparator contextual | Supervised pilot, real dataset, hand calculations, source-critical written analysis |
 
 The log records 183 Python passed/1 solver skip, 57 frontend passed and successful build at a0704fe; inherited local results, not current-run totals. The CI link above is separate evidence at the merge SHA, not physical validation.
 
-[Active plan](01_Software_Development_Plan.md) · [Timeline](03_Active_Timeline_and_Milestones.md) · [Protocol](Flexure_Protocol.md) · [Workflow](Flexure_Workflow.md) · [Physical pilot](Flexure_Pilot.md) · [52-item ledger](Flexure_Findings_Disposition.md) · [Living log](04_Development_Log.md).
+[Active plan](01_Software_Development_Plan.md) · [Parallel computational research](Computational_Research_Track.md) · [Timeline](03_Active_Timeline_and_Milestones.md) · [Protocol](Flexure_Protocol.md) · [Workflow](Flexure_Workflow.md) · [Physical pilot](Flexure_Pilot.md) · [52-item ledger](Flexure_Findings_Disposition.md) · [Living log](04_Development_Log.md).
 
 Historical research, old work packages and Revision D PDF remain accessible, not active instructions. If documents disagree, report it and follow authority rules in AGENTS.md. Do not rewrite history or claim planned work completed.
