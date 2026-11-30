@@ -6,7 +6,7 @@
 
 - [Current project state](Current_Project_State.md)
 - [Software development plan](01_Software_Development_Plan.md)
-- [Codex pre-hardware verification prompt](Codex_Pre_Hardware_Verification_Prompt.md) — prepared, not executed
+- [Codex pre-hardware verification prompt](Codex_Pre_Hardware_Verification_Prompt.md) — prepared, not executed; [38-recommendation traceability](Prompt_Review_Traceability.md)
 - [Active timeline](03_Active_Timeline_and_Milestones.md)
 - [Flexure protocol](Flexure_Protocol.md), [workflow](Flexure_Workflow.md), [physical pilot](Flexure_Pilot.md), [52 findings](Flexure_Findings_Disposition.md)
 - [Living development log](04_Development_Log.md) and [agent instructions](AGENTS.md)

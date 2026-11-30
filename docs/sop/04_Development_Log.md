@@ -243,3 +243,8 @@ Use the full preserved dossier and its source register as research authority; us
 - Active docs: Current_Project_State.md, 01_Software_Development_Plan.md revision E, 03_Active_Timeline_and_Milestones.md, Codex_Pre_Hardware_Verification_Prompt.md. Other active entry points reconciled; original research parts, school assignment, archive and historical PDF preserved; historical plans labeled. No historical test verdict overwritten.
 - Source-inspection gap notes from prior review: flexure schema exposes N/kN, mm/um/cm, s/ms, signs, tare, origin, linear compliance and evidence gates; it does not expose raw ADC/encoder coefficients or fitting. Repository-wide inventory and future ownership still due. Existing CLI/campaign/holdout/runner evidence remains inherited. No physical result or compliance claim.
 - Next: owner reviews documentation branch and explicitly assigns prepared verification prompt later. Do not start it automatically. No merge authorized in this task.
+
+### EVT-20261130-docrefresh-002 — Branch handoff clarification
+
+- Clarify that the prepared prompt must use the reviewed Revision E documentation branch until merged, reconcile later code changes on main, and disclose if the full original pre-implementation findings attachment is unavailable. Add explicit protocol/profile metadata coverage and link the 38-item prompt traceability matrix.
+- Documentation only; no application/test execution, new scientific rules, merge or physical evidence.
