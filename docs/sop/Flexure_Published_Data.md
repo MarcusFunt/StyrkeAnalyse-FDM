@@ -11,7 +11,7 @@ uv run --locked fdm-strength flexure-import-dataverse-best5 \
   SOP_PLA_Dataverse_Best5_Reconstructed.zip data/published-dataverse-best5
 ~~~
 
-The command checks the distribution SHA-256, ZIP integrity, every entry in `SHA256SUMS.txt`, the upstream archive digest, sample and source-file digests, normalized headers, row counts, timestamps, displacement-channel identity, and the published peak values. It creates five standard flexure bundles and `published-import-index.json`. The bundles are replayable through the normal `flexure-replay` command.
+This importer is a CLI workflow; it does not add a GUI import control. The command checks the distribution SHA-256, ZIP integrity, every entry in `SHA256SUMS.txt`, the upstream archive digest, sample and source-file digests, normalized headers, row counts, timestamps, displacement-channel identity, and the published peak values. It creates five standard flexure bundles and `published-import-index.json`. The bundles are replayable through the normal `flexure-replay` command.
 
 No dataset archives are included in this repository. Keep the downloaded archive alongside the output; the bundles preserve its name and hash and the hashes of original TXT, normalized CSV, and metadata members.
 
