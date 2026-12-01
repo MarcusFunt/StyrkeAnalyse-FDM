@@ -65,9 +65,19 @@ Each bundle maps only `time_s` and `force_N`; it does not treat the duplicated d
 
 ## Verification and limits
 
-The archive hashes and the selected records' metadata were inspected. The GitHub branch contains the implementation code at commit `476246b56f6e3c3845eb8b1e25842538a6689b96`.
+The exact committed importer function at code commit `476246b56f6e3c3845eb8b1e25842538a6689b96` was invoked with the downloaded curated ZIP. It created five bundles and an index in a temporary directory. Each `create_bundle` call completed the normal hash and reducer replay path. The temporary outputs were removed after inspection and were not committed.
 
-I did not run the importer, create output bundles, add tests, run the test suite, or claim physical validation in this step. The repository checkout was not available in the active workspace, so the code was committed through the repository API. The new importer still needs to be run from an installed project checkout against the exact curated ZIP, followed by review of its index, bundles, and replay output. The pinned archive hash intentionally rejects repacked or changed distributions until their provenance is reviewed and the adapter is updated.
+| Specimen | Processing ID | Observed peak force (N) | Inferred-geometry peak stress (MPa) |
+|---|---|---:|---:|
+| PLA_0,2_III_1 | `973d595881ff7884c480cb2e7eb8b963074ccc0fcb49e267ff39761ff9be35e3` | 188.479 | 107.091984 |
+| PLA_0,2_III_2 | `de25aadb08555a89f0e118ecd292092d7cde760522d34979610de96a6a47729e` | 189.758 | 107.138835 |
+| PLA_0,2_III_3 | `1e90457b3470b96757598897514cdc003873831174a40fc74ffc87f13c9ac06d` | 187.837 | 106.729478 |
+| PLA_0,2_III_4 | `18daeba10fa46abb3597046b17e9e454ed80b2026c7282167544483bd6720761` | 186.739 | 104.509830 |
+| PLA_0,2_III_5 | `f85422858a57d14f72a6eba2c84af82475f1273650d4427d82b3f550e8630787` | 187.821 | 106.141075 |
+
+The five observed force peaks match the package's declared values and first-peak rows. The derived stresses above use inferred geometry and remain ineligible with reason `published_software_verification_only`. Flexural strength stays unavailable with reason `force_only`. This is software execution evidence only.
+
+The full installed CLI wrapper and project test suite were not run; no tests were added or run. The project checkout was unavailable locally, so the committed source modules were assembled in a temporary scratch runtime to execute the importer function. The pinned archive hash intentionally rejects repacked or changed distributions until their provenance is reviewed and the adapter is updated. No physical validation is claimed.
 
 ## Resulting changes
 

@@ -244,3 +244,12 @@ Use the full preserved dossier and its source register as research authority; us
 - Added `flexure-import-dataverse-best5`, `Flexure_Published_Data.md`, and the workflow link. External raw archives were not committed because the primary licence is unverified. The Ryan summary workbook was not imported as a raw curve.
 - No tests were added or run; the import command and resulting bundles were not executed in this step. This is software implementation evidence only; it is not lab calibration, a physical pilot, or material validation.
 - Next: run the exact-archive importer from an installed checkout, inspect the index and five bundles, replay them, and obtain code review before merge. Verify primary distribution terms before any redistribution or broader dataset packaging.
+
+
+### EVT-20261201-published-import-run-001 — Exact archive import and replay
+
+- Follow-up to EVT-20261201-published-data-import-001. The earlier entry recorded that the import had not yet run at that point; this event records the subsequent execution without changing the historical entry.
+- Executed `import_dataverse_best5` from the committed branch code `476246b56f6e3c3845eb8b1e25842538a6689b96` against `SOP_PLA_Dataverse_Best5_Reconstructed.zip` (SHA-256 `f1887cef0e472be018d84122c0461a66f41bf756945190ac588d9eb639b93e18`). The importer created five bundles and the index in a temporary output directory. All five `create_bundle` operations completed bundle replay; the temporary outputs were then removed and not committed.
+- Observed peak forces matched the curated metadata: 188.479, 189.758, 187.837, 186.739, and 187.821 N. Processing IDs: `973d595881ff7884c480cb2e7eb8b963074ccc0fcb49e267ff39761ff9be35e3`, `de25aadb08555a89f0e118ecd292092d7cde760522d34979610de96a6a47729e`, `1e90457b3470b96757598897514cdc003873831174a40fc74ffc87f13c9ac06d`, `18daeba10fa46abb3597046b17e9e454ed80b2026c7282167544483bd6720761`, `f85422858a57d14f72a6eba2c84af82475f1273650d4427d82b3f550e8630787`.
+- Populated observed force and inferred-geometry stress values carried reason `published_software_verification_only`; flexural strength remained unavailable in force-only mode. This confirms import and reducer replay behavior for the selected numerical source, not a test-suite result, a calibration, or physical material validation.
+- The full CLI wrapper and project test suite remain unrun. No tests were added or run.
