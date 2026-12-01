@@ -1,6 +1,7 @@
 import type { D638SpecimenType, FemSpecimenShape } from "./specimenPresets";
+import { parseEntryNumber } from "./numberEntry";
 
-export type FemJobStatus = "idle" | "preparing" | "queued" | "running" | "succeeded" | "failed";
+export type FemJobStatus = "idle" | "preparing" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface FemFormValues {
   specimenId: string;
@@ -105,8 +106,8 @@ const FLOAT_FIELDS = new Set([
 
 function parseFiniteNumber(value: string, label: string): number {
   if (!value.trim()) throw new Error(`${label} is required.`);
-  const number = Number(value);
-  if (!Number.isFinite(number)) throw new Error(`${label} must be finite.`);
+  const number = parseEntryNumber(value);
+  if (number === undefined) throw new Error(`${label} must be finite.`);
   return number;
 }
 

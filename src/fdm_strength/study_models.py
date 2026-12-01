@@ -5,9 +5,17 @@ from __future__ import annotations
 import math
 from datetime import date, datetime
 from enum import Enum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, StrictStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 
 class StrictModel(BaseModel):
@@ -470,6 +478,21 @@ class StudyWorkspaceV3(StudyWorkspaceV2):
     """Study schema with controlled print/test conditions owned by Configuration."""
 
     version: Literal[3]
+    flexure_run_ids: list[
+        Annotated[
+            str,
+            Field(
+                pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            ),
+        ]
+    ] = Field(default_factory=list, max_length=250, exclude_if=lambda value: not value)
+
+    @field_validator("flexure_run_ids")
+    @classmethod
+    def flexure_links_are_unique(cls, ids: list[str]) -> list[str]:
+        if len(set(ids)) != len(ids):
+            raise ValueError("flexure Run links must be unique")
+        return ids
 
 
 def migrate_workspace_v2_to_v3(payload: dict[str, Any]) -> dict[str, Any]:

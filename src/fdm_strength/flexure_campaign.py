@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 from collections import defaultdict
+from collections.abc import Iterable
 from html import escape
 from pathlib import Path
 from shutil import copyfile
@@ -92,6 +93,33 @@ def campaign_report(
     """Return one row per specimen/metric, aggregate tables, and the verified traces."""
     if not bundles:
         raise ValueError("provide at least one flexure bundle")
+    traces = []
+    uncertainty = {}
+
+    def replayed():
+        for directory in bundles:
+            result = replay_bundle(directory)
+            if dimension_steps_mm:
+                uncertainty[result["processing_id"]] = measurement_sensitivity(
+                    (directory / "source.csv").read_bytes(),
+                    result["metadata"],
+                    result,
+                    dimension_steps_mm,
+                )
+            yield result
+
+    def record_trace(identity: dict, result: dict) -> None:
+        traces.append((identity, result))
+
+    report = summarize_flexure(replayed(), comparisons, on_result=record_trace)
+    report["geometry_sensitivity"] = uncertainty
+    return report, traces
+
+
+def summarize_flexure(
+    results: Iterable[dict], comparisons: list[dict] | None = None, *, on_result=None
+) -> dict:
+    """Use the same eligibility, setup matching and grouping for bundles and sealed Runs."""
     declared = {}
     supplied = [] if comparisons is None else comparisons
     for comparison in TypeAdapter(list[OrientationComparison]).validate_python(supplied):
@@ -108,11 +136,8 @@ def campaign_report(
     }
     rows = []
     grouped = defaultdict(list)
-    traces = []
-    uncertainty = {}
     evidence = {}
-    for directory in bundles:
-        result = replay_bundle(directory)
+    for result in results:
         metadata = result["metadata"]
         keyspace = (metadata["campaign_id"], metadata["source_origin"])
         for field, seen in identifiers.items():
@@ -146,11 +171,8 @@ def campaign_report(
             "metadata": metadata,
             "quality_flags": result["quality_flags"],
         }
-        traces.append((identity, result))
-        if dimension_steps_mm:
-            uncertainty[result["processing_id"]] = measurement_sensitivity(
-                (directory / "source.csv").read_bytes(), metadata, result, dimension_steps_mm
-            )
+        if on_result is not None:
+            on_result(identity, result)
         for metric, entry in result["metrics"].items():
             row = {
                 **identity,
@@ -195,27 +217,23 @@ def campaign_report(
                         "upright_minus_flat": upright["mean"] - flat["mean"],
                     }
                 )
-    return (
-        {
-            "schema_version": 2,
-            "specimen_metrics": rows,
-            "groups": groups,
-            "contrasts": contrasts,
-            "unmatched_comparisons": [
-                {
-                    "campaign_id": pair[0],
-                    "flat_configuration_id": pair[1],
-                    "upright_configuration_id": pair[2],
-                    "evidence_id": declared[pair],
-                    "reason": "missing_pair_or_different_measurement_setup",
-                }
-                for pair in sorted(declared.keys() - matched)
-            ],
-            "geometry_sensitivity": uncertainty,
-            "specimen_evidence": evidence,
-        },
-        traces,
-    )
+    return {
+        "schema_version": 2,
+        "specimen_metrics": rows,
+        "groups": groups,
+        "contrasts": contrasts,
+        "unmatched_comparisons": [
+            {
+                "campaign_id": pair[0],
+                "flat_configuration_id": pair[1],
+                "upright_configuration_id": pair[2],
+                "evidence_id": declared[pair],
+                "reason": "missing_pair_or_different_measurement_setup",
+            }
+            for pair in sorted(declared.keys() - matched)
+        ],
+        "specimen_evidence": evidence,
+    }
 
 
 def _write_csv(path: Path, rows: list[dict]) -> None:

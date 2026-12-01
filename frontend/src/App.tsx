@@ -45,12 +45,23 @@ import { createFemSubmission, type FemJobStatus, type IsotropicTensileRequest } 
 import { loadFemRun, type FemRunDetailData } from "./lib/femRun";
 import { D638_PRESETS, type D638SpecimenType } from "./lib/specimenPresets";
 import FemPage from "./FemPage";
+import { RUN_ID } from "./lib/flexure";
+import { parseEntryNumber } from "./lib/numberEntry";
+import { AttemptCancelled, submitRunAndWait, waitForRun, type RunnerJobEnvelope } from "./lib/runnerClient";
+import { useRunnerReadiness } from "./lib/runnerReadiness";
 
 const ResultsChart = lazy(() => import("./ResultsChart"));
 
 const FlexurePage = lazy(() => import("./FlexurePage"));
 
 type Page = "overview" | "data" | "results" | "fem" | "flexure";
+type Route = { page: Page; library?: boolean; runId?: string };
+
+function readRoute(): Route {
+  const [, page, section, id] = window.location.hash.split("/");
+  if (page === "flexure") return { page, library: section === "library", runId: section === "run" && RUN_ID.test(id ?? "") ? id : undefined };
+  return { page: page === "data" || page === "results" || page === "fem" ? page : "overview" };
+}
 type ApiState = "checking" | "ready" | "offline";
 type ForceUnit = "N" | "kN";
 type DisplacementUnit = "mm" | "cm";
@@ -141,71 +152,16 @@ function asUnit<T extends string>(value: unknown, allowed: readonly T[], fallbac
   return typeof value === "string" && allowed.includes(value as T) ? (value as T) : fallback;
 }
 
-interface RunnerJobEnvelope {
-  job?: {
-    id?: unknown;
-    status?: unknown;
-    error?: unknown;
-  };
-  run?: {
-    id?: unknown;
-    created_at?: unknown;
-  };
-  result?: Record<string, unknown>;
-  error?: unknown;
-}
-
-async function submitRunAndWait(
-  requestBody: object,
-  failureMessage: string,
-  onStatus?: (status: "queued" | "running" | "succeeded" | "failed") => void,
-): Promise<RunnerJobEnvelope> {
-  const response = await fetch("/api/runs", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(requestBody),
-  });
-  const queued = await response.json() as RunnerJobEnvelope;
-  if (!response.ok) {
-    throw new Error(typeof queued.error === "string" ? queued.error : failureMessage);
-  }
-  const jobId = queued.job?.id;
-  if (typeof jobId !== "string") throw new Error("The runner did not return a job ID.");
-  onStatus?.("queued");
-
-  // The browser never holds a long-lived solver request open. FEM/RVE stages may
-  // take minutes or hours; polling keeps the control plane responsive.
-  for (let attempt = 0; attempt < 7200; attempt += 1) {
-    const statusResponse = await fetch(`/api/jobs/${jobId}`);
-    const payload = await statusResponse.json() as RunnerJobEnvelope;
-    if (!statusResponse.ok) {
-      throw new Error(typeof payload.error === "string" ? payload.error : failureMessage);
-    }
-    if (
-      payload.job?.status === "queued" || payload.job?.status === "running" ||
-      payload.job?.status === "succeeded" || payload.job?.status === "failed"
-    ) {
-      onStatus?.(payload.job.status);
-    }
-    if (payload.job?.status === "succeeded") {
-      if (!payload.run || !payload.result) {
-        throw new Error("The completed runner job omitted its immutable Run result.");
-      }
-      return payload;
-    }
-    if (payload.job?.status === "failed") {
-      const detail = payload.job?.error;
-      throw new Error(typeof detail === "string" ? detail : failureMessage);
-    }
-    await new Promise((resolve) => window.setTimeout(resolve, 250));
-  }
-  throw new Error("The runner job did not finish within 30 minutes.");
-}
-
 export default function App() {
-  const [page, setPage] = useState<Page>("overview");
-  const [apiState, setApiState] = useState<ApiState>("checking");
-  const [studyName, setStudyName] = useState("FDM tensile study");
+  const [route, setRoute] = useState(readRoute);
+  const { page } = route;
+  const [hasOpenedFlexure, setHasOpenedFlexure] = useState(page === "flexure");
+  const [draftScope, setDraftScope] = useState("unsaved");
+  const [attachedFlexure, setAttachedFlexure] = useState<string[]>([]);
+  const readiness = useRunnerReadiness();
+  const apiState = readiness.status("tensile");
+  const campaignApiState = readiness.status("campaign");
+  const [studyName, setStudyName] = useState("FDM study");
   const [sourceFileName, setSourceFileName] = useState("");
   const [columns, setColumns] = useState<string[]>([]);
   const [rows, setRows] = useState<CsvRow[]>([]);
@@ -230,9 +186,11 @@ export default function App() {
   const [saveConflict, setSaveConflict] = useState<{ draft: StudyWorkspace; currentRevision: number; currentSavedAt: string } | null>(null);
   const [permanentDeleteId, setPermanentDeleteId] = useState<string | null>(null);
   const [isSavingDesktop, setIsSavingDesktop] = useState(false);
+  const showStorageRef = useRef(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [femStatus, setFemStatus] = useState<FemJobStatus>("idle");
   const [femError, setFemError] = useState("");
+  const [femJobId, setFemJobId] = useState("");
   const [femRunId, setFemRunId] = useState<string | null>(null);
   const [femDetail, setFemDetail] = useState<FemRunDetailData | null>(null);
   const [femDetailError, setFemDetailError] = useState("");
@@ -243,7 +201,6 @@ export default function App() {
   const workspaceInput = useRef<HTMLInputElement>(null);
   const analysisInputFingerprintRef = useRef("");
   const femSubmissionInFlightRef = useRef(false);
-  const femSubmissionGenerationRef = useRef(0);
   const currentAnalysisFingerprint = analysisInputFingerprint({
     rows,
     columns,
@@ -259,18 +216,36 @@ export default function App() {
   });
   analysisInputFingerprintRef.current = currentAnalysisFingerprint;
 
+  function navigate(next: Route, moveFocus = true): void {
+    const path = next.page === "flexure" && next.library ? "/flexure/library" :
+      next.page === "flexure" && next.runId ? "/flexure/run/" + next.runId : "/" + next.page;
+    if (location.hash !== "#" + path) window.history.pushState(null, "", "#" + path);
+    if (next.page === "flexure") setHasOpenedFlexure(true);
+    setRoute(next);
+    if (moveFocus) requestAnimationFrame(() => {
+      document.getElementById("workspace-page-title")?.focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    });
+  }
+
+  function setPage(next: Page) { navigate({ page: next }); }
+
   useEffect(() => {
-    fetch("/api/health")
-      .then((response) => {
-        if (!response.ok) throw new Error("API unavailable");
-        return response.json();
-      })
-      .then(() => setApiState("ready"))
-      .catch(() => setApiState("offline"));
+    const changed = () => {
+      const next = readRoute();
+      if (next.page === "flexure") setHasOpenedFlexure(true);
+      setRoute(next);
+    };
+    window.addEventListener("popstate", changed);
+    window.addEventListener("hashchange", changed);
+    return () => {
+      window.removeEventListener("popstate", changed);
+      window.removeEventListener("hashchange", changed);
+    };
   }, []);
 
   useEffect(() => {
-    if (page !== "results" || apiState !== "ready") return;
+    if (page !== "results" || campaignApiState !== "ready" || !analysis) return;
     let active = true;
 
     if (campaignRunId !== null) {
@@ -304,6 +279,7 @@ export default function App() {
 
     const workspace = createWorkspace();
     workspace.campaign.reduction_run_id = null;
+    delete workspace.flexure_run_ids;
     setIsReducingCampaign(true);
     void (async () => {
       const workspaceBytes = new TextEncoder().encode(JSON.stringify(workspace));
@@ -363,7 +339,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [page, apiState, campaignRunId, campaignReduction]);
+  }, [page, campaignApiState, campaignRunId, campaignReduction, analysis]);
 
   const setupValid = isAnalysisInputValid(
     columns,
@@ -391,7 +367,7 @@ export default function App() {
     return {
       animation: false,
       color: ["#146d72"],
-      grid: { left: 58, right: 20, top: 24, bottom: 58 },
+      grid: { left: 58, right: 20, top: 24, bottom: 75 },
       tooltip: { trigger: "axis", valueFormatter: (value) => `${formatNumber(Number(value), 3)} N` },
       xAxis: {
         type: "value",
@@ -426,7 +402,7 @@ export default function App() {
     return {
       animation: false,
       color: ["#b66b32"],
-      grid: { left: 58, right: 20, top: 24, bottom: 58 },
+      grid: { left: 58, right: 20, top: 24, bottom: 75 },
       tooltip: { trigger: "axis", valueFormatter: (value) => `${formatNumber(Number(value), 4)} MPa` },
       xAxis: {
         type: "value",
@@ -505,6 +481,8 @@ export default function App() {
 
   function applyWorkspace(workspace: StudyWorkspace, selectedSpecimenId?: string): void {
     setWorkspaceTemplate(workspace);
+    setAttachedFlexure(workspace.flexure_run_ids ?? []);
+    setDraftScope(workspace.id ?? workspace.campaign.id);
     const specimen = workspace.specimens.find((item) => item.id === selectedSpecimenId) ?? workspace.specimens[0];
     const testRun = specimen.test_runs.find((run) => run.primary_for_reduction) ?? specimen.test_runs[0];
     const configuration = workspace.campaign.configurations.find(
@@ -569,7 +547,8 @@ export default function App() {
       },
     });
     setWarnings([]);
-    setPage("overview");
+    if (workspace.flexure_run_ids?.length && !testRun) navigate({ page: "flexure", library: true });
+    else setPage("overview");
   }
 
   function addAnotherSpecimen(): void {
@@ -752,10 +731,11 @@ export default function App() {
       id: serverStudyId || undefined,
       revision: studyRevision ?? base?.revision,
       saved_at: new Date().toISOString(),
-      study_name: studyName.trim() || "FDM tensile study",
+      study_name: studyName.trim() || "FDM study",
+      ...(attachedFlexure.length ? { flexure_run_ids: attachedFlexure } : {}),
       campaign: {
         id: specimenMetadata.campaignId,
-        name: studyName.trim() || "FDM tensile study",
+        name: studyName.trim() || "FDM study",
         reduction_run_id: campaignRunId,
         notes: base?.campaign.notes ?? null,
         created_at: base?.campaign.created_at ?? null,
@@ -768,7 +748,8 @@ export default function App() {
   function saveWorkspace(): void {
     const workspace = createWorkspace();
     // Formal Run IDs are local references into the desktop artifact store. A
-    // portable workspace must not pretend those IDs are resolvable elsewhere.
+    // portable tensile workspace detaches them. Flexure attachments retain explicit
+    // host references that can be inspected or detached when the host changes.
     const portable: StudyWorkspace = {
       ...workspace,
       campaign: { ...workspace.campaign, reduction_run_id: null },
@@ -785,6 +766,7 @@ export default function App() {
   }
 
   async function refreshDesktopStudies(openPanel: boolean): Promise<void> {
+    showStorageRef.current = openPanel;
     setMessage("");
     try {
       const [activeResponse, trashResponse, retentionResponse] = await Promise.all([
@@ -801,7 +783,7 @@ export default function App() {
       setServerStudies(active.studies as DesktopStudy[]);
       setTrashedStudies(trash.studies as TrashedStudy[]);
       setRetentionDays(retention.retention_days as number);
-      setShowDesktopStudies(openPanel);
+      setShowDesktopStudies(showStorageRef.current);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not reach desktop storage.");
       setShowDesktopStudies(false);
@@ -809,7 +791,7 @@ export default function App() {
   }
 
   async function saveToDesktop(): Promise<void> {
-    if (!rows.length) return;
+    if (!rows.length && !attachedFlexure.length && !serverStudyId) return;
     setIsSavingDesktop(true);
     setMessage("");
     try {
@@ -844,7 +826,7 @@ export default function App() {
       setServerStudyId(payload.id as string);
       setStudyRevision(payload.revision as number);
       setWorkspaceTemplate({ ...workspace, id: payload.id as string, revision: payload.revision as number });
-      await refreshDesktopStudies(showDesktopStudies);
+      await refreshDesktopStudies(showStorageRef.current);
       setMessage("Study saved on the desktop. It will be here when you reconnect.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save this study to the desktop.");
@@ -942,7 +924,7 @@ export default function App() {
       setStudyRevision(payload.revision as number);
       setWorkspaceTemplate({ ...copy, id: payload.id as string, revision: payload.revision as number });
       setSaveConflict(null);
-      await refreshDesktopStudies(showDesktopStudies);
+      await refreshDesktopStudies(showStorageRef.current);
       setMessage("The local draft was saved as a separate study.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save the local draft as a copy.");
@@ -961,6 +943,7 @@ export default function App() {
         throw new Error(payload.error ?? "Could not open the saved study.");
       }
       applyWorkspace(parseWorkspaceText(body));
+      showStorageRef.current = false;
       setShowDesktopStudies(false);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not open the saved study.");
@@ -998,9 +981,9 @@ export default function App() {
           parameters: {
             force_column: settings.forceColumn,
             displacement_column: settings.displacementColumn,
-            width_mm: Number(settings.widthMm),
-            thickness_mm: Number(settings.thicknessMm),
-            gauge_length_mm: Number(settings.gaugeLengthMm),
+            width_mm: parseEntryNumber(settings.widthMm),
+            thickness_mm: parseEntryNumber(settings.thicknessMm),
+            gauge_length_mm: parseEntryNumber(settings.gaugeLengthMm),
             force_unit: settings.forceUnit,
             displacement_unit: settings.displacementUnit,
             decimal_separator: settings.decimalSeparator,
@@ -1039,9 +1022,37 @@ export default function App() {
   }
 
   async function submitFemSolve(request: IsotropicTensileRequest): Promise<void> {
+    await trackFemAttempt(async () => submitRunAndWait(
+      await createFemSubmission(request),
+      "Finite element solve failed. Check the specimen, material and mesh settings.",
+      setFemStatus,
+      (job) => setFemJobId(job.id),
+    ));
+  }
+
+  async function loadFemDetails(runId: string): Promise<void> {
+    setFemRunId(runId);
+    setFemStatus("succeeded");
+    setFemDetailLoading(true);
+    setFemDetailError("");
+    setFemDetail(null);
+    try { setFemDetail(await loadFemRun(runId)); }
+    catch (error) {
+      setFemDetailError(error instanceof Error ? error.message : "The FEM run succeeded, but its inspection artifacts could not be loaded.");
+    } finally { setFemDetailLoading(false); }
+  }
+
+  async function openFemRun(runId: string): Promise<void> {
     if (femSubmissionInFlightRef.current) return;
     femSubmissionInFlightRef.current = true;
-    const generation = ++femSubmissionGenerationRef.current;
+    setFemError("");
+    try { await loadFemDetails(runId); }
+    finally { femSubmissionInFlightRef.current = false; }
+  }
+
+  async function trackFemAttempt(task: () => Promise<RunnerJobEnvelope>): Promise<void> {
+    if (femSubmissionInFlightRef.current) return;
+    femSubmissionInFlightRef.current = true;
     setFemError("");
     setFemRunId(null);
     setFemDetail(null);
@@ -1049,36 +1060,15 @@ export default function App() {
     setFemDetailLoading(false);
     setFemStatus("preparing");
     try {
-      const submission = await createFemSubmission(request);
-      if (generation !== femSubmissionGenerationRef.current) return;
-      const payload = await submitRunAndWait(
-        submission,
-        "Finite element solve failed. Check the specimen, material and mesh settings.",
-        setFemStatus,
-      );
-      if (generation !== femSubmissionGenerationRef.current) return;
-      const runId = (payload.run as { id?: unknown } | undefined)?.id;
+      const payload = await task();
+      const runId = payload.run?.id;
       if (typeof runId !== "string") throw new Error("The completed FEM job omitted its immutable Run ID.");
-      setFemRunId(runId);
-      setFemStatus("succeeded");
-      setFemDetailLoading(true);
-      try {
-        const detail = await loadFemRun(runId);
-        if (generation === femSubmissionGenerationRef.current) setFemDetail(detail);
-      } catch (error) {
-        if (generation === femSubmissionGenerationRef.current) {
-          setFemDetailError(error instanceof Error ? error.message : "The FEM Run succeeded, but its inspection artifacts could not be loaded.");
-        }
-      } finally {
-        if (generation === femSubmissionGenerationRef.current) setFemDetailLoading(false);
-      }
+      await loadFemDetails(runId);
     } catch (error) {
-      if (generation === femSubmissionGenerationRef.current) {
-        setFemStatus("failed");
-        setFemError(error instanceof Error ? error.message : "Could not complete the FEM solve.");
-      }
+      setFemStatus(error instanceof AttemptCancelled ? "cancelled" : "failed");
+      if (!(error instanceof AttemptCancelled)) setFemError(error instanceof Error ? error.message : "Could not complete the FEM solve.");
     } finally {
-      if (generation === femSubmissionGenerationRef.current) femSubmissionInFlightRef.current = false;
+      femSubmissionInFlightRef.current = false;
     }
   }
 
@@ -1120,8 +1110,9 @@ export default function App() {
     ? "Study overview"
     : page === "data"
       ? "Data & setup"
-      : page === "fem" ? "Finite element models" : page === "flexure" ? "Three-point bending" : "Results explorer";
+      : page === "fem" ? "Isotropic tensile FEM" : page === "flexure" ? "Three-point bending" : "Results explorer";
   const campaignSpecimens = createWorkspace().specimens;
+  const canSaveStudy = Boolean(rows.length || attachedFlexure.length || serverStudyId);
 
   return (
     <div className="app-shell">
@@ -1140,33 +1131,27 @@ export default function App() {
         </div>
         <nav className="side-nav" aria-label="Study navigation">
           <span className="eyebrow">WORKSPACE</span>
-          <button aria-label="Overview" className={page === "overview" ? "nav-item active" : "nav-item"} onClick={() => setPage("overview")}>
+          <button aria-label="Overview" aria-current={page === "overview" ? "page" : undefined} className={page === "overview" ? "nav-item active" : "nav-item"} onClick={() => setPage("overview")}>
             <Gauge size={17} /><span>Overview</span>
           </button>
-          <button aria-label="Data and setup" className={page === "data" ? "nav-item active" : "nav-item"} onClick={() => setPage("data")}>
-            <Database size={17} /><span>Data & setup</span>{rows.length > 0 && <span className="nav-count">{rows.length}</span>}
-          </button>
-          <button aria-label="Results" className={page === "results" ? "nav-item active" : "nav-item"} onClick={() => setPage("results")}>
-            <BarChart3 size={17} /><span>Results</span>
-          </button>
-          <button aria-label="Three-point bending" className={page === "flexure" ? "nav-item active" : "nav-item"} onClick={() => setPage("flexure")}>
+          <button aria-label="Three-point bending" aria-current={page === "flexure" ? "page" : undefined} className={page === "flexure" ? "nav-item active" : "nav-item"} onClick={() => setPage("flexure")}>
             <Activity size={18} /><span>Three-point bending</span>
           </button>
-          <button aria-label="Finite element models" className={page === "fem" ? "nav-item active" : "nav-item"} onClick={() => setPage("fem")}>
-            <Box size={17} /><span>Finite element models</span>
+          <button aria-label="Tensile data and setup" aria-current={page === "data" ? "page" : undefined} className={page === "data" ? "nav-item active" : "nav-item"} onClick={() => setPage("data")}>
+            <Database size={17} /><span>Tensile setup</span>{rows.length > 0 && <span className="nav-count">{rows.length}</span>}
           </button>
-          <div className="nav-divider" />
-          <span className="eyebrow">RESEARCH PIPELINE</span>
-          <div className="pipeline-nav-item"><CheckCircle2 size={16} /><span>Baseline tensile</span><span className="ready-dot" /></div>
-          <div className="pipeline-nav-item muted"><CircleAlert size={16} /><span>Experimental reduction</span><span className="soon-tag">NEXT</span></div>
-          <div className="pipeline-nav-item"><CheckCircle2 size={16} /><span>Finite element models</span><span className="soon-tag">GUI</span></div>
+          <button aria-label="Tensile results" aria-current={page === "results" ? "page" : undefined} className={page === "results" ? "nav-item active" : "nav-item"} onClick={() => setPage("results")}>
+            <BarChart3 size={17} /><span>Tensile results</span>
+          </button>
+          <button aria-label="Isotropic tensile FEM" aria-current={page === "fem" ? "page" : undefined} className={page === "fem" ? "nav-item active" : "nav-item"} onClick={() => setPage("fem")}>
+            <Box size={17} /><span>Isotropic tensile FEM</span>
+          </button>
         </nav>
         <div className="sidebar-bottom">
           <div className="local-card">
             <div className="local-icon"><FolderOpen size={16} /></div>
             <div><strong>Desktop workspace</strong><span>Saved studies stay on the host</span></div>
           </div>
-          <div className="sidebar-footnote">v0.1 · baseline analysis</div>
         </div>
       </aside>
 
@@ -1174,25 +1159,37 @@ export default function App() {
         <header className="topbar">
           <div className="breadcrumb"><span>STUDIES</span><ChevronRight size={13} /><span>{studyName}</span></div>
           <div className="top-actions">
-            <div className={`api-indicator ${apiState}`}>
-              <span className="api-dot" />
-              {apiState === "ready" ? "Analysis ready" : apiState === "checking" ? "Connecting…" : "Analysis offline"}
-            </div>
-            <button className="button button-secondary button-small" onClick={() => void refreshDesktopStudies(!showDesktopStudies)}>
-              <FolderOpen size={15} /> Open on desktop
+            <details className="service-status">
+              <summary className={`api-indicator ${readiness.runner}`}>
+                <span className="api-dot" />
+                {readiness.runner === "ready" ? "Runner online" : readiness.runner === "checking" ? "Checking services…" : "Runner offline"}
+              </summary>
+              <div className="service-popover">
+                <strong>Service status</strong>
+                <p>GUI server · {readiness.app === "ready" ? "online" : readiness.app}</p>
+                <p>Scientific runner · {readiness.runner === "ready" ? "online" : readiness.runner}</p>
+                <ul>{readiness.operations.map(({ name, label, capability }) => <li key={name}>
+                  <strong>{label}</strong> · {capability ? capability.ready ? "ready" : "unavailable" : "unknown"}
+                  {capability && !capability.ready && <small>{capability.detail}</small>}
+                </li>)}</ul>
+                <button className="button button-secondary" onClick={readiness.refresh}>Check services</button>
+              </div>
+            </details>
+            <button className="button button-secondary button-small storage-button" aria-expanded={showDesktopStudies} onClick={() => void refreshDesktopStudies(!showStorageRef.current)}>
+              <FolderOpen size={15} /> <span>Open saved study</span>
             </button>
-            <button className="button button-primary button-small" disabled={!rows.length || isSavingDesktop} onClick={() => void saveToDesktop()}>
-              <Save size={15} /> {isSavingDesktop ? "Saving…" : "Save on desktop"}
+            <button className="button button-primary button-small storage-button" disabled={!canSaveStudy || isSavingDesktop} onClick={() => void saveToDesktop()}>
+              <Save size={15} /> <span>{isSavingDesktop ? "Saving…" : "Save study on host"}</span>
             </button>
-            <button className="button button-secondary button-small" onClick={() => workspaceInput.current?.click()}>
-              <FolderOpen size={15} /> Open file
+            <button className="button button-secondary button-small storage-button" onClick={() => workspaceInput.current?.click()}>
+              <FolderOpen size={15} /> <span>Import study file</span>
             </button>
-            <button className="button button-primary button-small" disabled={!rows.length} onClick={saveWorkspace}>
-              <Save size={15} /> Export file
+            <button className="button button-secondary button-small storage-button" disabled={!canSaveStudy} onClick={saveWorkspace}>
+              <ArrowDownToLine size={15} /> <span>Export study file</span>
             </button>
             {showDesktopStudies && (
               <div className="desktop-study-popover" role="region" aria-label="Desktop study storage">
-                <div className="desktop-study-heading"><strong>Saved on this desktop</strong><button aria-label="Close saved studies" onClick={() => setShowDesktopStudies(false)}>×</button></div>
+                <div className="desktop-study-heading"><strong>Saved on this host</strong><button aria-label="Close saved studies" onClick={() => { showStorageRef.current = false; setShowDesktopStudies(false); }}>×</button></div>
                 {serverStudies.length === 0 ? <p>No studies saved here yet. Save the current study to keep it on the host.</p> : serverStudies.map((study) => (
                   <div className="desktop-study-row" key={study.id}>
                     <button type="button" className="desktop-study-open" onClick={() => void openDesktopStudy(study.id)}>
@@ -1238,10 +1235,10 @@ export default function App() {
           <div className="page-heading">
             <div>
               <div className="page-kicker">FDM STRENGTH ANALYSIS</div>
-              <h1>{pageTitle}</h1>
+              <h1 id="workspace-page-title" tabIndex={-1}>{pageTitle}</h1>
               <p>{page === "overview" ? "A clear path from test data to traceable results." : page === "data" ? "Bring in a tensile test, confirm the columns and specimen dimensions." : page === "fem" ? "Configure an isotropic solve and inspect its immutable results." : page === "flexure" ? "Reduce and reopen flexural test runs." : "Inspect the measured curve and the calculation behind it."}</p>
             </div>
-            {page !== "fem" && page !== "flexure" && <div className="heading-state"><span className={rows.length ? "state-check complete" : "state-check"}>{rows.length ? <Check size={13} /> : "1"}</span><span>Data</span><span className="state-line" /><span className={analysis ? "state-check complete" : "state-check"}>{analysis ? <Check size={13} /> : "2"}</span><span>Results</span></div>}
+            {(page === "data" || page === "results") && <div className="heading-state"><span className={rows.length ? "state-check complete" : "state-check"}>{rows.length ? <Check size={13} /> : "1"}</span><span>Data</span><span className="state-line" /><span className={analysis ? "state-check complete" : "state-check"}>{analysis ? <Check size={13} /> : "2"}</span><span>Results</span></div>}
           </div>
 
           {message && <div className="alert-box" role="alert"><CircleAlert size={17} /><span>{message}</span><button aria-label="Dismiss message" onClick={() => setMessage("")}>×</button></div>}
@@ -1253,11 +1250,11 @@ export default function App() {
               sourceFileName={sourceFileName}
               rowCount={rows.length}
               hasAnalysis={Boolean(analysis)}
-              onImport={() => csvInput.current?.click()}
+              onFlexure={() => setPage("flexure")}
+              onFlexureLibrary={() => navigate({ page: "flexure", library: true })}
               onData={() => setPage("data")}
               onResults={() => setPage("results")}
               onFem={() => setPage("fem")}
-              onTemplate={downloadTemplate}
             />
           )}
 
@@ -1315,23 +1312,42 @@ export default function App() {
             />
           )}
 
-          {page === "flexure" && (
-            <Suspense fallback={<p>Loading flexure analysis</p>}>
-              <FlexurePage apiReady={apiState === "ready"} submit={submitRunAndWait}
+          {hasOpenedFlexure && <div hidden={page !== "flexure"}>
+            <Suspense fallback={<p role="status">Loading bending workspace…</p>}>
+              <FlexurePage key={draftScope} visible={page === "flexure"} library={Boolean(route.library)}
+                requestedRun={route.runId ?? ""} draftScope={draftScope} attachedIds={attachedFlexure}
+                apiReady={readiness.status("flexural") === "ready"} runnerDetail={readiness.detail("flexural")}
+                openEditor={() => navigate({ page: "flexure" }, false)}
+                openLibrary={() => navigate({ page: "flexure", library: true }, false)}
+                openRun={(id) => navigate({ page: "flexure", runId: id }, false)}
+                onAttach={(id) => {
+                  if (attachedFlexure.length >= 250) { setMessage("This study has 250 bending run links. Detach a run before adding another."); return; }
+                  setAttachedFlexure((ids) => ids.includes(id) ? ids : [...ids, id]);
+                  setMessage("Run attached to this study. Save the study on this host to keep the link.");
+                }}
+                onDetach={(id) => setAttachedFlexure((ids) => ids.filter((other) => other !== id))}
                 hash={hashBytes} base64={arrayBufferToBase64} download={downloadFile} />
             </Suspense>
-          )}
+          </div>}
 
           {page === "fem" && (
             <FemPage
-              apiReady={apiState === "ready"}
+              apiReady={readiness.status("fdm-l2-isotropic") === "ready"}
+              runnerDetail={readiness.detail("fdm-l2-isotropic")}
               status={femStatus}
+              jobId={femJobId}
               error={femError}
               runId={femRunId}
               detail={femDetail}
               detailError={femDetailError}
               loadingDetail={femDetailLoading}
               onSubmit={submitFemSolve}
+              onOpenRun={(id) => void openFemRun(id)}
+              onFollowJob={(id) => void trackFemAttempt(() => waitForRun(id, "Could not follow the FEM attempt.", setFemStatus, (job) => setFemJobId(job.id)))}
+              onReplayRun={(id) => void trackFemAttempt(() => submitRunAndWait({}, "Could not replay the FEM run.", setFemStatus, (job) => setFemJobId(job.id), "/api/runs/" + id + "/replay"))}
+              onRetryRun={(id) => void trackFemAttempt(() => submitRunAndWait({}, "Could not retry the FEM run.", setFemStatus, (job) => setFemJobId(job.id), "/api/runs/" + id + "/retry"))}
+              onTensileResults={() => setPage("results")}
+              onDownload={downloadFile}
             />
           )}
 
@@ -1385,11 +1401,11 @@ interface OverviewPageProps {
   sourceFileName: string;
   rowCount: number;
   hasAnalysis: boolean;
-  onImport: () => void;
+  onFlexure: () => void;
+  onFlexureLibrary: () => void;
   onData: () => void;
   onResults: () => void;
   onFem: () => void;
-  onTemplate: () => void;
 }
 
 function OverviewPage(props: OverviewPageProps) {
@@ -1398,55 +1414,32 @@ function OverviewPage(props: OverviewPageProps) {
     <>
       <section className="overview-intro">
         <div className="intro-copy">
-        <div className="intro-overline"><span className="intro-dot" /> DESKTOP RESEARCH WORKSPACE</div>
           <label className="study-title-label" htmlFor="study-name">Study name</label>
           <input id="study-name" className="study-title-input" value={props.studyName} onChange={(event) => props.setStudyName(event.target.value)} />
-          <p>Start with your measured tensile data. Each step keeps its units and assumptions visible.</p>
+          <p>Review a three-point bending test from the native export to a traceable result.</p>
           <div className="intro-actions">
-            <button className="button button-light" onClick={hasData ? props.onData : props.onImport}>
-              {hasData ? <Settings2 size={16} /> : <FileUp size={16} />}
-              {hasData ? "Continue setup" : "Import test data"}<ArrowRight size={15} />
+            <button className="button button-light" onClick={props.onFlexure}>
+              <Activity size={16} /> Start a bending test <ArrowRight size={15} />
             </button>
-            <button className="text-button light-text" onClick={props.onTemplate}><ArrowDownToLine size={15} /> Get CSV template</button>
+            <button className="text-button light-text" onClick={props.onFlexureLibrary}><FolderOpen size={15} /> Open a saved bending run</button>
           </div>
         </div>
-        <div className="intro-graphic" aria-hidden="true">
-          <div className="graphic-caption">FROM SPECIMEN TO SIGNAL</div>
-          <svg viewBox="0 0 360 220" role="presentation">
-            <defs><linearGradient id="curveFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#91d5c6" stopOpacity=".28" /><stop offset="1" stopColor="#91d5c6" stopOpacity="0" /></linearGradient></defs>
-            <path d="M30 20V184H340" fill="none" stroke="rgba(222,243,241,.28)" strokeWidth="1" />
-            <path d="M30 145H340M30 106H340M30 67H340" fill="none" stroke="rgba(222,243,241,.12)" strokeWidth="1" strokeDasharray="4 6" />
-            <path d="M30 184C60 183 69 179 91 167C117 152 134 132 158 102C184 69 207 44 234 34C260 24 292 25 330 26V184Z" fill="url(#curveFill)" />
-            <path d="M30 184C60 183 69 179 91 167C117 152 134 132 158 102C184 69 207 44 234 34C260 24 292 25 330 26" fill="none" stroke="#91d5c6" strokeWidth="3" strokeLinecap="round" />
-            <circle cx="234" cy="34" r="5" fill="#f7c88c" stroke="#173943" strokeWidth="3" />
-            <text x="16" y="20" fill="rgba(235,248,246,.58)" fontSize="9">LOAD</text>
-            <text x="316" y="206" fill="rgba(235,248,246,.58)" fontSize="9">EXTENSION</text>
-          </svg>
-          <div className="graphic-note"><span /> Tensile response <small>preview</small></div>
-        </div>
       </section>
 
-      <div className="section-title-row"><div><div className="section-eyebrow">YOUR WORKFLOW</div><h2>One step at a time</h2></div><span className="section-side-note">Baseline analysis is available now</span></div>
+      <div className="section-title-row"><div><h2>Tensile analysis and modeling</h2></div></div>
       <section className="workflow-cards">
-      <WorkflowCard number="01" icon={<Database size={18} />} title="Import your measurements" status={hasData ? "complete" : "current"} description={hasData ? `${props.sourceFileName} · ${props.rowCount.toLocaleString()} rows` : "Upload a CSV or TSV from your test rig."} action={hasData ? "Review data" : "Start here"} onClick={props.onData} />
-      <WorkflowCard number="02" icon={<Settings2 size={18} />} title="Confirm columns & specimen" status={hasData ? "current" : "locked"} description="Map force and displacement; enter width, thickness and gauge length." action="Configure" onClick={props.onData} />
-      <WorkflowCard number="03" icon={<BarChart3 size={18} />} title="Explore the response" status={props.hasAnalysis ? "complete" : "locked"} description={props.hasAnalysis ? "View curves, peak values and downloadable results." : "Review force-extension and stress-strain curves."} action={props.hasAnalysis ? "View results" : "See results"} onClick={props.onResults} />
-      <WorkflowCard number="04" icon={<Box size={18} />} title="Submit an isotropic FEM solve" status="current" description="Configure a rectangular verification coupon or ASTM D638 Type I/IV/V and inspect its solver Run." action="Open FEM" onClick={props.onFem} />
-      </section>
-
-      <section className="capability-strip">
-        <div className="capability-icon"><Info size={17} /></div>
-        <div><strong>What this version calculates</strong><p>Nominal tensile response, campaign reduction, and the formal isotropic FEM baseline. M4 solver verification and experimental model validation remain separate evidence states.</p></div>
-        <div className="capability-badge"><CheckCircle2 size={14} /> Baseline ready</div>
+      <WorkflowCard icon={<Database size={18} />} title="Tensile data and setup" status={hasData ? "complete" : "current"} description={hasData ? `${props.sourceFileName} · ${props.rowCount.toLocaleString()} rows` : "Import the native file, map the channels and enter measured specimen dimensions."} action={hasData ? "Review data" : "Open tensile setup"} onClick={props.onData} />
+      <WorkflowCard icon={<BarChart3 size={18} />} title="Tensile results" status={props.hasAnalysis ? "complete" : "locked"} description="Review force–extension and stress–strain curves and campaign summaries." action="Open results" onClick={props.onResults} />
+      <WorkflowCard icon={<Box size={18} />} title="Isotropic tensile FEM" status="current" description="Configure a rectangular or ASTM D638 tensile specimen and inspect the solver result." action="Open FEM" onClick={props.onFem} />
       </section>
     </>
   );
 }
 
-function WorkflowCard(props: { number: string; icon: ReactNode; title: string; description: string; action: string; status: "complete" | "current" | "locked"; onClick: () => void }) {
+function WorkflowCard(props: { icon: ReactNode; title: string; description: string; action: string; status: "complete" | "current" | "locked"; onClick: () => void }) {
   return (
     <button className={`workflow-card ${props.status}`} onClick={props.onClick}>
-      <div className="workflow-top"><span className="workflow-number">{props.number}</span><span className="workflow-icon">{props.icon}</span>{props.status === "complete" && <CheckCircle2 className="workflow-complete" size={17} />}</div>
+      <div className="workflow-top"><span className="workflow-icon">{props.icon}</span>{props.status === "complete" && <CheckCircle2 className="workflow-complete" size={17} />}</div>
       <strong>{props.title}</strong><p>{props.description}</p>
       <span className="workflow-action">{props.action}<ArrowRight size={14} /></span>
     </button>
@@ -1482,9 +1475,12 @@ interface DataPageProps {
 
 function DataPage(props: DataPageProps) {
   const isEmpty = props.rows.length === 0;
-  const configurationSpecimenCount = props.campaignSpecimens.filter(
+  const configurationSpecimens = props.campaignSpecimens.filter(
     (specimen) => specimen.configuration_id === props.specimenMetadata.configurationId,
-  ).length;
+  );
+  const configurationSpecimenCount = configurationSpecimens.length;
+  const analyzedSpecimens = configurationSpecimens.filter((specimen) =>
+    specimen.test_runs.some((run) => run.primary_for_reduction && run.result));
   function setMetadata<K extends keyof SpecimenMetadata>(key: K, value: SpecimenMetadata[K]): void {
     props.onMetadataChange({ ...props.specimenMetadata, [key]: value });
   }
@@ -1596,7 +1592,7 @@ function DataPage(props: DataPageProps) {
                 <NumberField label="Width" unit="mm" value={props.settings.widthMm} onChange={(value) => props.setSetting("widthMm", value)} />
                 <NumberField label="Thickness" unit="mm" value={props.settings.thicknessMm} onChange={(value) => props.setSetting("thicknessMm", value)} />
                 <NumberField label="Gauge length" unit="mm" value={props.settings.gaugeLengthMm} onChange={(value) => props.setSetting("gaugeLengthMm", value)} />
-                <div className="area-preview"><span>Calculated area</span><strong>{(Number(props.settings.widthMm) * Number(props.settings.thicknessMm) || 0).toLocaleString("en-GB", { maximumFractionDigits: 3 })}<small> mm²</small></strong></div>
+                <div className="area-preview"><span>Calculated area</span><strong>{((parseEntryNumber(props.settings.widthMm) ?? 0) * (parseEntryNumber(props.settings.thicknessMm) ?? 0) || 0).toLocaleString("en-GB", { maximumFractionDigits: 3 })}<small> mm²</small></strong></div>
               </div>
               <div className="mapping-note"><Info size={15} /><span>ASTM presets fill nominal W, G and the 3.2 mm CAD thickness. Replace width and thickness with measurements from each printed coupon before final reduction. D is grip separation, not a geometry edge.</span></div>
               <div className="mapping-note"><Info size={15} /><span>Force is converted to newtons and displacement to millimetres before calculation. The first displacement value is treated as the zero point.</span></div>
@@ -1626,6 +1622,11 @@ function DataPage(props: DataPageProps) {
                       <TextField label="Calibration source" value={props.specimenMetadata.calibrationSource} onChange={(value) => setMetadata("calibrationSource", value)} />
                     </>}
                   </div>
+                  <p className="mapping-note">The displacement source and compliance evidence affect modulus eligibility. {props.specimenMetadata.sensorSource === "crosshead"
+                    ? "Crosshead displacement requires a documented machine-compliance correction for an eligible modulus."
+                    : props.specimenMetadata.sensorSource === "unknown"
+                      ? "Choose the recorded displacement sensor before using modulus in campaign results."
+                      : "Confirm that the declared source measures specimen extension and that any correction is documented."}</p>
                   <h3>Print and material</h3>
                   <div className="mapping-grid">
                     <TextField label="Material / polymer" value={props.specimenMetadata.print.material} onChange={(value) => setPrintMetadata("material", value)} />
@@ -1658,7 +1659,7 @@ function DataPage(props: DataPageProps) {
       <aside className="setup-rail">
         <section className="panel readiness-card">
           <div className="section-eyebrow">ANALYSIS READINESS</div>
-          <h3>{isEmpty ? "Waiting for data" : props.canAnalyze ? "Ready to analyse" : "Review setup"}</h3>
+          <h3>{isEmpty ? "Waiting for data" : props.canAnalyze ? "Ready to analyze" : "Review setup"}</h3>
           <p>{isEmpty ? "Import a CSV or TSV to start." : "Confirm both columns and the specimen dimensions."}</p>
           {!isEmpty && !props.sourceBytesAvailable && (
             <p className="campaign-reduction-empty">Re-import the original CSV to create a new Run. Saved workspaces retain measurement rows, not the source bytes.</p>
@@ -1667,19 +1668,23 @@ function DataPage(props: DataPageProps) {
             <ReadinessItem done={!isEmpty} label="Test file imported" />
             <ReadinessItem done={props.columnsMapped} label="Distinct columns mapped" />
             <ReadinessItem done={props.dimensionsValid} label="Positive dimensions entered" />
-            <ReadinessItem done={configurationSpecimenCount >= 5} label="At least five specimens in configuration" />
-            <ReadinessItem done={props.apiState === "ready"} label="Analysis service online" />
+            <ReadinessItem done={props.apiState === "ready"} label="Tensile operation available" />
           </div>
           {!isEmpty && (
             <form onSubmit={props.onAnalyze}>
               <button className="button button-primary button-wide" disabled={!props.canAnalyze}>
                 {props.isAnalyzing ? <LoaderCircle className="spin" size={16} /> : <Activity size={16} />}
-                {props.isAnalyzing ? "Analysing measurements…" : "Run tensile baseline"}
+                {props.isAnalyzing ? "Analyzing measurements…" : "Run tensile baseline"}
                 {!props.isAnalyzing && <ArrowRight size={15} />}
               </button>
             </form>
           )}
           {props.apiState === "offline" && <div className="offline-hint">Start the GUI and runner services with <code>docker compose up -d gui runner</code>.</div>}
+        </section>
+        <section className="panel readiness-card" aria-label="Campaign readiness">
+          <h3>Campaign readiness</h3>
+          <p>{analyzedSpecimens.length} with a baseline · {configurationSpecimenCount - analyzedSpecimens.length} awaiting baseline.</p>
+          <p>The campaign modulus summary checks eligible and withheld specimens against the five-specimen target and variation limit.</p>
         </section>
         <section className="panel formula-card">
           <div className="formula-icon"><Gauge size={17} /></div>
@@ -1812,8 +1817,7 @@ function optionalText(value: string): string | null {
 
 function optionalNumber(value: string): number | null {
   if (!value.trim()) return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
+  return parseEntryNumber(value) ?? null;
 }
 
 function optionalDate(value: string): string | null {
@@ -1837,7 +1841,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 function NumberField(props: { label: string; unit: string; value: string; onChange: (value: string) => void }) {
-  return <label className="field"><span>{props.label}</span><div className="number-input"><input type="number" min="0.000001" step="any" value={props.value} onChange={(event) => props.onChange(event.target.value)} /><span>{props.unit}</span></div></label>;
+  return <label className="field"><span>{props.label}</span><div className="number-input"><input type="text" inputMode="decimal" value={props.value} onChange={(event) => props.onChange(event.target.value)} /><span>{props.unit}</span></div></label>;
 }
 
 function ReadinessItem(props: { done: boolean; label: string }) {

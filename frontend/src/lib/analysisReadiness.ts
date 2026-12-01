@@ -1,3 +1,5 @@
+import { parseEntryNumber } from "./numberEntry";
+
 export function guessColumn(columns: string[], pattern: RegExp): string {
   const matches = columns.filter((column) => {
     pattern.lastIndex = 0;
@@ -14,11 +16,7 @@ export function isAnalysisInputValid(
   thicknessMm: string,
   gaugeLengthMm: string,
 ): boolean {
-  const dimensions = [widthMm, thicknessMm, gaugeLengthMm].map(Number);
-  return (
-    areColumnsMapped(columns, forceColumn, displacementColumn) &&
-    dimensions.every((dimension) => Number.isFinite(dimension) && dimension > 0)
-  );
+  return areColumnsMapped(columns, forceColumn, displacementColumn) && areDimensionsValid(widthMm, thicknessMm, gaugeLengthMm);
 }
 
 export function areColumnsMapped(columns: string[], forceColumn: string, displacementColumn: string): boolean {
@@ -31,8 +29,8 @@ export function areColumnsMapped(columns: string[], forceColumn: string, displac
 
 export function areDimensionsValid(widthMm: string, thicknessMm: string, gaugeLengthMm: string): boolean {
   return [widthMm, thicknessMm, gaugeLengthMm]
-    .map(Number)
-    .every((dimension) => Number.isFinite(dimension) && dimension > 0);
+    .map(parseEntryNumber)
+    .every((dimension) => dimension !== undefined && dimension > 0);
 }
 
 export function analysisInputFingerprint(value: {

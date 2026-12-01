@@ -298,8 +298,9 @@ class RunService:
         self.jobs.fail_interrupted(now=datetime.now(timezone.utc))
         self.executor = executor or DockerStageExecutor()
         self.job_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fdm-runner")
+        self._job_start_lock = threading.Lock()
 
-    def enqueue(self, submission: RunSubmission) -> RunJob:
+    def enqueue(self, submission: RunSubmission, *, retry_of_run_id: str | None = None) -> RunJob:
         """Queue a formal calculation and return immediately with a persistent job handle."""
         # Resolve the stage before accepting work so unsupported operations fail synchronously.
         stage_for_operation(submission.operation)
@@ -310,6 +311,7 @@ class RunService:
             status="queued",
             created_at=now,
             updated_at=now,
+            retry_of_run_id=retry_of_run_id,
         )
         self.jobs.put(job)
         self.job_pool.submit(self._execute_submission_job, job.id, submission)
@@ -331,6 +333,28 @@ class RunService:
         self.jobs.put(job)
         self.job_pool.submit(self._execute_replay_job, job.id, run_id)
         return job
+
+    def enqueue_retry(self, run_id: str) -> RunJob:
+        original = self.runs.get(run_id)
+        if original.status != "failed":
+            raise ValueError("use replay to repeat a successful run")
+        contract = self._saved_contract(original)
+        if contract.stage_id != stage_for_operation(original.operation).stage_id:
+            raise ValueError("saved run uses a retired stage")
+        return self.enqueue(self._source_submission(original, contract), retry_of_run_id=run_id)
+
+    def cancel_queued_job(self, job_id: str) -> RunJob:
+        with self._job_start_lock:
+            if self.jobs.get(job_id).status != "queued":
+                raise ValueError("only a queued attempt can be cancelled")
+            return self._update_job(job_id, status="cancelled")
+
+    def _start_job(self, job_id: str) -> bool:
+        with self._job_start_lock:
+            if self.jobs.get(job_id).status != "queued":
+                return False
+            self._update_job(job_id, status="running")
+            return True
 
     def read_job(self, job_id: str) -> RunJob:
         return self.jobs.get(job_id)
@@ -365,7 +389,8 @@ class RunService:
         return envelope["result"]
 
     def _execute_submission_job(self, job_id: str, submission: RunSubmission) -> None:
-        self._update_job(job_id, status="running")
+        if not self._start_job(job_id):
+            return
         try:
             run, _ = self.submit(submission)
         except Exception as error:
@@ -382,7 +407,8 @@ class RunService:
             )
 
     def _execute_replay_job(self, job_id: str, run_id: str) -> None:
-        self._update_job(job_id, status="running")
+        if not self._start_job(job_id):
+            return
         try:
             run, _ = self.replay(run_id)
         except Exception as error:
@@ -407,10 +433,13 @@ class RunService:
         error: str | None = None,
     ) -> RunJob:
         job = self.jobs.get(job_id)
+        now = datetime.now(timezone.utc)
         updated = job.model_copy(
             update={
                 "status": status,
-                "updated_at": datetime.now(timezone.utc),
+                "updated_at": now,
+                "started_at": now if status == "running" else job.started_at,
+                "completed_at": now if status in {"succeeded", "failed", "cancelled"} else None,
                 "run_id": run_id if run_id is not None else job.run_id,
                 "error": error,
             }
@@ -789,14 +818,7 @@ class RunService:
         original = self.runs.get(run_id)
         if original.status != "succeeded" or not original.stages:
             raise ValueError("only successful Runs can be replayed")
-        try:
-            contract = StageContract.model_validate_json(
-                self.artifacts.get_bytes(original.spec_artifact.sha256)
-            )
-        except (FileNotFoundError, ValidationError, ValueError) as error:
-            raise ValueError(f"saved Run {run_id} has an unreadable stage contract") from error
-        if contract.run_id != original.id:
-            raise ValueError("saved Run stage contract does not match its immutable record")
+        contract = self._saved_contract(original)
         original_stage = original.stages[0]
         definition = stage_for_operation(contract.operation)
         if (
@@ -812,6 +834,24 @@ class RunService:
             not in {definition.expected_outputs, *definition.replay_output_contracts}
         ):
             raise ValueError("saved Run stage contract does not match its approved immutable stage")
+        return self.submit(
+            self._source_submission(original, contract),
+            image_reference=original.stages[0].image_reference or original.stages[0].image_digest,
+            replay_expected_outputs=contract.expected_outputs,
+        )
+
+    def _saved_contract(self, original: Run) -> StageContract:
+        try:
+            contract = StageContract.model_validate_json(
+                self.artifacts.get_bytes(original.spec_artifact.sha256)
+            )
+        except (FileNotFoundError, ValidationError, ValueError) as error:
+            raise ValueError(f"saved run {original.id} has an unreadable stage contract") from error
+        if contract.run_id != original.id or contract.operation != original.operation:
+            raise ValueError("saved run stage contract does not match its immutable record")
+        return contract
+
+    def _source_submission(self, original: Run, contract: StageContract) -> RunSubmission:
         source_name = _source_input_name(contract.operation)
         input_info = next((item for item in contract.inputs if item.name == source_name), None)
         if input_info is None:
@@ -819,7 +859,7 @@ class RunService:
         source_bytes = self.artifacts.get_bytes(input_info.sha256)
         parameters = dict(contract.parameters)
         filename = parameters.pop("_source_filename", "input.csv")
-        replay_submission = RunSubmission(
+        return RunSubmission(
             operation=contract.operation,
             input_file=RunInputFile(
                 filename=filename,
@@ -829,11 +869,6 @@ class RunService:
             ),
             parameters=parameters,
             upstream_run_ids=original.upstream_run_ids,
-        )
-        return self.submit(
-            replay_submission,
-            image_reference=original.stages[0].image_reference or original.stages[0].image_digest,
-            replay_expected_outputs=contract.expected_outputs,
         )
 
     def read_run(self, run_id: str) -> Run:

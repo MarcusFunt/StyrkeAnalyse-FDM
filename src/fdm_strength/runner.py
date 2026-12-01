@@ -9,16 +9,26 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import ValidationError
 
 from fdm_strength.runner_service import RunService, RunSubmission
+from fdm_strength.workbench import (
+    capabilities,
+    check_flexure_upload,
+    compare_flexure_runs,
+    list_flexure_runs,
+    list_jobs,
+    source_filename,
+)
 
 MAX_REQUEST_BYTES = 64 * 1024 * 1024
 DEFAULT_DATA_DIR = Path("/data")
-RUN_PATH = re.compile(r"^/api/runs/([0-9a-f-]{36})(?:/replay)?$")
+RUN_PATH = re.compile(r"^/api/runs/([0-9a-f-]{36})$")
+RUN_ACTION = re.compile(r"^/api/runs/([0-9a-f-]{36})/(replay|retry)$")
 JOB_PATH = re.compile(r"^/api/jobs/([0-9a-f-]{36})$")
+JOB_CANCEL = re.compile(r"^/api/jobs/([0-9a-f-]{36})/cancel$")
 ARTIFACT_PATH = re.compile(r"^/api/artifacts/([0-9a-f]{64})$")
 LOGGER = logging.getLogger("fdm_strength.runner")
 
@@ -63,9 +73,30 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
         return body
 
     def do_GET(self) -> None:
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if path == "/api/health":
             self._send_json(200, {"status": "ok", "application": "fdm-runner"})
+            return
+        if path == "/api/runner-status":
+            self._send_json(200, capabilities(self.service))
+            return
+        if path in {"/api/flexure/runs", "/api/job-history"}:
+            try:
+                options = parse_qs(url.query, max_num_fields=4)
+                offset = int(options.get("offset", ["0"])[0])
+                if not 0 <= offset <= 100_000:
+                    raise ValueError("invalid result offset")
+                if path == "/api/flexure/runs":
+                    ids = options["ids"][0].split(",") if options.get("ids") else []
+                    query = options.get("q", [""])[0].strip().casefold()[:256]
+                    payload = list_flexure_runs(self.service, ids=ids, query=query, offset=offset)
+                else:
+                    payload = list_jobs(self.service, options.get("operation", [""])[0], offset)
+            except ValueError as error:
+                self._send_json(400, {"error": str(error)})
+                return
+            self._send_json(200, payload)
             return
         job_match = JOB_PATH.fullmatch(path)
         if job_match:
@@ -80,6 +111,8 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
             payload: dict[str, Any] = {"job": job.model_dump(mode="json")}
             if run is not None:
                 payload["run"] = run.model_dump(mode="json")
+                if run.operation == "flexural":
+                    payload["source_filename"] = source_filename(self.service, run)
             if result is not None:
                 payload["result"] = result
             self._send_json(200, payload)
@@ -98,7 +131,7 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
             self._send_bytes(200, content, "application/octet-stream")
             return
         match = RUN_PATH.fullmatch(path)
-        if match and not path.endswith("/replay"):
+        if match:
             try:
                 run, result = self.service.read_run_payload(match.group(1))
             except FileNotFoundError:
@@ -108,6 +141,8 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"error": str(error)})
                 return
             payload: dict[str, Any] = {"run": run.model_dump(mode="json")}
+            if run.operation == "flexural":
+                payload["source_filename"] = source_filename(self.service, run)
             if result is not None:
                 payload["result"] = result
             self._send_json(200, payload)
@@ -116,9 +151,37 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
-        if path not in {"/api/runs"} and not (
-            path.startswith("/api/runs/") and path.endswith("/replay")
-        ):
+        if path in {"/api/flexure/preflight", "/api/flexure/compare"}:
+            body = self._read_body()
+            if body is None:
+                return
+            try:
+                if path.endswith("/preflight"):
+                    result = check_flexure_upload(body)
+                else:
+                    result = compare_flexure_runs(self.service, json.loads(body))
+            except ValidationError as error:
+                self._send_json(
+                    422,
+                    {
+                        "error": "Review flexure inputs",
+                        "issues": [
+                            {
+                                "field": ".".join(str(part) for part in item["loc"]),
+                                "message": item["msg"],
+                            }
+                            for item in error.errors(include_url=False)
+                        ],
+                    },
+                )
+            except (OSError, ValueError) as error:
+                self._send_json(422, {"error": str(error)})
+            else:
+                self._send_json(200, result)
+            return
+        run_action = RUN_ACTION.fullmatch(path)
+        job_cancel = JOB_CANCEL.fullmatch(path)
+        if path != "/api/runs" and not run_action and not job_cancel:
             self._send_json(404, {"error": "Runner route not found"})
             return
         body = self._read_body()
@@ -129,19 +192,20 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
                 submission = RunSubmission.model_validate_json(body)
                 job = self.service.enqueue(submission)
             else:
-                match = RUN_PATH.fullmatch(path)
-                if match is None or not path.endswith("/replay"):
-                    self._send_json(404, {"error": "Runner route not found"})
-                    return
-                # The replay body is intentionally an empty JSON object. Reject
-                # accidental parameters so a replay cannot mutate the saved Run.
                 try:
-                    replay_payload = json.loads(body)
+                    action_payload = json.loads(body)
                 except json.JSONDecodeError as error:
-                    raise ValueError("Replay request must be valid JSON") from error
-                if replay_payload != {}:
-                    raise ValueError("Replay request body must be an empty JSON object")
-                job = self.service.enqueue_replay(match.group(1))
+                    raise ValueError("Run action request must be valid JSON") from error
+                if action_payload != {}:
+                    raise ValueError("Run action request body must be an empty JSON object")
+                if job_cancel:
+                    job = self.service.cancel_queued_job(job_cancel.group(1))
+                    self._send_json(200, {"job": job.model_dump(mode="json")})
+                    return
+                if run_action.group(2) == "replay":
+                    job = self.service.enqueue_replay(run_action.group(1))
+                else:
+                    job = self.service.enqueue_retry(run_action.group(1))
         except ValidationError as error:
             self._send_json(
                 400,

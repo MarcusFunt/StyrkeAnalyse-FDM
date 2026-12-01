@@ -24,9 +24,11 @@ class RunJob(BaseModel):
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     )
     operation: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_.-]+$")
-    status: Literal["queued", "running", "succeeded", "failed"]
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     created_at: datetime
     updated_at: datetime
+    started_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
+    completed_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
     run_id: str | None = Field(
         default=None,
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -35,12 +37,17 @@ class RunJob(BaseModel):
         default=None,
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
     )
+    retry_of_run_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+        exclude_if=lambda value: value is None,
+    )
     error: str | None = Field(default=None, max_length=4000)
 
-    @field_validator("created_at", "updated_at")
+    @field_validator("created_at", "updated_at", "started_at", "completed_at")
     @classmethod
-    def timestamps_are_aware(cls, value: datetime) -> datetime:
-        if value.tzinfo is None or value.utcoffset() is None:
+    def timestamps_are_aware(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
             raise ValueError("job timestamps must include a timezone")
         return value
 
@@ -48,6 +55,10 @@ class RunJob(BaseModel):
     def state_is_consistent(self) -> RunJob:
         if self.updated_at < self.created_at:
             raise ValueError("job updated_at cannot precede created_at")
+        timeline = [self.created_at, self.started_at, self.completed_at, self.updated_at]
+        recorded = [item for item in timeline if item is not None]
+        if recorded != sorted(recorded):
+            raise ValueError("job timestamps must follow execution order")
         if self.status == "succeeded" and self.run_id is None:
             raise ValueError("a succeeded job must reference an immutable Run")
         if self.status == "failed" and not self.error:
@@ -126,6 +137,7 @@ class JobStore:
                         update={
                             "status": "failed",
                             "updated_at": now,
+                            "completed_at": now,
                             "error": "runner restarted before this job completed",
                         }
                     )

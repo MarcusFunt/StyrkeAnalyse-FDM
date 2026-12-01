@@ -17,7 +17,7 @@ test.afterEach(async ({ page }) => {
 
 test("mobile navigation and storage fit the viewport and remain accessible", async ({ page }) => {
   await page.goto("/");
-  for (const name of ["Overview", "Data and setup", "Results"]) {
+  for (const name of ["Overview", "Tensile data and setup", "Tensile results"]) {
     await page.getByRole("button", { name }).click();
     const width = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
@@ -36,7 +36,7 @@ test("mobile navigation and storage fit the viewport and remain accessible", asy
     );
     expect(summary).toEqual([]);
   }
-  await page.getByRole("button", { name: "Open on desktop" }).click();
+  await page.getByRole("button", { name: "Open saved study" }).click();
   await expect(page.getByRole("region", { name: "Desktop study storage" })).toBeVisible();
   const width = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,

@@ -7,6 +7,7 @@ import {
   getFieldScale,
   orderSurfaceTrianglesByDepth,
   type FemFieldKey,
+  type FemFieldScale,
 } from "./lib/femViewer";
 
 const FemWebGLScene = lazy(() => import("./FemWebGLScene"));
@@ -16,6 +17,18 @@ const fieldChoices: Array<{ key: FemFieldKey; label: string; unit: string }> = [
   { key: "axial_stress_mpa", label: "Axial stress σₓₓ", unit: "MPa" },
   { key: "axial_displacement_mm", label: "Axial displacement uₓ", unit: "mm" },
 ];
+const scaleKey = "styrkeanalyse-fem-field-scales";
+type LockedScales = Partial<Record<FemFieldKey, [number, number]>>;
+
+function readScales(): LockedScales {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(scaleKey) ?? "{}") as LockedScales;
+    return Object.fromEntries(fieldChoices.flatMap(({ key }) => {
+      const bounds = stored[key];
+      return bounds?.length === 2 && bounds.every(Number.isFinite) && bounds[0] <= bounds[1] ? [[key, bounds]] : [];
+    }));
+  } catch { return {}; }
+}
 
 interface Point2D {
   x: number;
@@ -51,11 +64,16 @@ function AvailableFieldViewer({ preview }: { preview: FemFieldPreview }) {
   const [resetRevision, setResetRevision] = useState(0);
   const [rendererMode, setRendererMode] = useState<"starting" | "webgl2" | "fallback">("starting");
   const [inspection, setInspection] = useState<FemSurfaceInspection | null>(null);
+  const [lockedScales, setLockedScales] = useState(readScales);
   const selected = fieldChoices.find((choice) => choice.key === field) ?? fieldChoices[0];
-  const range = useMemo(
+  const automatic = useMemo(
     () => getFieldScale(preview.triangles.map((triangle) => triangle[field]), field),
     [preview, field],
   );
+  const locked = lockedScales[field];
+  const range = useMemo<FemFieldScale>(() => locked ? {
+    ...automatic, colorMinimum: locked[0], colorMaximum: locked[1], uniform: locked[0] === locked[1],
+  } : automatic, [automatic, locked]);
   const onReady = useCallback(() => setRendererMode("webgl2"), []);
   const onUnavailable = useCallback(() => setRendererMode("fallback"), []);
   const colors = [
@@ -63,8 +81,21 @@ function AvailableFieldViewer({ preview }: { preview: FemFieldPreview }) {
     colorForFieldValue(field === "axial_stress_mpa" ? 0 : (range.colorMinimum + range.colorMaximum) / 2, field, range),
     colorForFieldValue(range.colorMaximum, field, range),
   ];
-  const legendMinimum = field === "axial_stress_mpa" ? range.colorMinimum : range.minimum;
-  const legendMaximum = field === "axial_stress_mpa" ? range.colorMaximum : range.maximum;
+  const legendMinimum = range.colorMinimum;
+  const legendMaximum = range.colorMaximum;
+
+  function toggleScale() {
+    const next = { ...lockedScales };
+    if (locked) delete next[field];
+    else {
+      const extent = Math.max(Math.abs(automatic.colorMaximum) * 0.015, 1e-10);
+      next[field] = automatic.colorMinimum === automatic.colorMaximum
+        ? [automatic.colorMinimum - extent, automatic.colorMaximum + extent]
+        : [automatic.colorMinimum, automatic.colorMaximum];
+    }
+    setLockedScales(next);
+    try { sessionStorage.setItem(scaleKey, JSON.stringify(next)); } catch { /* The active view retains the range. */ }
+  }
 
   function resetView() {
     setYaw(-35);
@@ -96,6 +127,7 @@ function AvailableFieldViewer({ preview }: { preview: FemFieldPreview }) {
                 yaw={yaw}
                 resetRevision={resetRevision}
                 showEdges={showEdges}
+                range={range}
                 onReady={onReady}
                 onUnavailable={onUnavailable}
                 onInspection={setInspection}
@@ -109,13 +141,19 @@ function AvailableFieldViewer({ preview }: { preview: FemFieldPreview }) {
               <span className="fem-renderer-dot" />{rendererMode === "webgl2" ? "WEBGL2" : rendererMode === "fallback" ? "STATIC VIEW" : "STARTING"}
             </span>
           </div>
-          <div className="fem-viewer-overlay-bottom" aria-hidden="true">Drag to orbit <span>·</span> scroll to zoom <span>·</span> hover a face for its value</div>
+          <div className="fem-viewer-overlay-bottom" aria-hidden="true">{rendererMode === "fallback"
+            ? "Use the rotate controls to inspect the projection."
+            : "Drag to orbit · scroll to zoom · hover a face for its value"}</div>
         </div>
         <div className="fem-viewer-legend">
           <div className="fem-legend-labels"><strong>{selected.label}</strong><span>{selected.unit}</span></div>
           <div className="fem-legend-gradient" style={{ background: `linear-gradient(90deg, ${colors[0]}, ${colors[1]}, ${colors[2]})` }} />
           <div className="fem-legend-range"><span>{legendMinimum.toLocaleString(undefined, { maximumSignificantDigits: 5 })}</span><span>{legendMaximum.toLocaleString(undefined, { maximumSignificantDigits: 5 })}</span></div>
           {field === "axial_stress_mpa" && <p className="fem-legend-note">Signed scale centered at 0 MPa</p>}
+          <button type="button" className="fem-reset-view" aria-pressed={Boolean(locked)} onClick={toggleScale}>
+            {locked ? "Unlock color range" : "Lock color range"}
+          </button>
+          {locked && <p className="fem-legend-note">Locked for this field across runs in this session. Values beyond the range use the end colors.</p>}
           <label className="fem-edge-toggle"><input type="checkbox" checked={showEdges} onChange={(event) => setShowEdges(event.target.checked)} /> Show mesh edges</label>
           {inspection && (
             <div className="fem-cell-inspection" role="status">
@@ -129,6 +167,7 @@ function AvailableFieldViewer({ preview }: { preview: FemFieldPreview }) {
         </div>
       </div>
       <p className="fem-preview-caveat">Surface approximation of element averages: {preview.triangles.length.toLocaleString()} of {preview.total_boundary_triangle_count.toLocaleString()} boundary triangles{preview.preview_sampled ? ", deterministically sampled" : ""}. Display colors use the field range above; download the mesh and full volume fields for exact inspection.</p>
+      <p className="fem-preview-caveat">Undeformed reference geometry in mm. Displacement is shown by color, with no geometric amplification.</p>
     </section>
   );
 }

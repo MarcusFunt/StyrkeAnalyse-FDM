@@ -4,7 +4,7 @@ import json
 import socket
 import time
 from datetime import datetime, timezone
-from threading import Thread
+from threading import Event, Thread
 from urllib.request import Request, urlopen
 
 import pytest
@@ -484,6 +484,49 @@ def test_persistent_job_store_fails_interrupted_work_closed(tmp_path):
     assert restored.error == "runner restarted before this job completed"
 
 
+def test_queued_cancel_never_runs_and_retry_gets_a_new_attempt(tmp_path):
+    class MissingImage(_FakeStageExecutor):
+        def inspect_image(self, image_reference=None):
+            raise ValueError("the stage image is missing")
+
+    source = b"force_N,travel_mm\n0,0\n"
+    submission = RunSubmission(
+        operation="tensile",
+        input_file={
+            "filename": "input.csv",
+            "media_type": "text/csv",
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "content_base64": base64.b64encode(source).decode(),
+        },
+        parameters={"force_column": "force_N"},
+    )
+    service = RunService(tmp_path, executor=MissingImage())
+    release = Event()
+    waiting = service.job_pool.submit(release.wait, 5)
+    try:
+        queued = service.enqueue(submission)
+        cancelled = service.cancel_queued_job(queued.id)
+        assert cancelled.status == "cancelled"
+        assert cancelled.started_at is None
+        assert cancelled.completed_at is not None
+    finally:
+        release.set()
+        waiting.result(timeout=5)
+
+    failed, _ = service.submit(submission)
+    assert failed.status == "failed"
+    service.executor = _FakeStageExecutor()
+    retried = service.enqueue_retry(failed.id)
+    service.job_pool.shutdown(wait=True)
+    finished = service.read_job(retried.id)
+    assert finished.status == "succeeded"
+    assert finished.retry_of_run_id == failed.id
+    assert finished.run_id != failed.id
+    assert finished.created_at <= finished.started_at <= finished.completed_at
+    assert service.read_job(queued.id).status == "cancelled"
+    assert service.read_run(failed.id) == failed
+
+
 def test_formal_image_provenance_fails_closed():
     _validate_formal_image(
         StageImage(
@@ -869,6 +912,7 @@ def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_pa
     from pathlib import Path
 
     from fdm_strength.exp_reduction_stage import main
+    from fdm_strength.workbench import check_flexure_upload, compare_flexure_runs, list_flexure_runs
 
     repo = Path(__file__).resolve().parents[1]
     source = (repo / "examples/flexure/golden.csv").read_bytes()
@@ -918,6 +962,14 @@ def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_pa
         },
         parameters=settings,
     )
+    preview = check_flexure_upload(request.model_dump_json().encode())
+    assert preview["sample_count"] == 8
+    assert preview["loading_samples"] == 7
+    malformed = {**settings, "csv": {**settings["csv"], "force_column": "bad-force-column"}}
+    with pytest.raises(ValueError, match="csv.force_column"):
+        check_flexure_upload(
+            request.model_copy(update={"parameters": malformed}).model_dump_json().encode()
+        )
     run, result = service.submit(request)
     assert run.status == "succeeded", run.error
     assert result["metrics"]["peak_nominal_stress_mpa"]["value"] == 72
@@ -927,6 +979,46 @@ def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_pa
     assert replay.status == "succeeded", replay.error
     assert new_result == result
     assert replay.id != run.id
+    summary = list_flexure_runs(service, ids=[run.id], query="", offset=0)["runs"][0]
+    assert summary["source_filename"] == "lab-reference.csv"
+    assert summary["specimen_id"] == "SYN-001"
+    assert summary["source_origin"] == "synthetic"
+    upright_bytes = source.replace(b"-900", b"-901")
+    upright_request = request.model_copy(
+        update={
+            "input_file": request.input_file.model_copy(
+                update={
+                    "sha256": hashlib.sha256(upright_bytes).hexdigest(),
+                    "content_base64": base64.b64encode(upright_bytes).decode(),
+                }
+            ),
+            "parameters": {
+                **settings,
+                "raw_run_id": "SYN-RAW-002",
+                "specimen_id": "SYN-002",
+                "configuration_id": "SYN-DENSE-UPRIGHT",
+                "orientation": "upright",
+            },
+        }
+    )
+    upright, _ = service.submit(upright_request)
+    assert upright.status == "succeeded"
+    comparison = {
+        "campaign_id": settings["campaign_id"],
+        "flat_configuration_id": settings["configuration_id"],
+        "upright_configuration_id": "SYN-DENSE-UPRIGHT",
+        "evidence_id": "synthetic-pair",
+    }
+    report = compare_flexure_runs(
+        service, {"run_ids": [run.id, upright.id], "comparison": comparison}
+    )
+    assert not report["unmatched_comparisons"]
+    assert any(
+        item["metric"] == "peak_force_n" and item["upright_minus_flat"] == 0
+        for item in report["contrasts"]
+    )
+    with pytest.raises(ValueError, match="duplicate specimen_id"):
+        compare_flexure_runs(service, {"run_ids": [run.id, replay.id], "comparison": comparison})
     with pytest.raises(ValueError, match="gauge_length_mm"):
         service.submit(
             request.model_copy(update={"parameters": {**settings, "gauge_length_mm": 64}})

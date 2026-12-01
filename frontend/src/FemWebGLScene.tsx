@@ -7,6 +7,7 @@ import {
   colorForFieldValue,
   type FemFieldKey,
   type FemFieldMeshData,
+  type FemFieldScale,
 } from "./lib/femViewer";
 
 export interface FemSurfaceInspection {
@@ -20,15 +21,16 @@ interface FemWebGLSceneProps {
   yaw: number;
   resetRevision: number;
   showEdges: boolean;
+  range: FemFieldScale;
   onReady: () => void;
   onUnavailable: () => void;
   onInspection: (inspection: FemSurfaceInspection | null) => void;
 }
 
-function createVertexColors(data: FemFieldMeshData, field: FemFieldKey): Float32Array {
+function createVertexColors(data: FemFieldMeshData, field: FemFieldKey, range: FemFieldScale): Float32Array {
   const colors = new Float32Array(data.positions.length);
   data.triangleValues.forEach((value, triangleIndex) => {
-    const color = new THREE.Color(colorForFieldValue(value, field, data.range));
+    const color = new THREE.Color(colorForFieldValue(value, field, range));
     for (let vertex = 0; vertex < 3; vertex += 1) {
       color.toArray(colors, triangleIndex * 9 + vertex * 3);
     }
@@ -117,7 +119,7 @@ export default function FemWebGLScene(props: FemWebGLSceneProps) {
     const data = buildFieldMeshData(props.preview, fieldRef.current);
     const surfaceGeometry = new THREE.BufferGeometry();
     surfaceGeometry.setAttribute("position", new THREE.BufferAttribute(data.positions, 3));
-    surfaceGeometry.setAttribute("color", new THREE.BufferAttribute(createVertexColors(data, fieldRef.current), 3));
+    surfaceGeometry.setAttribute("color", new THREE.BufferAttribute(createVertexColors(data, fieldRef.current, callbacksRef.current.range), 3));
     surfaceGeometry.computeVertexNormals();
     surfaceGeometry.computeBoundingSphere();
     const surface = new THREE.Mesh(surfaceGeometry, new THREE.MeshStandardMaterial({
@@ -242,14 +244,14 @@ export default function FemWebGLScene(props: FemWebGLSceneProps) {
     const surface = meshRef.current;
     if (!surface) return;
     const data = buildFieldMeshData(props.preview, props.field);
-    const colorAttribute = new THREE.BufferAttribute(createVertexColors(data, props.field), 3);
+    const colorAttribute = new THREE.BufferAttribute(createVertexColors(data, props.field, props.range), 3);
     surface.geometry.setAttribute("color", colorAttribute);
     fieldDataRef.current = data;
     callbacksRef.current.onInspection(null);
     const scene = sceneRef.current;
     const camera = cameraRef.current;
     if (scene && camera) rendererRef.current?.render(scene, camera);
-  }, [props.preview, props.field]);
+  }, [props.preview, props.field, props.range]);
 
   useEffect(() => {
     if (edgeRef.current) edgeRef.current.visible = props.showEdges;
