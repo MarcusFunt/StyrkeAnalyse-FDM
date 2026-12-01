@@ -521,10 +521,127 @@ def test_queued_cancel_never_runs_and_retry_gets_a_new_attempt(tmp_path):
     finished = service.read_job(retried.id)
     assert finished.status == "succeeded"
     assert finished.retry_of_run_id == failed.id
-    assert finished.run_id != failed.id
+    assert finished.run_id is not None and finished.run_id != failed.id
+    retried_run = service.read_run(finished.run_id)
+    assert retried_run.input_artifacts == failed.input_artifacts
     assert finished.created_at <= finished.started_at <= finished.completed_at
     assert service.read_job(queued.id).status == "cancelled"
     assert service.read_run(failed.id) == failed
+
+
+def test_run_service_restart_fails_queued_and_running_attempts_closed(tmp_path):
+    from datetime import timedelta
+
+    now = datetime.now(timezone.utc)
+    store = JobStore(tmp_path)
+    queued = RunJob(
+        id="8e02d8f8-b1ab-4abc-9fe5-2f65173b6704",
+        operation="tensile",
+        status="queued",
+        created_at=now - timedelta(seconds=2),
+        updated_at=now - timedelta(seconds=2),
+    )
+    started_at = now - timedelta(seconds=1)
+    running = RunJob(
+        id="8e02d8f8-b1ab-4abc-9fe5-2f65173b6705",
+        operation="tensile",
+        status="running",
+        created_at=now - timedelta(seconds=2),
+        updated_at=started_at,
+        started_at=started_at,
+    )
+    store.put(queued)
+    store.put(running)
+
+    service = RunService(tmp_path, executor=_FakeStageExecutor())
+    try:
+        for original in (queued, running):
+            recovered = service.read_job(original.id)
+            assert recovered.status == "failed"
+            assert recovered.error == "runner restarted before this job completed"
+            assert recovered.run_id is None
+            assert recovered.completed_at is not None
+            payload = service.read_job_payload(original.id)
+            assert payload[1:] == (None, None)
+    finally:
+        service.job_pool.shutdown(wait=True)
+
+
+def test_running_attempt_cannot_be_cancelled_and_finishes_normally(tmp_path):
+    class BlockingExecutor(_FakeStageExecutor):
+        def __init__(self):
+            super().__init__()
+            self.entered = Event()
+            self.release = Event()
+
+        def execute(self, contract_bytes, inputs, image_digest, definition):
+            self.entered.set()
+            if not self.release.wait(timeout=5):
+                raise TimeoutError("test executor was not released")
+            return super().execute(contract_bytes, inputs, image_digest, definition)
+
+    source = b"force_N,travel_mm\n0,0\n"
+    submission = RunSubmission(
+        operation="tensile",
+        input_file={
+            "filename": "input.csv",
+            "media_type": "text/csv",
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "content_base64": base64.b64encode(source).decode("ascii"),
+        },
+        parameters={"force_column": "force_N"},
+    )
+    executor = BlockingExecutor()
+    service = RunService(tmp_path, executor=executor)
+    try:
+        queued = service.enqueue(submission)
+        assert executor.entered.wait(timeout=5)
+        running = service.read_job(queued.id)
+        assert running.status == "running"
+        with pytest.raises(ValueError, match="only a queued attempt can be cancelled"):
+            service.cancel_queued_job(queued.id)
+        assert service.read_job(queued.id).status == "running"
+        assert service.read_job(queued.id).run_id is None
+
+        executor.release.set()
+        completed = _wait_for_service_job(service, queued.id)
+        assert completed.status == "succeeded"
+        assert completed.run_id is not None
+    finally:
+        executor.release.set()
+        service.job_pool.shutdown(wait=True)
+
+
+def test_duplicate_submissions_create_distinct_attempts_with_same_source(tmp_path):
+    source = b"force_N,travel_mm\n0,0\n"
+    submission = RunSubmission(
+        operation="tensile",
+        input_file={
+            "filename": "input.csv",
+            "media_type": "text/csv",
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "content_base64": base64.b64encode(source).decode("ascii"),
+        },
+        parameters={"force_column": "force_N"},
+    )
+    executor = _FakeStageExecutor()
+    service = RunService(tmp_path, executor=executor)
+    try:
+        first_queued = service.enqueue(submission)
+        second_queued = service.enqueue(submission)
+        first_job = _wait_for_service_job(service, first_queued.id)
+        second_job = _wait_for_service_job(service, second_queued.id)
+        first = service.read_run(first_job.run_id)
+        second = service.read_run(second_job.run_id)
+
+        assert first_job.id != second_job.id
+        assert first.id != second.id
+        assert first.input_artifacts == second.input_artifacts
+        assert first.result_artifact.sha256 != second.result_artifact.sha256
+        assert service.read_artifact(first.input_artifacts[0].sha256) == source
+        assert executor.seen_source_bytes == [source, source]
+    finally:
+        service.job_pool.shutdown(wait=True)
 
 
 def test_formal_image_provenance_fails_closed():
