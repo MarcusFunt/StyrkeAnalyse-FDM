@@ -175,7 +175,8 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
         </div>
       </div>
       <p>{displacementNames[metadata.machine.displacement_method]} · {metadata.machine.displacement_reference}.
-        {result.zero ? " Displacement origin is source row " + result.zero.origin_row + "." : ""}
+        {result.zero ? " Contact row " + result.zero.contact_row + " · displacement origin row " + result.zero.origin_row
+          + " · " + (result.zero.tare_row === null ? "no electronic tare row." : "force tare row " + result.zero.tare_row + ".") : ""}
         {plot.axis === "time_s" ? " The horizontal axis uses time because the loading window has no usable deflection." : ""}
       </p>
       <p>Loading source rows {metadata.window.loading_start_row}–{metadata.window.loading_end_row}. {fullTrace && "Dashed points are outside the declared window. "}

@@ -38,7 +38,7 @@ async function waitForJob(request: APIRequestContext, jobId: string): Promise<an
 }
 
 async function importFixture(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Tensile data and setup" }).click();
+  await page.getByRole("button", { name: "Tensile data and setup", exact: true }).click();
   await page.locator('input[accept=".csv,.tsv,text/csv,text/tab-separated-values"]').setInputFiles({
     name: "modulus.csv",
     mimeType: "text/csv",
@@ -115,7 +115,7 @@ test("import, analyse, save, reload, and check accessibility", async ({ page, re
   const savedStudy = page.locator(".desktop-study-open").first();
   await expect(savedStudy).toContainText("modulus.csv");
   await savedStudy.click();
-  await page.getByRole("button", { name: "Tensile results" }).click();
+  await page.getByRole("button", { name: "Tensile results", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Results explorer" })).toBeVisible();
 });
 
@@ -186,7 +186,7 @@ test("trash, retention, restore, and permanent deletion are accessible", async (
 
 test("ASTM D638 specimen presets expose the checked full geometry", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Isotropic tensile FEM" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByLabel("Geometry").selectOption("IV");
 
   await expect(page.getByRole("heading", { name: "ASTM D638 Type IV" })).toBeVisible();
@@ -198,7 +198,7 @@ test("ASTM D638 specimen presets expose the checked full geometry", async ({ pag
 test("submit a real FEM solve and inspect its mesh, fields, results and provenance", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Isotropic tensile FEM" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rectangular tensile specimen" })).toBeVisible();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
 
@@ -252,7 +252,7 @@ test("show the runner error when FEM submission fails", async ({ page }) => {
     body: JSON.stringify({ error: "Simulated FEM runner rejection for browser coverage." }),
   }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Isotropic tensile FEM" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Simulated FEM runner rejection" })).toBeVisible();
   await expect(page.getByText("Run failed")).toBeVisible();
@@ -271,7 +271,7 @@ test("keeps rapid duplicate FEM submissions to one in-flight job", async ({ page
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Isotropic tensile FEM" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.locator(".fem-form").evaluate((form: HTMLFormElement) => {
     form.requestSubmit();
     form.requestSubmit();
@@ -310,7 +310,7 @@ test("shows scalar results and exact downloads when the field preview is corrupt
     await route.fulfill({ response });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Isotropic tensile FEM" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
   await expect(page.getByText("Run succeeded")).toBeVisible({ timeout: 180_000 });
   await expect(page.getByRole("button", { name: "Loading results…" })).toBeDisabled();
@@ -331,9 +331,10 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   const heading = page.getByRole("heading", { name: "Flexure results for SYN-001" });
   await expect(heading).toBeVisible({ timeout: 30_000 });
   const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
-  await expect(result.getByText("120 N", { exact: true })).toBeVisible();
-  await expect(result.getByText("72 MPa", { exact: true })).toBeVisible();
-  await expect(result.getByText("3,000 MPa", { exact: true })).toBeVisible();
+  const summary = result.locator(".flex-summary");
+  await expect(summary.getByText("120 N", { exact: true })).toBeVisible();
+  await expect(summary.getByText("72 MPa", { exact: true })).toBeVisible();
+  await expect(summary.getByText("3,000 MPa", { exact: true })).toBeVisible();
   await expect(result.getByRole("button", { name: "Observed peak · row 6" })).toBeVisible();
   await expect(result.getByRole("button", { name: "Loading window" })).toHaveAttribute("aria-pressed", "true");
   await result.getByText("Inspect trace rows", { exact: true }).click();
@@ -368,4 +369,21 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await page.getByRole("button", { name: "Open SYN-001" }).first().click();
   await expect(heading).toBeVisible();
   await expectNoSeriousA11yViolations(page);
+});
+
+test("separates GUI availability from an unavailable runner and recovers", async ({ page }) => {
+  await page.route("**/api/runner-status", (route) => route.fulfill({
+    status: 503,
+    json: { error: "The scientific runner is unavailable" },
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start a bending test", exact: true }).click();
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await expect(page.getByText("The scientific runner is unavailable.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review inputs" })).toBeDisabled();
+  await page.getByText("Runner offline", { exact: true }).click();
+  await expect(page.getByText("GUI server · online", { exact: true })).toBeVisible();
+  await page.unroute("**/api/runner-status");
+  await page.getByRole("button", { name: "Check services" }).click();
+  await expect(page.getByRole("button", { name: "Review inputs" })).toBeEnabled();
 });

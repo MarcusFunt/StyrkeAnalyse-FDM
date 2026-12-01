@@ -48,6 +48,21 @@ def check_flexure_upload(body: bytes) -> dict:
             name = getattr(settings.csv, field)
             if name is not None and str(error) == f"{name!r} is not in list":
                 raise ValueError(f"csv.{field}: source column {name!r} is missing") from error
+        missing = re.fullmatch(r"declared source row (\d+) is missing", str(error))
+        if missing:
+            row = int(missing[1])
+            fields = (
+                ("window.origin_row", settings.window.origin_row),
+                ("window.contact_row", settings.window.contact_row),
+                ("window.loading_start_row", settings.window.loading_start_row),
+                ("window.loading_end_row", settings.window.loading_end_row),
+                ("window.tare_row", settings.window.tare_row),
+                ("peak_event.row", settings.peak_event.row if settings.peak_event else None),
+                ("break_event.row", settings.break_event.row if settings.break_event else None),
+            )
+            for path, referenced in fields:
+                if referenced == row:
+                    raise ValueError(f"{path}: source row {row} is missing") from error
         raise
     window = settings.window
     return {

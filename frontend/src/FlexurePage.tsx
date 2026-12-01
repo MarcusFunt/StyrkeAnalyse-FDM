@@ -166,7 +166,7 @@ export default function FlexurePage(props: Props) {
     if (cause instanceof RequestError && cause.issues.length) {
       setIssues(cause.issues.map((item) => ({ ...item, field: item.field.replace(/^parameters\./, "") })));
     } else {
-      const field = message.match(/^((?:csv\.)[a-z_]+):/i)?.[1];
+      const field = message.match(/^((?:csv|window|peak_event|break_event)\.[a-z_]+):/i)?.[1];
       if (field) setIssues([{ field, message: message.replace(/^[^:]+:\s*/, "") }]);
       else if (/declared source row|tare has no/i.test(message)) setIssues([{ field: "window.loading_start_row", message }]);
       else if (/^csv |timestamp|header|native csv|decode/i.test(message)) setSourceError(message);
