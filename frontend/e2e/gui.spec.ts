@@ -321,7 +321,7 @@ test("shows scalar results and exact downloads when the field preview is corrupt
   }
 });
 
-test("analyze, inspect, recover, and attach a three-point bending run", async ({ page, request }) => {
+test("analyze, inspect, recover, and attach a three-point bending run", async ({ page, request }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Start a bending test" }).click();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
@@ -339,7 +339,7 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await expect(result.getByRole("button", { name: "Loading window" })).toHaveAttribute("aria-pressed", "true");
   await result.getByText("Inspect trace rows", { exact: true }).click();
   await expect(result.locator("#flex-trace-row-9")).toHaveCount(0);
-  await result.getByRole("button", { name: "Full trace" }).click();
+  await result.getByRole("button", { name: "Full trace", exact: true }).click();
   await expect(result.locator("#flex-trace-row-9")).toContainText("-900");
   await expect(result.locator("#flex-trace-row-9")).toContainText("Outside loading window");
   const source = result.getByRole("link", { name: "Download native CSV" });
@@ -348,8 +348,8 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   const digest = Buffer.from(await response.body());
   expect(digest.toString()).toContain("7,-900,3.5,3.5");
   expect(createHash("sha256").update(digest).digest("hex")).toBe((await source.getAttribute("href"))!.split("/").at(-1));
-  const runUrl = page.url();
   await expect(page).toHaveURL(/#\/flexure\/run\/[a-f0-9-]+$/);
+  const runUrl = page.url();
   await page.getByLabel("Flexure metadata JSON").setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{}") });
   await expect(result.getByText("Previous run", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "The metadata must declare a flexural test" })).toBeVisible();
@@ -364,7 +364,9 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   const workspace = await (await request.get("/api/studies/" + studies[0].id)).json();
   expect(workspace.flexure_run_ids).toEqual([runUrl.split("/").at(-1)]);
   await page.goto(runUrl);
+  await page.reload();
   await expect(heading).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("flexure-results.png") });
   await page.getByRole("button", { name: "Open a saved run" }).click();
   await page.getByRole("button", { name: "Open SYN-001" }).first().click();
   await expect(heading).toBeVisible();
