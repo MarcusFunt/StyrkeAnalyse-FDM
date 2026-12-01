@@ -431,13 +431,42 @@ def _measure_chord(
 ) -> str | None:
     d1, d2 = targets
     first, last = (_crossing(trace, d) for d in targets)
-    if first is None or last is None or last[0] < first[0]:
+    window, machine = settings.window, settings.machine
+    if first is None:
+        candidate = next(
+            (
+                index
+                for index, point in enumerate(trace)
+                if point["deflection_mm"] is not None and point["deflection_mm"] >= d1
+            ),
+            None,
+        )
+        if candidate is not None and _gap(trace[: candidate + 1], window.max_gap_s, deflection=True):
+            return "missing_or_interrupted_chord_samples"
+        return "chord_not_covered"
+    if last is None:
+        candidate = next(
+            (
+                index
+                for index, point in enumerate(trace)
+                if point["deflection_mm"] is not None and point["deflection_mm"] >= d2
+            ),
+            None,
+        )
+        if candidate is not None and _gap(trace[: candidate + 1], window.max_gap_s, deflection=True):
+            return "missing_or_interrupted_chord_samples"
+        return "chord_not_covered"
+    if last[0] < first[0]:
         return "chord_not_covered"
     start, f1, rows1 = first
     end, f2, rows2 = last
-    support = trace[start - (len(rows1) - 1) : end + 1]
-    window, machine = settings.window, settings.machine
-    if _gap(support, window.max_gap_s, deflection=True):
+    # The crossing index points at its current sample for both exact and
+    # interpolated hits. Always retain its predecessor for validation, while
+    # keeping the metric row references limited to the reported crossing rows.
+    support = trace[max(0, start - 1) : end + 1]
+    if _gap(trace[: start + 1], window.max_gap_s, deflection=True) or _gap(
+        support, window.max_gap_s, deflection=True
+    ):
         return "missing_or_interrupted_chord_samples"
     # Check acquisition order over the chord itself. A later unload is irrelevant.
     highest = support[0]["deflection_mm"]
@@ -448,7 +477,13 @@ def _measure_chord(
         highest = max(highest, d)
     if f2 <= f1:
         return "nonpositive_chord"
-    if not all(_within_force_range(point["force_n"], settings) for point in support):
+    crossing_rows = set(rows1 + rows2)
+    force_evidence = [
+        point
+        for point in support
+        if point["row"] in crossing_rows or d1 <= point["deflection_mm"] <= d2
+    ]
+    if not all(_within_force_range(point["force_n"], settings) for point in force_evidence):
         return "chord_force_outside_verified_range"
     interior = [point for point in support if d1 + 1e-12 < point["deflection_mm"] < d2 - 1e-12]
     if not interior:
