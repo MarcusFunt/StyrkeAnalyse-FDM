@@ -47,6 +47,12 @@ const progressLabels: Record<string, string> = {
   cancelled: "The queued attempt was cancelled.",
 };
 
+function showResult() {
+  const heading = document.getElementById("flexure-result-title");
+  heading?.focus({ preventScroll: true });
+  heading?.closest(".flexure-result")?.scrollIntoView({ block: "start" });
+}
+
 export default function FlexurePage(props: Props) {
   const storageKey = "styrkeanalyse-flexure-draft:" + props.draftScope;
   const [draft, setDraft] = useState<Draft>(() => readDraft(storageKey));
@@ -107,8 +113,7 @@ export default function FlexurePage(props: Props) {
 
   useEffect(() => {
     if (!focusResult || !props.visible || props.library || !run) return;
-    document.getElementById("flexure-result-title")?.focus({ preventScroll: true });
-    document.getElementById("flexure-result-title")?.scrollIntoView({ block: "start" });
+    showResult();
     setFocusResult(false);
   }, [props.visible, props.library, focusResult, run]);
 
@@ -239,7 +244,7 @@ export default function FlexurePage(props: Props) {
     <div className="flex-actions flex-workbench-nav" aria-label="Bending workflow">
       <button className="button button-secondary" aria-pressed={!props.library} onClick={props.openEditor}>New or current test</button>
       <button className="button button-secondary" aria-pressed={props.library} onClick={props.openLibrary}>Open a saved run</button>
-      {run && !props.library && <button className="button button-secondary" onClick={() => document.getElementById("flexure-result-title")?.scrollIntoView({ block: "start" })}>View result</button>}
+      {run && !props.library && <button className="button button-secondary" onClick={showResult}>View result</button>}
     </div>
     {!props.apiReady && <p className="flex-notice">{props.runnerDetail}</p>}
     {progress && <p role="status" className="flex-progress">{progressLabels[progress]} {jobId && <small>Attempt {jobId}</small>}</p>}

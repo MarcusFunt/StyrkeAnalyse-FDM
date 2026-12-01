@@ -163,7 +163,10 @@ function AvailableFieldViewer({ preview }: { preview: FemFieldPreview }) {
             </div>
           )}
           {rendererMode === "starting" && <span className="fem-renderer-starting" role="status">Starting interactive renderer…</span>}
-          {rendererMode === "fallback" && <span className="fem-renderer-starting" role="status">WebGL2 unavailable · static projection shown</span>}
+          {rendererMode === "fallback" && <>
+            <span className="fem-renderer-starting" role="status">WebGL2 unavailable · static projection shown</span>
+            <button type="button" className="fem-reset-view" onClick={() => { resetView(); setRendererMode("starting"); }}>Retry interactive view</button>
+          </>}
         </div>
       </div>
       <p className="fem-preview-caveat">Surface approximation of element averages: {preview.triangles.length.toLocaleString()} of {preview.total_boundary_triangle_count.toLocaleString()} boundary triangles{preview.preview_sampled ? ", deterministically sampled" : ""}. Display colors use the field range above; download the mesh and full volume fields for exact inspection.</p>

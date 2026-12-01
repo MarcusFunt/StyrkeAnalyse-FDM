@@ -3,6 +3,9 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   outline: 3px solid #197777;
   outline-offset: 3px;
 }
+@media (min-width: 821px) {
+  .sidebar { position: sticky; top: 0; align-self: flex-start; max-height: 100dvh; overflow-y: auto; }
+}
 .topbar { position: relative; }
 .top-actions { flex-wrap: wrap; }
 .service-status { position: relative; }
@@ -66,7 +69,7 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   font-size: 12px !important; font-weight: 700; white-space: normal;
 }
 .origin-synthetic { background: #fff2d6; color: #734803 !important; }
-.flex-result-header h2 { scroll-margin-block-start: 14px; }
+.flexure-result { scroll-margin-block-start: 14px; }
 .flex-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 11px; margin: 15px 0; }
 .flex-metric { border: 1px solid var(--line); border-radius: 10px; background: #f7fafb; padding: 12px; min-width: 0; }
 .flex-metric h3, .flex-metric h4 { font-size: 13px; margin: 0 0 5px; }

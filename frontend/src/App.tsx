@@ -1309,6 +1309,7 @@ export default function App() {
               campaignReduction={campaignReduction}
               campaignRunId={campaignRunId}
               isReducingCampaign={isReducingCampaign}
+              campaignSpecimens={campaignSpecimens}
             />
           )}
 
@@ -1863,13 +1864,15 @@ interface ResultsPageProps {
   campaignReduction: CampaignReductionResponse | null;
   campaignRunId: string | null;
   isReducingCampaign: boolean;
+  campaignSpecimens: StudyWorkspace["specimens"];
 }
 
 function ResultsPage(props: ResultsPageProps) {
   if (!props.analysis) {
     return <>
       <div className="empty-results"><div className="empty-results-icon"><BarChart3 size={24} /></div><h2>No result for this specimen yet</h2><p>Import its test data, confirm the columns and dimensions, then run the tensile baseline.</p><button className="button button-primary" onClick={props.onAnalyze}><Settings2 size={15} /> Go to data setup<ArrowRight size={14} /></button></div>
-      <CampaignReductionPanel reduction={props.campaignReduction} runId={props.campaignRunId} isLoading={props.isReducingCampaign} />
+      <CampaignReductionPanel reduction={props.campaignReduction} runId={props.campaignRunId}
+        isLoading={props.isReducingCampaign} specimens={props.campaignSpecimens} />
     </>;
   }
   const summary = props.analysis.summary;
@@ -1908,14 +1911,19 @@ function ResultsPage(props: ResultsPageProps) {
         <div className="table-scroll"><table><thead><tr><th>Row</th><th>Force (N)</th><th>Displacement (mm)</th><th>Extension (mm)</th><th>Strain (mm/mm)</th><th>Stress (MPa)</th></tr></thead><tbody>{props.analysis.points.slice(0, 20).map((point) => <tr key={point.row_number}><td className="row-index">{point.row_number}</td><td>{formatNumber(point.force_n, 4)}</td><td>{formatNumber(point.displacement_mm, 4)}</td><td>{formatNumber(point.extension_mm, 4)}</td><td>{formatNumber(point.strain, 6)}</td><td className="stress-value">{formatNumber(point.stress_mpa, 4)}</td></tr>)}</tbody></table></div>
       </section>
 
-      <CampaignReductionPanel reduction={props.campaignReduction} runId={props.campaignRunId} isLoading={props.isReducingCampaign} />
+      <CampaignReductionPanel reduction={props.campaignReduction} runId={props.campaignRunId}
+        isLoading={props.isReducingCampaign} specimens={props.campaignSpecimens} />
 
       <div className="result-limit-note"><Info size={15} /><span>This is a nominal tensile baseline only. It does not include machine-compliance correction, replicate statistics, material calibration or FEM predictions.</span></div>
     </>
   );
 }
 
-function CampaignReductionPanel(props: { reduction: CampaignReductionResponse | null; runId: string | null; isLoading: boolean }) {
+function CampaignReductionPanel(props: {
+  reduction: CampaignReductionResponse | null; runId: string | null; isLoading: boolean; specimens: StudyWorkspace["specimens"];
+}) {
+  const pendingIds = new Set(props.specimens.filter((specimen) =>
+    !specimen.test_runs.some((run) => run.primary_for_reduction && run.run_id)).map((specimen) => specimen.id));
   return (
     <section className="panel campaign-reduction-panel" aria-labelledby="campaign-reduction-title">
       <div className="panel-heading">
@@ -1931,10 +1939,13 @@ function CampaignReductionPanel(props: { reduction: CampaignReductionResponse | 
         <div className="configuration-reductions">
           {props.reduction.configurations.map((configuration) => {
             const aggregate = configuration.aggregate;
+            const pending = configuration.specimen_reductions.filter((specimen) =>
+              specimen.status !== "eligible" && pendingIds.has(specimen.specimen_id)).length;
+            const excluded = aggregate.n_total - aggregate.n_valid - pending;
             return (
               <section className="configuration-reduction" key={configuration.configuration_id}>
                 <div className="configuration-reduction-heading">
-                  <div><h3>{configuration.configuration_label}</h3><span>{aggregate.n_valid} valid of {aggregate.n_total} specimens</span></div>
+                  <div><h3>{configuration.configuration_label}</h3><span>{aggregate.n_valid} valid · {excluded} excluded from modulus · {pending} pending primary reduction</span></div>
                   <span className={(aggregate.replicate_ready ?? aggregate.ready_for_validation ?? false) ? "replicate-count ready" : "replicate-count"}>{(aggregate.replicate_ready ?? aggregate.ready_for_validation ?? false) ? "Replicate gate met" : "Not ready"}</span>
                 </div>
                 <div className="replicate-stat-grid">
@@ -1945,7 +1956,9 @@ function CampaignReductionPanel(props: { reduction: CampaignReductionResponse | 
                 {aggregate.reason && <p className="campaign-reduction-reason">{aggregate.reason}</p>}
                 <div className="table-scroll" role="region" aria-label={`${configuration.configuration_label} specimen modulus details`} tabIndex={0}>
                   <table><caption>One reduction per physical specimen</caption><thead><tr><th>Specimen</th><th>Status</th><th>Modulus (MPa)</th><th>Reason</th></tr></thead><tbody>
-                    {configuration.specimen_reductions.map((specimen) => <tr key={specimen.specimen_id}><td>{specimen.specimen_id}</td><td>{specimen.status === "eligible" ? "Eligible" : "Needs review"}</td><td>{specimen.modulus_mpa === null ? "—" : formatNumber(specimen.modulus_mpa, 2)}</td><td>{specimen.reason ?? "—"}</td></tr>)}
+                    {configuration.specimen_reductions.map((specimen) => <tr key={specimen.specimen_id}><td>{specimen.specimen_id}</td>
+                      <td>{specimen.status === "eligible" ? "Eligible" : pendingIds.has(specimen.specimen_id) ? "Pending primary reduction" : "Excluded from modulus"}</td>
+                      <td>{specimen.modulus_mpa === null ? "—" : formatNumber(specimen.modulus_mpa, 2)}</td><td>{specimen.reason ?? "—"}</td></tr>)}
                   </tbody></table>
                 </div>
               </section>
