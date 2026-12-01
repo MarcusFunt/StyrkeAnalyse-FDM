@@ -907,6 +907,128 @@ def _sample_run() -> Run:
     )
 
 
+def _run_tensile_worker(tmp_path, source: bytes, parameters: dict):
+    from pathlib import Path
+
+    from fdm_strength.exp_reduction_stage import main
+    from fdm_strength.stage_contract import StageInput
+
+    repo = Path(__file__).resolve().parents[1]
+    work = tmp_path / "worker"
+    (work / "in").mkdir(parents=True)
+    (work / "out").mkdir()
+    source_digest = hashlib.sha256(source).hexdigest()
+    contract = StageContract(
+        schema_version=1,
+        run_id="8e02d8f8-b1ab-4abc-9fe5-2f65173b6704",
+        stage_id="experimental-reduction",
+        operation="tensile",
+        inputs=(
+            StageInput(
+                name="source.csv",
+                sha256=source_digest,
+                size_bytes=len(source),
+                media_type="text/csv",
+            ),
+        ),
+        parameters=parameters,
+        expected_outputs=("result.json", "provenance.json"),
+    )
+    contract_bytes = contract.model_dump_json().encode("utf-8")
+    (work / "run.json").write_bytes(contract_bytes)
+    (work / "in" / "source.csv").write_bytes(source)
+
+    assert main(work, repo / "uv.lock") == 0
+    result = json.loads((work / "out" / "result.json").read_bytes())
+    provenance = json.loads((work / "out" / "provenance.json").read_bytes())
+    return result["result"], provenance
+
+
+@pytest.mark.parametrize(("raw_sign", "direction"), [(1, "positive"), (-1, "negative")])
+def test_tensile_worker_normalizes_force_units_and_displacement_reference(
+    tmp_path, raw_sign, direction
+):
+    source = (
+        "Load kN;Travel cm\r\n"
+        f"0;10,0000\r\n"
+        f"{raw_sign * 0.01};10,0005\r\n"
+        f"{raw_sign * 0.03};10,0015\r\n"
+        f"{raw_sign * 0.05};10,0025\r\n"
+        f"{raw_sign * 0.04};10,0020\r\n"
+    ).encode()
+    parameters = {
+        "force_column": "Load kN",
+        "displacement_column": "Travel cm",
+        "width_mm": 5,
+        "thickness_mm": 2,
+        "gauge_length_mm": 10,
+        "force_unit": "kN",
+        "displacement_unit": "cm",
+        "decimal_separator": ",",
+        "tension_direction": direction,
+        "specimen_id": "worker-sign-units",
+        "sensor_source": "extensometer",
+        "compliance_correction": {"method": "not_required"},
+    }
+
+    result, provenance = _run_tensile_worker(tmp_path, source, parameters)
+
+    points = result["analysis"]["points"]
+    assert [point["row_number"] for point in points] == [1, 2, 3, 4, 5]
+    assert [point["force_n"] for point in points] == pytest.approx([0, 10, 30, 50, 40])
+    assert [point["displacement_mm"] for point in points] == pytest.approx(
+        [100, 100.005, 100.015, 100.025, 100.02]
+    )
+    assert [point["extension_mm"] for point in points] == pytest.approx(
+        [0, 0.005, 0.015, 0.025, 0.02]
+    )
+    assert [point["strain"] for point in points] == pytest.approx(
+        [0, 0.0005, 0.0015, 0.0025, 0.002]
+    )
+    assert [point["stress_mpa"] for point in points] == pytest.approx([0, 1, 3, 5, 4])
+    reduction = result["specimen_reduction"]
+    assert reduction["status"] == "eligible", reduction
+    assert reduction["modulus_mpa"] == pytest.approx(2000)
+    assert provenance["inputs"][0]["sha256"] == hashlib.sha256(source).hexdigest()
+    assert provenance["inputs"][0]["size_bytes"] == len(source)
+
+
+def test_tensile_worker_rejects_nonmonotone_compliance_corrected_strain(tmp_path):
+    source = ("force_N,travel_mm\n0,0\n10,0.015\n20,0.030\n14,0.021\n50,0.075\n").encode("ascii")
+    parameters = {
+        "force_column": "force_N",
+        "displacement_column": "travel_mm",
+        "width_mm": 5,
+        "thickness_mm": 2,
+        "gauge_length_mm": 10,
+        "force_unit": "N",
+        "displacement_unit": "mm",
+        "decimal_separator": ".",
+        "tension_direction": "positive",
+        "specimen_id": "worker-crosshead-reversal",
+        "sensor_source": "crosshead",
+        "compliance_correction": {
+            "method": "machine_compliance",
+            "compliance_mm_per_n": 0.001,
+            "calibration_source": "frozen worker regression fixture",
+        },
+    }
+
+    result, provenance = _run_tensile_worker(tmp_path, source, parameters)
+
+    points = result["analysis"]["points"]
+    assert [point["row_number"] for point in points] == [1, 2, 3, 4, 5]
+    assert [point["force_n"] for point in points] == pytest.approx([0, 10, 20, 14, 50])
+    assert [point["extension_mm"] for point in points] == pytest.approx(
+        [0, 0.015, 0.03, 0.021, 0.075]
+    )
+    reduction = result["specimen_reduction"]
+    assert reduction["status"] == "ineligible"
+    assert reduction["modulus_mpa"] is None
+    assert "non-monotonic" in reduction["reason"]
+    assert provenance["inputs"][0]["sha256"] == hashlib.sha256(source).hexdigest()
+
+
 def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_path):
     from dataclasses import replace
     from pathlib import Path
