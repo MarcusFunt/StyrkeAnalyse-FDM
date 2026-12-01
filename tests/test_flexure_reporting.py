@@ -1,10 +1,11 @@
 import json
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
 from fdm_strength.flexure_bundle import create_bundle, replay_bundle
-from fdm_strength.flexure_campaign import campaign_report, write_campaign
+from fdm_strength.flexure_campaign import _draw_trace, campaign_report, write_campaign
 from fdm_strength.flexure_prediction import (
     Section,
     beam_at,
@@ -75,6 +76,85 @@ def test_campaign_links_figures_counts_and_uncertainty(setup_bundles, tmp_path):
     assert campaign_report([first, second])[0]["contrasts"] == []
     with pytest.raises(ValueError, match="duplicate specimen_id"):
         campaign_report([first, first])
+
+
+def test_campaign_svg_breaks_missing_values_long_gaps_and_keeps_acquisition_order(tmp_path):
+    trace = [
+        {"row": 2, "time_s": 0.0, "deflection_mm": 0.0, "force_n": 0.0},
+        {"row": 3, "time_s": 1.0, "deflection_mm": 0.1, "force_n": 10.0},
+        {"row": 4, "time_s": 2.0, "deflection_mm": 0.2, "force_n": 20.0},
+        {"row": 5, "time_s": 10.0, "deflection_mm": 0.3, "force_n": 30.0},
+        {"row": 6, "time_s": 11.0, "deflection_mm": 0.4, "force_n": None},
+        {"row": 7, "time_s": 12.0, "deflection_mm": 0.5, "force_n": 40.0},
+        {"row": 8, "time_s": 13.0, "deflection_mm": None, "force_n": 50.0},
+        {"row": 9, "time_s": 14.0, "deflection_mm": 0.7, "force_n": 60.0},
+        {"row": 10, "time_s": None, "deflection_mm": 0.65, "force_n": 65.0},
+        {"row": 11, "time_s": 16.0, "deflection_mm": 0.8, "force_n": 70.0},
+        {"row": 12, "time_s": 17.0, "deflection_mm": 0.7, "force_n": 60.0},
+    ]
+    output = tmp_path / "trace.svg"
+    identity = {"specimen_id": "SYN-GAPS", "orientation": "flat", "source_origin": "synthetic"}
+    result = {"trace": trace, "metrics": {}, "metadata": {"window": {"max_gap_s": 2.0}}}
+
+    _draw_trace(output, identity, result)
+    paths = ElementTree.parse(output).getroot().findall("{http://www.w3.org/2000/svg}path")
+    trace_path = paths[1].attrib["d"]
+    assert trace_path.count("M") == 5
+    assert trace_path.endswith("L619.50,94.86")
+
+
+def test_campaign_svg_shows_points_without_connecting_when_gap_limit_missing(tmp_path):
+    trace = [
+        {"row": 2, "time_s": 0.0, "deflection_mm": 0.0, "force_n": 0.0},
+        {"row": 3, "time_s": 1.0, "deflection_mm": 0.1, "force_n": 10.0},
+        {"row": 4, "time_s": 2.0, "deflection_mm": 0.2, "force_n": 20.0},
+    ]
+    output = tmp_path / "unknown-gap.svg"
+    identity = {
+        "specimen_id": "SYN-UNKNOWN-GAP",
+        "orientation": "flat",
+        "source_origin": "synthetic",
+    }
+
+    _draw_trace(output, identity, {"trace": trace, "metrics": {}, "metadata": {"window": {}}})
+    root = ElementTree.parse(output).getroot()
+    namespace = "{http://www.w3.org/2000/svg}"
+    assert len(root.findall(f".//{namespace}circle")) == 3
+    assert len(root.findall(f".//{namespace}path")) == 1
+    assert (
+        "No recorded sample-gap limit; points shown without connecting line" in output.read_text()
+    )
+
+
+def test_campaign_svg_keeps_gap_boundaries_when_downsampling(tmp_path):
+    gap_index = 6001
+    trace = [
+        {
+            "row": index + 2,
+            "time_s": float(index + (10 if index >= gap_index else 0)),
+            "deflection_mm": index / 1000,
+            "force_n": float(index % 101),
+        }
+        for index in range(12_002)
+    ]
+    output = tmp_path / "dense-trace.svg"
+    identity = {"specimen_id": "SYN-DENSE", "orientation": "flat", "source_origin": "synthetic"}
+    result = {"trace": trace, "metrics": {}, "metadata": {"window": {"max_gap_s": 2.0}}}
+
+    _draw_trace(output, identity, result)
+    paths = ElementTree.parse(output).getroot().findall("{http://www.w3.org/2000/svg}path")
+    trace_path = paths[1].attrib["d"]
+    assert trace_path.count("M") == 2
+
+    xmin, xmax = 0.0, 12.001
+
+    def coords(index):
+        x = 77 + 620 * (index / 1000 - xmin) / (xmax - xmin)
+        y = 352 - 300 * ((index % 101) / 100)
+        return f"{x:.2f},{y:.2f}"
+
+    assert f"L{coords(gap_index - 1)}" in trace_path
+    assert f"M{coords(gap_index)}" in trace_path
 
 
 @pytest.mark.parametrize("change", [{"span_mm": 60}, {"fixture_id": "different-fixture"}])

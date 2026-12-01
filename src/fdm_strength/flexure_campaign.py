@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import math
 from collections import defaultdict
 from collections.abc import Iterable
 from html import escape
@@ -243,15 +244,64 @@ def _write_csv(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
+def _trace_segments(trace: list[dict], x_key: str, max_gap_s: float) -> list[list[dict]]:
+    segments = []
+    current = []
+    previous_time = None
+    for point in trace:
+        x, force, time = point[x_key], point["force_n"], point["time_s"]
+        if x is None or force is None or time is None:
+            if current:
+                segments.append(current)
+                current = []
+            previous_time = None
+            continue
+        if previous_time is not None and (
+            time <= previous_time or time - previous_time > max_gap_s
+        ):
+            if current:
+                segments.append(current)
+                current = []
+        current.append(point)
+        previous_time = time
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _sample_trace_segment(segment: list[dict], evidence: set[int], budget: int) -> list[dict]:
+    if len(segment) <= budget:
+        return segment
+    stride = max(1, (len(segment) + max(1, budget // 4) - 1) // max(1, budget // 4))
+    selected = {0, len(segment) - 1}
+    for start in range(0, len(segment), stride):
+        end = min(len(segment), start + stride)
+        bucket = range(start, end)
+        selected.add(min(bucket, key=lambda index: segment[index]["force_n"]))
+        selected.add(max(bucket, key=lambda index: segment[index]["force_n"]))
+        selected.update(index for index in bucket if segment[index]["row"] in evidence)
+    return [segment[index] for index in sorted(selected)]
+
+
 def _draw_trace(path: Path, identity: dict, result: dict) -> None:
     trace = result["trace"]
     uses_deflection = any(point["deflection_mm"] is not None for point in trace)
     x_key = "deflection_mm" if uses_deflection else "time_s"
-    observed = [
-        (point[x_key], point["force_n"])
-        for point in trace
-        if point[x_key] is not None and point["force_n"] is not None
-    ]
+    window = result.get("metadata", {}).get("window", {})
+    max_gap_s = window.get("max_gap_s")
+    continuity_available = (
+        isinstance(max_gap_s, (int, float))
+        and not isinstance(max_gap_s, bool)
+        and math.isfinite(max_gap_s)
+        and max_gap_s > 0
+    )
+    if continuity_available:
+        trace_parts = _trace_segments(trace, x_key, max_gap_s)
+    else:
+        trace_parts = [
+            [point for point in trace if point[x_key] is not None and point["force_n"] is not None]
+        ]
+    observed = [(point[x_key], point["force_n"]) for part in trace_parts for point in part]
     if not observed:
         return
     xmin = min(x for x, _ in observed)
@@ -259,20 +309,44 @@ def _draw_trace(path: Path, identity: dict, result: dict) -> None:
     xmax = max(x for x, _ in observed)
     ymax = max(y for _, y in observed)
     evidence = {row for item in result["metrics"].values() for row in item["rows"]}
-    stride = max(1, len(trace) // 6000)
-    previous = None
-    segments = []
-    for idx, point in enumerate(trace):
-        x, y = point[x_key], point["force_n"]
-        if x is None or y is None:
-            previous = None
-            continue
-        if idx % stride and point["row"] not in evidence and idx < len(trace) - 1:
-            continue
-        px = 77 + 620 * (x - xmin) / (xmax - xmin or 1)
-        py = 352 - 300 * (y - ymin) / (ymax - ymin or 1)
-        segments.append(f"{'L' if previous else 'M'}{px:.2f},{py:.2f}")
-        previous = point
+    total = sum(len(part) for part in trace_parts)
+    sampled_parts = []
+    remaining_budget = 6000
+    remaining_points = total
+    for index, part in enumerate(trace_parts):
+        if index == len(trace_parts) - 1:
+            budget = min(len(part), max(1, remaining_budget))
+        else:
+            budget = min(
+                len(part),
+                max(1, int(remaining_budget * len(part) / max(1, remaining_points))),
+            )
+        sampled_parts.append(_sample_trace_segment(part, evidence, budget))
+        remaining_budget -= budget
+        remaining_points -= len(part)
+    commands = []
+    for part in sampled_parts:
+        for index, point in enumerate(part):
+            x, y = point[x_key], point["force_n"]
+            px = 77 + 620 * (x - xmin) / (xmax - xmin or 1)
+            py = 352 - 300 * (y - ymin) / (ymax - ymin or 1)
+            commands.append(f"{'L' if index else 'M'}{px:.2f},{py:.2f}")
+    if continuity_available:
+        trace_markup = (
+            f'<path d="{" ".join(commands)}" fill="none" stroke="#116b65" stroke-width="1.6"/>'
+        )
+    else:
+        markers = []
+        for point in (point for part in sampled_parts for point in part):
+            x, y = point[x_key], point["force_n"]
+            px = 77 + 620 * (x - xmin) / (xmax - xmin or 1)
+            py = 352 - 300 * (y - ymin) / (ymax - ymin or 1)
+            markers.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="1.6"/>')
+        trace_markup = (
+            '<g fill="#116b65">' + "".join(markers) + '</g><text x="78" y="46" font-size="10">'
+            "No recorded sample-gap limit; points shown without connecting line"
+            "</text>"
+        )
     x_label = "Midspan deflection (mm)" if uses_deflection else "Time (s)"
     label = escape(
         f"{identity['specimen_id']} · {identity['orientation']} · {identity['source_origin']}"
@@ -287,7 +361,7 @@ def _draw_trace(path: Path, identity: dict, result: dict) -> None:
         f'<text x="42" y="357">{ymin:.3g}</text><text x="42" y="56">{ymax:.3g}</text>'
         f'<text x="77" y="373">{xmin:.3g}</text><text x="670" y="373">{xmax:.3g}</text>'
         '</g><path d="M77 52 V352 H697" fill="none" stroke="#172534"/>'
-        f'<path d="{" ".join(segments)}" fill="none" stroke="#116b65" stroke-width="1.6"/>'
+        f"{trace_markup}"
         "</svg>\n",
         encoding="utf-8",
     )

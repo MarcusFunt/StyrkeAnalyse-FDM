@@ -50,7 +50,7 @@ export interface FlexureMetadata extends Draft {
     displacement_method: keyof typeof displacementNames;
     displacement_reference: string;
   };
-  window: Draft & { loading_start_row: number; loading_end_row: number };
+  window: Draft & { loading_start_row: number; loading_end_row: number; max_gap_s: number };
 }
 
 export interface FlexureResult {

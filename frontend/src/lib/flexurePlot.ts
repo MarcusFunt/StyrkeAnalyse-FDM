@@ -3,7 +3,7 @@ import { numberLabel, sourceLabel, type FlexurePoint, type FlexureResult } from 
 
 type Axis = "deflection_mm" | "time_s";
 type RowMark = { label: string; row: number; color: string };
-type PlotPoint = [number | null, number | null, number, number | null, number | null, string];
+type PlotPoint = [number | null, number | null, number | null, number | null, number | null, string];
 
 export function evidenceMarks(result: FlexureResult): RowMark[] {
   const marks: RowMark[] = [];
@@ -70,6 +70,42 @@ export function sampleTrace(points: FlexurePoint[], axis: Axis, keep: Set<number
   return sampled;
 }
 
+function segmentTrace(points: FlexurePoint[], axis: Axis, maxGapS: number): FlexurePoint[][] {
+  const segments: FlexurePoint[][] = [];
+  let current: FlexurePoint[] = [];
+  let previousTime: number | null = null;
+  for (const point of points) {
+    const x = point[axis];
+    const force = point.force_n;
+    const time = point.time_s;
+    if (x === null || force === null || time === null) {
+      if (current.length) segments.push(current);
+      current = [];
+      previousTime = null;
+      continue;
+    }
+    if (previousTime !== null && (time <= previousTime || time - previousTime > maxGapS)) {
+      if (current.length) segments.push(current);
+      current = [];
+    }
+    current.push(point);
+    previousTime = time;
+  }
+  if (current.length) segments.push(current);
+  return segments;
+}
+
+function sampleTraceSegments(
+  points: FlexurePoint[], axis: Axis, keep: Set<number>, budget: number, maxGapS: number,
+): FlexurePoint[][] {
+  const segments = segmentTrace(points, axis, maxGapS);
+  const total = segments.reduce((count, segment) => count + segment.length, 0);
+  return segments.map((segment) => {
+    const segmentBudget = Math.max(1, Math.floor(budget * segment.length / Math.max(1, total)));
+    return sampleTrace(segment, axis, keep, segmentBudget);
+  });
+}
+
 export function buildFlexurePlot(result: FlexureResult, fullTrace: boolean) {
   const { loading_start_row: start, loading_end_row: end } = result.metadata.window;
   const partitions = {
@@ -81,27 +117,51 @@ export function buildFlexurePlot(result: FlexureResult, fullTrace: boolean) {
   const axis = plotAxis(partitions.loading);
   const marks = evidenceMarks(result);
   const keep = new Set(marks.map((mark) => mark.row));
+  const rawMaxGapS = result.metadata.window.max_gap_s;
+  const continuityAvailable = Number.isFinite(rawMaxGapS) && rawMaxGapS > 0;
+  const maxGapS = continuityAvailable ? rawMaxGapS : -1;
+  const sampleSection = (section: FlexurePoint[], budget: number): FlexurePoint[][] =>
+    continuityAvailable
+      ? sampleTraceSegments(section, axis, keep, budget, maxGapS)
+      : [sampleTrace(section, axis, keep, budget)];
   const sampled = {
-    before: sampleTrace(partitions.before, axis, keep, 500),
-    loading: sampleTrace(partitions.loading, axis, keep, 2200),
-    after: sampleTrace(partitions.after, axis, keep, 500),
+    before: sampleSection(partitions.before, 500),
+    loading: sampleSection(partitions.loading, 2200),
+    after: sampleSection(partitions.after, 500),
   };
-  const displayedCount = sampled.before.length + sampled.loading.length + sampled.after.length;
+  const displayedCount =
+    sampled.before.reduce((count, section) => count + section.length, 0) +
+    sampled.loading.reduce((count, section) => count + section.length, 0) +
+    sampled.after.reduce((count, section) => count + section.length, 0);
   const rowMap = new Map<number, FlexurePoint>();
   for (const point of points) if (keep.has(point.row)) rowMap.set(point.row, point);
   const pointValue = (point: FlexurePoint): PlotPoint =>
     [point[axis], point.force_n, point.row, point.time_s, point.deflection_mm, windowLabel(result, point.row)];
-  const line = (name: string, section: FlexurePoint[], color: string, outside: boolean) => ({
-    type: "line" as const, name, data: section.map(pointValue), encode: { x: 0, y: 1 },
-    itemStyle: { color },
-    lineStyle: { color, type: outside ? "dashed" as const : "solid" as const, width: 2 },
-    showSymbol: outside || section.length <= 20, symbolSize: outside ? 5 : 3, connectNulls: false,
-  });
+  const line = (name: string, sections: FlexurePoint[][], color: string, outside: boolean) => {
+    const data: PlotPoint[] = [];
+    let pointCount = 0;
+    sections.forEach((section, index) => {
+      if (continuityAvailable && index > 0) data.push([null, null, null, null, null, "Acquisition gap"]);
+      data.push(...section.map(pointValue));
+      pointCount += section.length;
+    });
+    return {
+      type: continuityAvailable ? "line" as const : "scatter" as const,
+      name, data, encode: { x: 0, y: 1 },
+      itemStyle: { color },
+      ...(continuityAvailable ? {
+        lineStyle: { color, type: outside ? "dashed" as const : "solid" as const, width: 2 },
+        connectNulls: false,
+      } : {}),
+      showSymbol: !continuityAvailable || outside || pointCount <= 20,
+      symbolSize: outside ? 5 : 3,
+    };
+  };
   const option: EChartsOption = {
     animation: false,
     title: {
       text: result.metadata.specimen_id + " · " + sourceLabel(result.metadata.source_origin),
-      subtext: fullTrace ? "Full trace · solid: loading window · dashed: outside" : "Loading window · source rows " + start + "–" + end,
+      subtext: (fullTrace ? "Full trace · solid: loading window · dashed: outside" : "Loading window · source rows " + start + "–" + end) + (continuityAvailable ? "" : " · no recorded sample-gap limit; points shown without connecting line"),
       left: "center", top: 3, textStyle: { fontSize: 13 }, subtextStyle: { fontSize: 11 },
     },
     tooltip: {
@@ -109,7 +169,7 @@ export function buildFlexurePlot(result: FlexureResult, fullTrace: boolean) {
       formatter: (entry) => {
         const item = Array.isArray(entry) ? entry[0] : entry;
         const value = item?.value as PlotPoint | undefined;
-        if (!value) return "";
+        if (!value || value[2] === null) return "";
         return [
           item.seriesName, "Source row " + value[2] + " · " + value[5],
           "Force " + numberLabel(value[1]) + " N · Time " + numberLabel(value[3]) + " s",
