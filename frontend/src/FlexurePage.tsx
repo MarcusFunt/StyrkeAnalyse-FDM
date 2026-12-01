@@ -65,20 +65,23 @@ function validateRun(payload: RunEnvelope): { id: string; result: FlexureResult 
   return { id, result: result as unknown as FlexureResult };
 }
 
-function plotOption(result: FlexureResult): EChartsOption {
+export function plotOption(result: FlexureResult): EChartsOption {
   const hasDeflection = result.trace.some((point) => point.deflection_mm !== null);
   const stride = Math.max(1, Math.ceil(result.trace.length / 4000));
   const evidence = new Set(Object.values(result.metrics).flatMap((metric) => metric.rows));
+  const coordinate = (point: Point) => hasDeflection ? point.deflection_mm : point.time_s;
+  const isGap = (point: Point) => coordinate(point) === null || point.force_n === null;
   const rows = result.trace.filter((point, index) =>
-    index % stride === 0 || evidence.has(point.row) || index === result.trace.length - 1);
+    index % stride === 0 || evidence.has(point.row) || index === result.trace.length - 1 ||
+    (isGap(point) && !isGap(result.trace[index - 1])));
   return {
     tooltip: { trigger: "axis" },
     grid: { left: 65, right: 20, top: 18, bottom: 52 },
     xAxis: { type: "value", name: hasDeflection ? "Deflection (mm)" : "Time (s)", nameLocation: "middle", nameGap: 32 },
     yAxis: { type: "value", name: "Force (N)", nameLocation: "middle", nameGap: 48 },
     series: [{
-      type: "line", showSymbol: false,
-      data: rows.map((point) => [hasDeflection ? point.deflection_mm : point.time_s, point.force_n]),
+      type: "line", showSymbol: false, connectNulls: false,
+      data: rows.map((point) => [coordinate(point), point.force_n]),
     }],
   };
 }
@@ -186,7 +189,7 @@ export default function FlexurePage({ apiReady, submit, hash, base64, download }
       <div>
         <a className="button button-secondary" href={"/api/artifacts/" + result.raw_sha256} download="source.csv">Download native CSV</a>
         <button className="button button-secondary" onClick={() => download("flexure-parameters.json", JSON.stringify(result.metadata, null, 2), "application/json")}>
-          Download metadata
+          Download canonical metadata
         </button>
         <button className="button button-secondary" onClick={() => download("flexure-result.json", JSON.stringify(result, null, 2), "application/json")}>
           Download result and full trace

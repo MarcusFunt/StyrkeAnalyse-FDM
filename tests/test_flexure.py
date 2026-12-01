@@ -45,8 +45,10 @@ def test_early_stop_is_an_observed_peak_only(golden):
     assert measured["break_force_n"] is None
 
 
-def test_break_and_conventional_are_independent(golden):
+@pytest.mark.parametrize("line_end", [b"\n", b"\r\n"])
+def test_break_and_conventional_are_independent(golden, line_end):
     source, params = golden
+    source = line_end.join(source.splitlines()) + line_end
     params.pop("peak_event")
     params["window"]["stop_reason"] = "break"
     params["break_event"] = {
@@ -59,11 +61,75 @@ def test_break_and_conventional_are_independent(golden):
     assert values(reduce_flexure(source, params))["break_stress_mpa"] == 72
     params.pop("break_event")
     params["window"].update(loading_end_row=7, stop_reason="conventional_deflection")
-    source = source.replace(b"4,120,3.8,3.8\n5,98,4,4", b"4,80,5,5\n5,100,7,7")
+    source = source.replace(b"4,120,3.8,3.8", b"4,80,5,5").replace(b"5,98,4,4", b"5,100,7,7")
     result = reduce_flexure(source, params)
     assert result["metrics"]["conventional_force_n"]["value"] == 90
     assert result["metrics"]["conventional_force_n"]["rows"] == [6, 7]
     assert values(result)["flexural_strength_mpa"] is None
+
+
+def test_exact_threshold_on_descent_is_not_an_upward_crossing(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params["window"].update(loading_start_row=3, loading_end_row=5)
+    source = b"time_s,force_N,midspan_mm,crosshead_mm\n0,0,0,0\n1,160,7,7\n2,150,6,6\n3,140,5,5\n"
+    assert values(reduce_flexure(source, params))["conventional_force_n"] is None
+
+
+def test_exact_falling_chord_hit_does_not_hide_later_upward_bracket(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params.update(span_mm=60, depth_mm=5)
+    params["window"].update(loading_start_row=3, loading_end_row=8)
+    source = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n"
+        b"0,0,0,0\n1,16,.08,.08\n2,12,.06,.06\n3,8,.04,.04\n"
+        b"4,16,.08,.08\n5,30,.15,.15\n6,60,.30,.30\n"
+    )
+    result = reduce_flexure(source, params)
+    assert result["metrics"]["modulus_mpa"]["value"] == pytest.approx(8640)
+    assert result["metrics"]["modulus_mpa"]["rows"] == [5, 6, 8]
+
+
+def test_falling_touch_at_chord_target_cannot_start_interpolation(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params.update(span_mm=60, depth_mm=5)
+    params["window"].update(loading_start_row=3, loading_end_row=7)
+    source = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n"
+        b"0,0,0,0\n1,16,.08,.08\n2,12,.06,.06\n3,30,.15,.15\n"
+        b"4,60,.30,.30\n5,96,.48,.48\n"
+    )
+    assert values(reduce_flexure(source, params))["modulus_mpa"] is None
+
+
+@pytest.mark.parametrize("method", ["direct", "corrected_crosshead"])
+def test_chord_accuracy_budget_includes_exact_boundary(golden, method):
+    _, params = golden
+    params.pop("peak_event")
+    params.update(span_mm=48, depth_mm=4)
+    params["window"]["loading_end_row"] = 6
+    params["machine"].update(
+        displacement_method=method,
+        displacement_change_accuracy_mm=0.00192,
+    )
+    if method == "corrected_crosshead":
+        params["machine"].update(
+            displacement_change_accuracy_mm=0.00096,
+            compliance_mm_per_n=0.012,
+            compliance_residual_mm=0.00096,
+            compliance_calibration_id="synthetic-reference",
+        )
+    source = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n"
+        b"0,0,0,0\n1,6,.048,.12\n2,18,.144,.36\n3,30,.240,.60\n4,110,.88,2.2\n"
+    )
+    assert values(reduce_flexure(source, params))["modulus_mpa"] == pytest.approx(5400)
+    params["machine"]["displacement_change_accuracy_mm"] += 0.000001
+    assert reduce_flexure(source, params)["metrics"]["modulus_mpa"]["reason"] == (
+        "installed_displacement_error_exceeds_chord_budget"
+    )
 
 
 def test_decimal_comma_native_preamble_and_signed_force_only(golden):
@@ -147,6 +213,17 @@ def test_immutable_bundle_replay_tampering_and_distinct_processing(golden, tmp_p
     (bundle / "source.csv").write_bytes(source + b" ")
     with pytest.raises(ValueError, match="SHA-256"):
         replay_bundle(bundle)
+
+
+def test_bundle_rejects_different_original_sidecar_for_existing_processing_id(golden, tmp_path):
+    source, params = golden
+    exact = json.dumps(params).encode()
+    reformatted = json.dumps(params, indent=2).encode()
+    bundle = create_bundle(source, exact, tmp_path)
+    with pytest.raises(ValueError, match="different original metadata bytes"):
+        create_bundle(source, reformatted, tmp_path)
+    assert (bundle / "parameters.json").read_bytes() == exact
+    assert replay_bundle(bundle) == reduce_flexure(source, params)
 
 
 def test_observed_nominal_moment_at_brittle_break_with_calibration(golden):

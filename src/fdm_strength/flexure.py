@@ -8,6 +8,7 @@ import io
 import json
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from math import isclose, isfinite
 from typing import Annotated, Literal
 
@@ -15,9 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.2.0"
+REDUCER_VERSION = "1.2.1"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
+CHORD_STRAINS = (0.0005, 0.0025)
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Nonnegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -292,17 +294,22 @@ def _crossing(trace: list[dict], target: float) -> tuple[int, float, tuple[int, 
     """Return the first observed upward crossing and its original source rows."""
     for i, point in enumerate(trace):
         d = point["deflection_mm"]
-        if d is None or point["force_n"] is None or point["time_s"] is None:
+        if not i or d is None or point["force_n"] is None or point["time_s"] is None:
+            continue
+        previous = trace[i - 1]
+        before = previous["deflection_mm"]
+        if (
+            before is None
+            or before >= min(d, target)
+            or isclose(before, target, rel_tol=1e-12, abs_tol=1e-12)
+        ):
             continue
         if isclose(d, target, rel_tol=1e-12, abs_tol=1e-12):
             return i, point["force_n"], (point["row"],)
-        if d > target and i:
-            previous = trace[i - 1]
-            before = previous["deflection_mm"]
-            force = previous["force_n"]
-            if before is not None and force is not None and before < target:
-                value = force + (point["force_n"] - force) * (target - before) / (d - before)
-                return i, value, (previous["row"], point["row"])
+        force = previous["force_n"]
+        if d > target and force is not None:
+            value = force + (point["force_n"] - force) * (target - before) / (d - before)
+            return i, value, (previous["row"], point["row"])
     return None
 
 
@@ -451,8 +458,14 @@ def _measure_chord(
     if error is None and settings.source_origin == "laboratory":
         return "missing_installed_displacement_accuracy"
     if error is not None:
-        error += machine.compliance_residual_mm or 0
-        if error > span * window.max_chord_error_fraction:
+        # Compare as declared decimal measurements. Subtracting the binary
+        # chord targets can round the inclusive boundary down.
+        total_error = Decimal(str(error)) + Decimal(str(machine.compliance_residual_mm or 0))
+        length = Decimal(str(settings.span_mm))
+        depth = Decimal(str(settings.depth_mm))
+        error_fraction = Decimal(str(window.max_chord_error_fraction))
+        low_strain, high_strain = (Decimal(str(strain)) for strain in CHORD_STRAINS)
+        if total_error * 6 * depth > (high_strain - low_strain) * length**2 * error_fraction:
             return "installed_displacement_error_exceeds_chord_budget"
     slope = (f2 - f1) / span
     for point in support:
@@ -624,7 +637,7 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
         if window.loading_start_row <= point["row"] <= window.loading_end_row
     ]
     chord_targets = tuple(
-        strain * settings.span_mm**2 / (6 * settings.depth_mm) for strain in (0.0005, 0.0025)
+        strain * settings.span_mm**2 / (6 * settings.depth_mm) for strain in CHORD_STRAINS
     )
     conventional_mm = 1.5 * settings.depth_mm
     metrics = {

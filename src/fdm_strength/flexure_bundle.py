@@ -57,6 +57,11 @@ def create_bundle(source: bytes, parameters_bytes: bytes, output_root: Path) -> 
                 if not target.is_dir():
                     raise
     replay_bundle(target)
+    if (target / "parameters.json").read_bytes() != parameters_bytes:
+        raise ValueError(
+            "this processing ID is already archived with different original metadata bytes; "
+            "use a separate output directory to preserve both originals"
+        )
     return target
 
 
