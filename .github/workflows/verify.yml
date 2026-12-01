@@ -27,6 +27,40 @@ jobs:
         run: uv sync --frozen --all-groups
       - name: Test Python package
         run: uv run --frozen pytest -q
+      - name: Lint reconciliation Python paths
+        run: |
+          uv run --frozen ruff check \
+            src/fdm_strength/flexure.py \
+            src/fdm_strength/flexure_bundle.py \
+            src/fdm_strength/flexure_campaign.py \
+            src/fdm_strength/replicates.py \
+            src/fdm_strength/run_jobs.py \
+            src/fdm_strength/runner.py \
+            src/fdm_strength/runner_service.py \
+            src/fdm_strength/study_models.py \
+            src/fdm_strength/web.py \
+            src/fdm_strength/workbench.py \
+            tests/test_flexure.py \
+            tests/test_flexure_chord_regression.py \
+            tests/test_flexure_reporting.py \
+            tests/test_run_system.py
+      - name: Check reconciliation Python formatting
+        run: |
+          uv run --frozen ruff format --check \
+            src/fdm_strength/flexure.py \
+            src/fdm_strength/flexure_bundle.py \
+            src/fdm_strength/flexure_campaign.py \
+            src/fdm_strength/replicates.py \
+            src/fdm_strength/run_jobs.py \
+            src/fdm_strength/runner.py \
+            src/fdm_strength/runner_service.py \
+            src/fdm_strength/study_models.py \
+            src/fdm_strength/web.py \
+            src/fdm_strength/workbench.py \
+            tests/test_flexure.py \
+            tests/test_flexure_chord_regression.py \
+            tests/test_flexure_reporting.py \
+            tests/test_run_system.py
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
       - name: Test frontend
@@ -272,3 +306,61 @@ jobs:
           assert d638_run["result"]["nominal_stress_mpa"] > 0, d638_run
           print("GUI-to-runner reduction, rectangular FEM replay, and ASTM D638 FEM smoke solve succeeded")
           PY
+
+  windows-line-endings:
+    name: Windows LF/CRLF verification (${{ matrix.autocrlf }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        autocrlf: [false, true]
+    env:
+      AUTOCRLF: ${{ matrix.autocrlf }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.1.0
+        with:
+          enable-cache: true
+      - name: Create detached line-ending checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $repo = $env:GITHUB_WORKSPACE
+          $mode = ([string]$env:AUTOCRLF).ToLowerInvariant()
+          $checkout = Join-Path $env:RUNNER_TEMP "fdm-eol-$mode"
+          git -C $repo -c "core.autocrlf=$mode" worktree add --detach $checkout $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "git worktree add failed with exit code $LASTEXITCODE" }
+          $raw = [System.IO.File]::ReadAllBytes((Join-Path $checkout "src/fdm_strength/flexure.py"))
+          $text = [System.Text.Encoding]::UTF8.GetString($raw)
+          $crlf = ([string][char]13) + ([string][char]10)
+          if ($mode -eq "true") {
+            if (-not $text.Contains($crlf) -or $text.Replace($crlf, "").Contains([string][char]10)) {
+              throw "CRLF checkout did not produce CRLF-only flexure.py"
+            }
+          } elseif ($text.Contains($crlf) -or -not $text.Contains([string][char]10)) {
+            throw "LF checkout did not produce LF-only flexure.py"
+          }
+          Write-Output "Verified $mode line endings in flexure.py"
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          $mode = ([string]$env:AUTOCRLF).ToLowerInvariant()
+          $checkout = Join-Path $env:RUNNER_TEMP "fdm-eol-$mode"
+          Set-Location $checkout
+          uv sync --frozen --all-groups
+          if ($LASTEXITCODE -ne 0) { throw "uv sync failed with exit code $LASTEXITCODE" }
+      - name: Test full package and line-ending regressions
+        shell: pwsh
+        run: |
+          $mode = ([string]$env:AUTOCRLF).ToLowerInvariant()
+          $checkout = Join-Path $env:RUNNER_TEMP "fdm-eol-$mode"
+          Set-Location $checkout
+          uv run --frozen pytest -q
+          if ($LASTEXITCODE -ne 0) { throw "full pytest failed with exit code $LASTEXITCODE" }
+          uv run --frozen pytest -q tests/test_flexure.py tests/test_flexure_chord_regression.py tests/test_flexure_reporting.py tests/test_run_system.py
+          if ($LASTEXITCODE -ne 0) { throw "targeted pytest failed with exit code $LASTEXITCODE" }
