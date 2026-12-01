@@ -418,3 +418,167 @@ def test_bundle_replay_accepts_lf_and_crlf_checkout_fingerprints(golden, tmp_pat
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
     assert replay_bundle(bundle) == reduce_flexure(source, params)
+
+
+def _reduce_synthetic_points(golden, points, *, loading_start_row=3, peak_event=True):
+    _, original_params = golden
+    params = json.loads(json.dumps(original_params))
+    params.update(span_mm=64, depth_mm=4)
+    params["window"].update(
+        contact_row=2,
+        origin_row=2,
+        loading_start_row=loading_start_row,
+        loading_end_row=1 + len(points),
+        max_gap_s=1.01,
+    )
+    if peak_event:
+        peak_index = max(
+            (index for index, (_, force, _) in enumerate(points) if force is not None),
+            key=lambda index: points[index][1],
+        )
+        params["peak_event"] = {
+            "event_id": "synthetic-peak",
+            "row": 2 + peak_index,
+            "mode": "synthetic force decline",
+            "location": "midspan",
+            "evidence_id": "synthetic-trace",
+        }
+    else:
+        params.pop("peak_event", None)
+    lines = ["time_s,force_N,midspan_mm,crosshead_mm"]
+    for time, force, deflection in points:
+        values = [time, force, deflection, deflection]
+        lines.append(",".join("" if value is None else str(value) for value in values))
+    return reduce_flexure(("\n".join(lines) + "\n").encode(), params)
+
+
+@pytest.mark.parametrize(
+    "name,points,loading_start,reason",
+    [
+        (
+            "first_selected_sample_above_limit_then_reload",
+            [
+                (0, 0, 0),
+                (1, 70, 7),
+                (2, 75, 1),
+                (3, 90, 2),
+                (4, 120, 3),
+                (5, 98, 2.8),
+                (6, 90, 2.5),
+            ],
+            3,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "exceedance_before_selected_window",
+            [
+                (0, 0, 0),
+                (1, 70, 7),
+                (2, 75, 1),
+                (3, 90, 2),
+                (4, 120, 3),
+                (5, 98, 2.8),
+                (6, 90, 2.5),
+            ],
+            4,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "exact_upward_hit_then_reload",
+            [
+                (0, 0, 0),
+                (1, 70, 6),
+                (2, 75, 1),
+                (3, 90, 2),
+                (4, 120, 3),
+                (5, 98, 2.8),
+                (6, 90, 2.5),
+            ],
+            3,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "plateau_at_limit_then_reload",
+            [
+                (0, 0, 0),
+                (1, 70, 6),
+                (2, 75, 6),
+                (3, 80, 1),
+                (4, 90, 2),
+                (5, 120, 3),
+                (6, 98, 2.8),
+                (7, 90, 2.5),
+            ],
+            3,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "downward_exact_touch_after_exceedance",
+            [
+                (0, 0, 0),
+                (1, 70, 7),
+                (2, 75, 6),
+                (3, 80, 1),
+                (4, 90, 2),
+                (5, 120, 3),
+                (6, 98, 2.8),
+                (7, 90, 2.5),
+            ],
+            3,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "crossing_force_missing",
+            [
+                (0, 0, 0),
+                (1, None, 7),
+                (2, 75, 1),
+                (3, 90, 2),
+                (4, 120, 3),
+                (5, 98, 2.8),
+                (6, 90, 2.5),
+            ],
+            3,
+            "missing_or_interrupted_conventional_samples",
+        ),
+        (
+            "crossing_interval_exceeds_limit",
+            [
+                (0, 0, 0),
+                (2, 70, 7),
+                (3, 75, 1),
+                (4, 90, 2),
+                (5, 120, 3),
+                (6, 98, 2.8),
+                (7, 90, 2.5),
+            ],
+            3,
+            "missing_or_interrupted_conventional_samples",
+        ),
+    ],
+)
+def test_strength_uses_complete_first_limit_history(golden, name, points, loading_start, reason):
+    result = _reduce_synthetic_points(golden, points, loading_start_row=loading_start)
+    assert result["reducer_version"] == "1.2.2"
+    assert result["metrics"]["peak_force_n"]["value"] == 120
+    assert result["metrics"]["peak_force_n"]["rows"][-1] == (
+        2 + max(range(len(points)), key=lambda index: points[index][1] or -1)
+    )
+    assert result["metrics"]["peak_nominal_stress_mpa"]["value"] == 72
+    strength = result["metrics"]["flexural_strength_mpa"]
+    assert strength["value"] is None, name
+    assert strength["reason"] == reason
+
+
+def test_documented_peak_before_first_limit_crossing_remains_eligible(golden):
+    points = [
+        (0, 0, 0),
+        (1, 60, 1),
+        (2, 120, 2),
+        (3, 100, 3),
+        (4, 90, 4),
+        (5, 80, 6),
+    ]
+    result = _reduce_synthetic_points(golden, points)
+    assert result["metrics"]["flexural_strength_mpa"]["value"] == pytest.approx(72)
+    assert result["metrics"]["flexural_strength_mpa"]["rows"] == [4]

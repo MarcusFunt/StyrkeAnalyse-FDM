@@ -184,3 +184,154 @@ def test_three_spans_check_residuals():
     assert max(map(abs, check["residuals_mm_per_n"])) < 1e-9
     with pytest.raises(ValueError, match="three distinct"):
         span_diagnostic(slopes[:2])
+
+
+def _candidate_campaign_bundle(
+    tmp_path,
+    base_params,
+    source,
+    *,
+    specimen_id,
+    raw_run_id,
+    print_run_id,
+    orientation="flat",
+    configuration_id="SYN-DENSE-FLAT",
+    loading_start_row=None,
+):
+    metadata = json.loads(json.dumps(base_params))
+    metadata.update(
+        specimen_id=specimen_id,
+        raw_run_id=raw_run_id,
+        print_run_id=print_run_id,
+        orientation=orientation,
+        configuration_id=configuration_id,
+    )
+    if loading_start_row is not None:
+        metadata["window"].update(
+            contact_row=2,
+            origin_row=2,
+            loading_start_row=loading_start_row,
+            loading_end_row=8,
+        )
+    return create_bundle(source, json.dumps(metadata).encode(), tmp_path)
+
+
+def test_campaign_statistics_exclude_unqualified_strength_but_keep_observed_metrics(
+    setup_bundles, tmp_path
+):
+    source, base_params, _ = setup_bundles
+    later_peak = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n"
+        b"0,0,0,0\n"
+        b"1,70,7,7\n"
+        b"2,75,1,1\n"
+        b"3,90,2,2\n"
+        b"4,120,3,3\n"
+        b"5,98,2.8,2.8\n"
+        b"6,90,2.5,2.5\n"
+    )
+    flat_120 = _candidate_campaign_bundle(
+        tmp_path,
+        base_params,
+        source,
+        specimen_id="SYN-FLAT-120",
+        raw_run_id="SYN-RAW-FLAT-120",
+        print_run_id="SYN-BATCH-FLAT-120",
+    )
+    flat_110 = _candidate_campaign_bundle(
+        tmp_path,
+        base_params,
+        source.replace(b"4,120", b"4,110"),
+        specimen_id="SYN-FLAT-110",
+        raw_run_id="SYN-RAW-FLAT-110",
+        print_run_id="SYN-BATCH-FLAT-110",
+    )
+    flat_unqualified = _candidate_campaign_bundle(
+        tmp_path,
+        base_params,
+        later_peak,
+        specimen_id="SYN-FLAT-UNQUALIFIED",
+        raw_run_id="SYN-RAW-FLAT-UNQUALIFIED",
+        print_run_id="SYN-BATCH-FLAT-UNQUALIFIED",
+        loading_start_row=3,
+    )
+    upright_69 = _candidate_campaign_bundle(
+        tmp_path,
+        base_params,
+        source.replace(b"4,120", b"4,115"),
+        specimen_id="SYN-UPRIGHT-69",
+        raw_run_id="SYN-RAW-UPRIGHT-69",
+        print_run_id="SYN-BATCH-UPRIGHT-69",
+        orientation="upright",
+        configuration_id="SYN-DENSE-UP",
+    )
+
+    report, _ = campaign_report(
+        [flat_120, flat_110, flat_unqualified, upright_69],
+        comparisons=COMPARISONS,
+    )
+    flat_strength = next(
+        group
+        for group in report["groups"]
+        if group["orientation"] == "flat" and group["metric"] == "flexural_strength_mpa"
+    )
+    assert flat_strength["n_specimens"] == 3
+    assert flat_strength["n_valid"] == 2
+    assert flat_strength["n_print_runs"] == 3
+    assert flat_strength["n_valid_print_runs"] == 2
+    assert flat_strength["mean"] == pytest.approx(69)
+    assert flat_strength["sample_sd"] == pytest.approx(4.242640687)
+    flat_peak = next(
+        group
+        for group in report["groups"]
+        if group["orientation"] == "flat" and group["metric"] == "peak_force_n"
+    )
+    assert flat_peak["n_valid"] == 3
+    assert flat_peak["mean"] == pytest.approx(350 / 3)
+    flat_observed_stress = next(
+        group
+        for group in report["groups"]
+        if group["orientation"] == "flat" and group["metric"] == "peak_nominal_stress_mpa"
+    )
+    assert flat_observed_stress["n_valid"] == 3
+    assert flat_observed_stress["mean"] == pytest.approx(70)
+    strength_contrast = next(
+        row for row in report["contrasts"] if row["metric"] == "flexural_strength_mpa"
+    )
+    assert strength_contrast["upright_minus_flat"] == pytest.approx(0)
+
+
+def test_campaign_blocks_strength_contrast_when_one_orientation_is_unqualified(
+    setup_bundles, tmp_path
+):
+    source, base_params, flat = setup_bundles
+    later_peak = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n"
+        b"0,0,0,0\n"
+        b"1,70,7,7\n"
+        b"2,75,1,1\n"
+        b"3,90,2,2\n"
+        b"4,120,3,3\n"
+        b"5,98,2.8,2.8\n"
+        b"6,90,2.5,2.5\n"
+    )
+    upright = _candidate_campaign_bundle(
+        tmp_path,
+        base_params,
+        later_peak,
+        specimen_id="SYN-UPRIGHT-UNQUALIFIED",
+        raw_run_id="SYN-RAW-UPRIGHT-UNQUALIFIED",
+        print_run_id="SYN-BATCH-UPRIGHT-UNQUALIFIED",
+        orientation="upright",
+        configuration_id="SYN-DENSE-UP",
+        loading_start_row=3,
+    )
+    report, _ = campaign_report([flat, upright], comparisons=COMPARISONS)
+    upright_strength = next(
+        group
+        for group in report["groups"]
+        if group["orientation"] == "upright" and group["metric"] == "flexural_strength_mpa"
+    )
+    assert upright_strength["n_valid"] == 0
+    assert not any(row["metric"] == "flexural_strength_mpa" for row in report["contrasts"])
+    assert any(row["metric"] == "peak_force_n" for row in report["contrasts"])

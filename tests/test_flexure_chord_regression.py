@@ -50,22 +50,46 @@ def _reduce_synthetic_points(golden, points, *, loading_start_row=3, peak_event=
     [
         (
             "missing_predecessor_force",
-            [(0, 0, 0), (1, None, 0.04), (3, 40, 0.08533333333333333), (4, 45, 0.256), (5, 50, 0.4266666666666667)],
+            [
+                (0, 0, 0),
+                (1, None, 0.04),
+                (3, 40, 0.08533333333333333),
+                (4, 45, 0.256),
+                (5, 50, 0.4266666666666667),
+            ],
             "missing_or_interrupted_chord_samples",
         ),
         (
             "missing_predecessor_time",
-            [(0, 0, 0), (None, 30, 0.04), (2, 40, 0.08533333333333333), (3, 45, 0.256), (4, 50, 0.4266666666666667)],
+            [
+                (0, 0, 0),
+                (None, 30, 0.04),
+                (2, 40, 0.08533333333333333),
+                (3, 45, 0.256),
+                (4, 50, 0.4266666666666667),
+            ],
             "missing_or_interrupted_chord_samples",
         ),
         (
             "missing_predecessor_displacement",
-            [(0, 0, 0), (1, 30, None), (2, 40, 0.08533333333333333), (3, 45, 0.256), (4, 50, 0.4266666666666667)],
+            [
+                (0, 0, 0),
+                (1, 30, None),
+                (2, 40, 0.08533333333333333),
+                (3, 45, 0.256),
+                (4, 50, 0.4266666666666667),
+            ],
             "missing_or_interrupted_chord_samples",
         ),
         (
             "long_preceding_interval",
-            [(0, 0, 0), (1, 30, 0.04), (3, 40, 0.08533333333333333), (4, 45, 0.256), (5, 50, 0.4266666666666667)],
+            [
+                (0, 0, 0),
+                (1, 30, 0.04),
+                (3, 40, 0.08533333333333333),
+                (4, 45, 0.256),
+                (5, 50, 0.4266666666666667),
+            ],
             "missing_or_interrupted_chord_samples",
         ),
         (
@@ -76,9 +100,7 @@ def _reduce_synthetic_points(golden, points, *, loading_start_row=3, peak_event=
     ],
 )
 def test_chord_requires_complete_crossing_support(golden, name, points, expected_reason):
-    result = _reduce_synthetic_points(
-        golden, points, loading_start_row=2, peak_event=False
-    )
+    result = _reduce_synthetic_points(golden, points, loading_start_row=2, peak_event=False)
     metric = result["metrics"]["modulus_mpa"]
     assert metric["value"] is None, name
     assert metric["reason"] == expected_reason
@@ -98,7 +120,11 @@ def test_exact_chord_crossing_checks_predecessor_force_range(golden):
     source = (
         "time_s,force_N,midspan_mm,crosshead_mm\n"
         + "".join(
-            f"{time},{'' if force is None else force},{'' if d is None else d},{'' if d is None else d}\n"
+            ",".join(
+                "" if value is None else str(value)
+                for value in (time, force, d, d)
+            )
+            + "\n"
             for time, force, d in points
         )
     ).encode()
