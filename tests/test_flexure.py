@@ -601,3 +601,47 @@ def test_missing_force_below_limit_keeps_peak_incomplete_reason(golden):
     assert result["metrics"]["flexural_strength_mpa"]["reason"] == (
         "incomplete_peak_force_or_deflection"
     )
+
+
+@pytest.mark.parametrize("filename", ["parameters.json", "result.json"])
+def test_bundle_replay_rejects_tampered_parameters_or_result(golden, tmp_path, filename):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    path = bundle / filename
+    path.write_bytes(path.read_bytes() + b" ")
+
+    with pytest.raises(ValueError, match="SHA-256 or size mismatch"):
+        replay_bundle(bundle)
+
+
+def test_bundle_replay_rejects_corrupted_manifest(golden, tmp_path):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    (bundle / "manifest.json").write_bytes(b"{")
+
+    with pytest.raises(json.JSONDecodeError):
+        replay_bundle(bundle)
+
+
+def test_bundle_replay_rejects_legacy_reducer_without_migration(golden, tmp_path):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    result_path = bundle / "result.json"
+    result = json.loads(result_path.read_bytes())
+
+    # Exercise the compatibility guard with a self-consistent test bundle.
+    # This is not a historical 1.2.1 archive or evidence of pinned replay.
+    result["reducer_version"] = "1.2.1"
+    result_bytes = json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
+    result_path.write_bytes(result_bytes)
+    manifest["reducer_version"] = "1.2.1"
+    manifest["files"]["result.json"] = {
+        "sha256": hashlib.sha256(result_bytes).hexdigest(),
+        "bytes": len(result_bytes),
+    }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="bundle requires reducer 1.2.1"):
+        replay_bundle(bundle)
