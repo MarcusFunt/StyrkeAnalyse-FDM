@@ -2,6 +2,10 @@
 
 The active SOP path is [three-point bending](Flexure_Protocol.md). The [pilot checklist](Flexure_Pilot.md) is the physical acceptance gate. The Revision D archive and its milestone PDF describe the earlier tensile-first ordering. Current sequencing is in the append-only [development log](04_Development_Log.md).
 
+## Published-data replay
+
+For the five curated external PLA curves, see the [published-data import guide](Flexure_Published_Data.md). Import creates separate, force-only bundles explicitly marked software-verification-only.
+
 ## Synthetic replay
 
 ~~~sh

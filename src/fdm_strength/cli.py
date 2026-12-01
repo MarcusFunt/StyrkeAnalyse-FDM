@@ -10,6 +10,7 @@ from rich.console import Console
 
 from fdm_strength.flexure import MAX_SOURCE_BYTES, canonical_json
 from fdm_strength.flexure_bundle import create_bundle, replay_bundle
+from fdm_strength.flexure_published import import_dataverse_best5
 from fdm_strength.provenance import StageProvenance
 from fdm_strength.run_models import StageRecord
 from fdm_strength.run_store import ArtifactStore, RunStore
@@ -50,6 +51,16 @@ def flexure(source: Path, parameters: Path, output_directory: Path) -> None:
     except (OSError, ValueError) as error:
         raise typer.BadParameter(str(error)) from error
     typer.echo(bundle.resolve())
+
+
+@app.command("flexure-import-dataverse-best5")
+def flexure_import_dataverse_best5(archive: Path, output_directory: Path) -> None:
+    """Import the curated Harvard PLA flexure archive as software-only evidence bundles."""
+    try:
+        index = import_dataverse_best5(archive, output_directory)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(index.resolve())
 
 
 @app.command("flexure-replay")

@@ -15,13 +15,14 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.2.0"
+REDUCER_VERSION = "1.3.0"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Nonnegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Row = Annotated[int, Field(ge=1)]
+Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
 class Record(BaseModel):
@@ -79,6 +80,34 @@ class Machine(Record):
         return self
 
 
+class PublishedSourceProvenance(Record):
+    distribution_name: Text
+    distribution_sha256: Sha256
+    upstream_archive_sha256: Sha256
+    dataset_doi: Text
+    publication_doi: Text
+    repository_url: Text
+    original_member: Text
+    original_sha256: Sha256
+    normalized_member: Text
+    normalized_sha256: Sha256
+    metadata_member: Text
+    metadata_sha256: Sha256
+    license_claim: Text
+    license_status: Literal["primary_unverified"]
+    evidence_class: Text
+    intended_use: Literal["prehardware_software_verification_only"]
+    geometry_status: Literal["inferred"]
+    orientation_status: Literal["unclassified"]
+    displacement_status: Literal["not_independent"]
+    failure_event_status: Literal["not_documented"]
+    row_count: Row
+    observed_peak_force_n: Positive
+    observed_peak_row: Row
+    source_reported_strength_mpa: Positive | None = None
+    source_metadata: dict[str, object]
+
+
 class Window(Record):
     contact_row: Row
     origin_row: Row
@@ -130,13 +159,13 @@ class MaterialEvent(Record):
 class FlexureParameters(Record):
     schema_version: Literal[1]
     test_type: Literal["flexural"]
-    source_origin: Literal["synthetic", "laboratory"]
+    source_origin: Literal["synthetic", "laboratory", "published"]
     campaign_id: Text
     raw_run_id: Text
     specimen_id: Text
     print_run_id: Text
     configuration_id: Text
-    orientation: Literal["flat", "upright"]
+    orientation: Literal["flat", "upright", "unclassified"]
     profile: Literal["dense", "sparse", "span_diagnostic"]
     protocol_id: Text
     protocol_version: Text
@@ -148,6 +177,7 @@ class FlexureParameters(Record):
     csv: CsvFormat
     machine: Machine
     window: Window
+    source_provenance: PublishedSourceProvenance | None = None
     break_event: MaterialEvent | None = None
     peak_event: MaterialEvent | None = None
     exclusion_reason: Text | None = None
@@ -155,6 +185,17 @@ class FlexureParameters(Record):
     @model_validator(mode="after")
     def compatible_inputs(self) -> FlexureParameters:
         method = self.machine.displacement_method
+        if self.source_origin == "published":
+            if self.source_provenance is None:
+                raise ValueError("published source requires explicit source provenance")
+            if self.orientation != "unclassified":
+                raise ValueError("published source orientation must remain unclassified")
+            if method != "force_only":
+                raise ValueError("published sources require force_only displacement")
+            if self.break_event is not None or self.peak_event is not None:
+                raise ValueError("published source events require independent event evidence")
+        elif self.source_provenance is not None:
+            raise ValueError("published source provenance is only valid for published records")
         if method == "direct" and self.csv.direct_column is None:
             raise ValueError("direct displacement requires an explicitly mapped midspan channel")
         if method == "corrected_crosshead" and self.csv.crosshead_column is None:
@@ -645,6 +686,10 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
             loading, material_loading, settings, metrics, conventional_mm, displacement_status
         )
         _chord(material_loading, settings, chord_targets, displacement_status, metrics)
+    if settings.source_origin == "published":
+        for metric in metrics.values():
+            if metric["value"] is not None:
+                metric["reason"] = "published_software_verification_only"
     metadata = settings.model_dump(mode="json")
     raw_sha256 = hashlib.sha256(source).hexdigest()
     identity = canonical_json([REDUCER_VERSION, raw_sha256, metadata])
@@ -668,6 +713,13 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
                 displacement_status,
                 "peak_capture_unverified" if not settings.machine.sampling_evidence_id else None,
                 "sparse_gross_section_nominal_stress" if settings.profile == "sparse" else None,
+                "published_software_verification_only"
+                if settings.source_origin == "published"
+                else None,
+                "published_geometry_inferred" if settings.source_origin == "published" else None,
+                "published_orientation_unclassified"
+                if settings.source_origin == "published"
+                else None,
             )
             if flag
         ],
