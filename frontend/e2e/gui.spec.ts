@@ -360,7 +360,7 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await page.getByRole("button", { name: "Overview", exact: true }).click();
   await page.getByRole("button", { name: "Three-point bending", exact: true }).click();
   await expect(heading).toBeVisible();
-  await expect(page.getByText("Selected: invalid.json", { exact: false })).toBeVisible();
+  await expect(page.getByText("Source filename: invalid.json", { exact: false })).toBeVisible();
   await result.getByRole("button", { name: "Attach run to study" }).click();
   await page.getByRole("button", { name: "Save study on host" }).click();
   await expect(page.getByText("Study saved on the desktop.", { exact: false })).toBeVisible();
