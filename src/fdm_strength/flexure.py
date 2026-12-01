@@ -566,10 +566,21 @@ def _qualify_peak(
     # no earlier exceedance occurred.
     crossing = _crossing(history, conventional_mm)
     if crossing is None:
-        if _gap(history, window.max_gap_s, deflection=True) or any(
-            point["deflection_mm"] is not None and point["deflection_mm"] > conventional_mm + 1e-12
+        coordinates_missing = any(
+            point["time_s"] is None or point["deflection_mm"] is None for point in history
+        )
+        sampling_gap = any(
+            left["time_s"] is not None
+            and right["time_s"] is not None
+            and right["time_s"] - left["time_s"] > window.max_gap_s
+            for left, right in zip(history, history[1:])
+        )
+        limit_reached = any(
+            point["deflection_mm"] is not None and point["deflection_mm"] >= conventional_mm - 1e-12
             for point in history
-        ):
+        )
+        force_gap_near_limit = limit_reached and _gap(history, window.max_gap_s, deflection=True)
+        if coordinates_missing or sampling_gap or force_gap_near_limit:
             return _result_metric("MPa", reason="missing_or_interrupted_conventional_samples")
         limit_row = None
     else:

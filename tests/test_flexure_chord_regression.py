@@ -120,11 +120,7 @@ def test_exact_chord_crossing_checks_predecessor_force_range(golden):
     source = (
         "time_s,force_N,midspan_mm,crosshead_mm\n"
         + "".join(
-            ",".join(
-                "" if value is None else str(value)
-                for value in (time, force, d, d)
-            )
-            + "\n"
+            ",".join("" if value is None else str(value) for value in (time, force, d, d)) + "\n"
             for time, force, d in points
         )
     ).encode()

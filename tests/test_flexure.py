@@ -582,3 +582,22 @@ def test_documented_peak_before_first_limit_crossing_remains_eligible(golden):
     result = _reduce_synthetic_points(golden, points)
     assert result["metrics"]["flexural_strength_mpa"]["value"] == pytest.approx(72)
     assert result["metrics"]["flexural_strength_mpa"]["rows"] == [4]
+
+
+def test_missing_force_below_limit_keeps_peak_incomplete_reason(golden):
+    source, params = golden
+    params["window"].update(stop_reason="break", loading_end_row=8)
+    params["break_event"] = {
+        "event_id": "missing-force-break",
+        "row": 8,
+        "mode": "synthetic break annotation",
+        "location": "midspan",
+        "evidence_id": "synthetic-trace",
+    }
+    source = source.replace(b"6,90,4.2,4.2", b"6,,4.2,4.2")
+    result = reduce_flexure(source, params)
+    assert result["metrics"]["break_force_n"]["reason"] == "break_row_has_no_valid_force"
+    assert result["metrics"]["flexural_strength_mpa"]["value"] is None
+    assert result["metrics"]["flexural_strength_mpa"]["reason"] == (
+        "incomplete_peak_force_or_deflection"
+    )
