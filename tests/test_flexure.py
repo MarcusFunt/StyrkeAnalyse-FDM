@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -377,3 +378,43 @@ def test_single_interpolation_interval_cannot_support_chord(golden):
     metric = reduce_flexure(source, params)["metrics"]["modulus_mpa"]
     assert metric["value"] is None
     assert metric["reason"] == "insufficient_independent_chord_samples"
+
+
+@pytest.mark.parametrize("change", ["wrong_hash", "wrong_size", "missing_module", "missing_map"])
+def test_bundle_replay_rejects_reducer_source_fingerprint_mismatch(golden, tmp_path, change):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    match change:
+        case "wrong_hash":
+            manifest["reducer_sources"]["flexure.py"]["sha256"] = "0" * 64
+        case "wrong_size":
+            manifest["reducer_sources"]["analytical.py"]["bytes"] += 1
+        case "missing_module":
+            del manifest["reducer_sources"]["analytical.py"]
+        case "missing_map":
+            del manifest["reducer_sources"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="reducer source fingerprint mismatch"):
+        replay_bundle(bundle)
+
+
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
+def test_bundle_replay_accepts_lf_and_crlf_checkout_fingerprints(golden, tmp_path, ending):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    source_dir = EXAMPLE.parents[1] / "src/fdm_strength"
+    for filename in ("flexure.py", "analytical.py"):
+        text = (source_dir / filename).read_bytes().replace(b"\r\n", b"\n")
+        content = text.replace(b"\n", ending)
+        manifest["reducer_sources"][filename] = {
+            "sha256": hashlib.sha256(content).hexdigest(),
+            "bytes": len(content),
+        }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert replay_bundle(bundle) == reduce_flexure(source, params)
