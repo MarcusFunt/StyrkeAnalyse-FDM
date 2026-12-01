@@ -227,6 +227,32 @@ def test_bundle_rejects_different_original_sidecar_for_existing_processing_id(go
     assert replay_bundle(bundle) == reduce_flexure(source, params)
 
 
+def test_cli_preserves_exact_native_csv_and_original_parameters_bytes(golden, tmp_path):
+    from typer.testing import CliRunner
+
+    from fdm_strength.cli import app
+
+    source, params = golden
+    source_bytes = b"\r\n".join(source.splitlines()) + b"\r\n"
+    parameter_bytes = json.dumps(params, indent=2).encode("utf-8") + b"\r\n"
+    source_path = tmp_path / "machine-export.csv"
+    parameter_path = tmp_path / "original-parameters.json"
+    output_root = tmp_path / "bundles"
+    source_path.write_bytes(source_bytes)
+    parameter_path.write_bytes(parameter_bytes)
+
+    response = CliRunner().invoke(
+        app,
+        ["flexure", str(source_path), str(parameter_path), str(output_root)],
+    )
+
+    assert response.exit_code == 0, response.output
+    bundle = Path(response.stdout.strip())
+    assert (bundle / "source.csv").read_bytes() == source_bytes
+    assert (bundle / "parameters.json").read_bytes() == parameter_bytes
+    assert replay_bundle(bundle) == reduce_flexure(source_bytes, params)
+
+
 def test_observed_nominal_moment_at_brittle_break_with_calibration(golden):
     source, params = golden
     params.pop("peak_event")

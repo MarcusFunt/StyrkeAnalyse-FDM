@@ -325,6 +325,7 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await page.goto("/");
   await page.getByRole("button", { name: "Start a bending test" }).click();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await expect(page.getByText(/original JSON bytes are not uploaded or retained/i)).toBeVisible();
   await page.getByRole("button", { name: "Review inputs" }).click();
   await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
   await page.getByRole("button", { name: "Analyze flexure" }).click();
@@ -336,6 +337,9 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await expect(summary.getByText("72 MPa", { exact: true })).toBeVisible();
   await expect(summary.getByText("3,000 MPa", { exact: true })).toBeVisible();
   await expect(result.getByRole("button", { name: "Observed peak · row 6" })).toBeVisible();
+  await result.getByText("Run inputs, evidence and provenance", { exact: true }).click();
+  await expect(result.getByText("Native CSV: golden.csv", { exact: true })).toBeVisible();
+  await expect(result.getByText("Metadata source filename: golden.json · sealed parameters are canonicalized.", { exact: true })).toBeVisible();
   await expect(result.getByRole("button", { name: "Loading window" })).toHaveAttribute("aria-pressed", "true");
   await result.getByText("Inspect trace rows", { exact: true }).click();
   await expect(result.locator("#flex-trace-row-9")).toHaveCount(0);

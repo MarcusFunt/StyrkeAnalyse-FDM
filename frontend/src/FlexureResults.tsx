@@ -245,7 +245,8 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
     <details className="flex-section">
       <summary>Run inputs, evidence and provenance</summary>
       <p>Campaign {metadata.campaign_id} · Print batch {metadata.print_run_id} · Native test {metadata.raw_run_id}</p>
-      <p>{run.sourceName ?? "Filename not recorded"} · {run.metadataName ?? "Sealed canonical metadata"}</p>
+      <p>Native CSV: {run.sourceName ?? "Filename not recorded"}</p>
+      <p>Metadata source filename: {run.metadataName ?? "Not recorded"} · sealed parameters are canonicalized.</p>
       <GeometryReview draft={metadata} />
       <EvidenceReview draft={metadata} />
       {result.quality_flags.length > 0 && <ul>{result.quality_flags.map((flag) => <li key={flag}>{explainReason(flag)} <code>{flag}</code></li>)}</ul>}

@@ -290,7 +290,7 @@ export default function FlexurePage(props: Props) {
             <input id="flex-metadata" ref={metadataInput} type="file" accept=".json,application/json" disabled={busy}
               aria-invalid={Boolean(metadataError)} aria-describedby="flex-metadata-help"
               onChange={(event) => void pickMetadata(event.target.files?.[0])} />
-            <small id="flex-metadata-help">Optional v1 JSON import · up to 128 KiB. {metadataName && "Selected: " + metadataName}</small>
+            <small id="flex-metadata-help">Optional v1 JSON import · up to 128 KiB. Imported locally; original JSON bytes are not uploaded or retained. Validated parameters are sent canonically. {metadataName && "Source filename: " + metadataName}</small>
             {metadataError && <small role="alert" className="flex-field-error">{metadataError}</small>}
           </label>
         </div>
