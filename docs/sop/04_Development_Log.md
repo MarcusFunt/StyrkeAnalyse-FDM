@@ -256,3 +256,11 @@ Use the full preserved dossier and its source register as research authority; us
 ### TEST-20261202-jobstore-003 - Ruff checks
 
 - At final tested code HEAD, Ruff check and Ruff format check passed for `src/fdm_strength/run_jobs.py` and `tests/test_run_system.py`. Output and exit codes are in the final evidence folder.
+
+
+### EVT-20261202-live-source-container-001 - Live-source Docker preparation
+
+- On Marcus's Windows 11 machine, stopped the two running StyrkeAnalyse-FDM reconciliation containers from image revision `d35cdd0fb68f5ca95661809d01743071995c3d76`. The separate CASES containers were not touched. The existing named data volume was preserved.
+- Corrected `.env.example` so `FDM_DEPENDENCY_LOCK_SHA256` matches the current `uv.lock` SHA-256 `08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd`.
+- Added `.env` patterns and non-build inputs to `.dockerignore` so local Jupyter credentials and documentation/evidence are excluded from Docker build contexts.
+- A live-source GUI/runner stack is being prepared from the `reconciliation-code` checkout. Runtime paths, image labels, health checks and the source bind mount will be recorded in the accompanying configuration report after startup verification.
