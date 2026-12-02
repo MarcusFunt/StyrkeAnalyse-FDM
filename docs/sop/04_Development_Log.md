@@ -264,3 +264,17 @@ Use the full preserved dossier and its source register as research authority; us
 - Corrected `.env.example` so `FDM_DEPENDENCY_LOCK_SHA256` matches the current `uv.lock` SHA-256 `08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd`.
 - Added `.env` patterns and non-build inputs to `.dockerignore` so local Jupyter credentials and documentation/evidence are excluded from Docker build contexts.
 - A live-source GUI/runner stack is being prepared from the `reconciliation-code` checkout. Runtime paths, image labels, health checks and the source bind mount will be recorded in the accompanying configuration report after startup verification.
+
+
+### EVT-20261202-live-source-container-002 - Current-source GUI and runner started
+
+- Source checkout: `D:\projects\StyrkeAnalyse-FDM-worktrees\reconciliation-code`, branch `fix/reconcile-prehardware-r4-diagnostics`, source/image commit `ae671ebc6d71f9778c99bee2664eb8209dbeda3d`. The Python fix remains the tested `db4be8f6a03bb6f90cc53d72dedbe3ea46925129` code; later commits change evidence/config only.
+- Stopped the two old running `d35cdd0` FDM containers. Started `recon-r4fix-ae671eb-gui` and `recon-r4fix-ae671eb-runner`. Both mount the Windows checkout read-only at `/workspace`; `PYTHONPATH=/workspace/src` makes the current checkout the imported Python source. GUI port is loopback-only `127.0.0.1:18522`; runner port 8020 is internal.
+- Built GUI, runner, `exp-reduction`, and `isotropic-fem` images from the current checkout. Stage image lock SHA-256 matches `uv.lock`: `08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd`. Reused the prior named data volume without deleting data; the runner retains Docker socket access for allowlisted stages.
+- The full configuration, image/container IDs, mount paths, environment settings, health checks, and Jupyter `.env` instructions are in `R4_Live_Source_Docker_Configuration_2026-12-02.md`.
+- No real measurement, calibration, physical validation, or new full-suite result is claimed by this container startup.
+
+### TEST-20261202-live-source-smoke-001 - Container build and mounted-source health
+
+- Four image builds completed successfully at source commit `ae671ebc6d71f9778c99bee2664eb8209dbeda3d`. Both GUI and runner report healthy. GUI root and `/api/health` returned HTTP 200; runner `/api/health` returned HTTP 200.
+- `docker exec` confirmed imports from `/workspace/src/fdm_strength/web.py` and `/workspace/src/fdm_strength/run_jobs.py`; inspected `JobStore.get` in the runner and confirmed it contains the shared-lock read fix. This is a runtime smoke check, not a full test suite.
