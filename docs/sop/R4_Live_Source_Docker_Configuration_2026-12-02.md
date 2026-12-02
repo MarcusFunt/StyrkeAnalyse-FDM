@@ -1,5 +1,7 @@
 # R4 live-source Docker configuration
 
+> Historical configuration snapshot. The current post-PR runtime, including the frontend image revision and the older mounted backend checkout, is recorded in [Current R4 baseline](R4_Current_Baseline_2026-12-02.md).
+
 **Recorded:** 2026-12-02, Europe/Copenhagen
 **Host:** Marcus's Windows 11 Home PC, build 26200
 **Repository:** `MarcusFunt/StyrkeAnalyse-FDM`
