@@ -66,20 +66,26 @@ async function expectNoSeriousA11yViolations(page: Page): Promise<void> {
   expect(summary).toEqual([]);
 }
 
-test("workspace loads and navigation works without crypto.randomUUID", async ({ page }) => {
-  // Plain HTTP on a LAN may omit randomUUID even when getRandomValues is available.
+test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page }) => {
+  // Plain HTTP on a LAN lacks randomUUID and subtle but retains getRandomValues.
   await page.addInitScript(() => {
     Object.defineProperty(window.crypto, "randomUUID", { value: undefined, configurable: true });
+    Object.defineProperty(window.crypto, "subtle", { value: undefined, configurable: true });
   });
 
   await page.goto("/");
-  expect(await page.evaluate(() => typeof window.crypto.randomUUID)).toBe("undefined");
+  expect(await page.evaluate(() => [typeof window.crypto.randomUUID, typeof window.crypto.subtle])).toEqual(["undefined", "undefined"]);
   await expect(page.getByRole("heading", { name: "Study overview" })).toBeVisible();
   await page.getByRole("button", { name: "Three-point bending", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Three-point bending", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await page.getByRole("button", { name: "Review inputs" }).click();
   await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+  await page.getByRole("button", { name: "Analyze flexure" }).click();
+  const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  await expect(result.locator(".flex-summary").getByText("120 N", { exact: true })).toBeVisible();
+  await expect(result.locator(".flex-summary").getByText("72 MPa", { exact: true })).toBeVisible();
 });
 
 test("import, analyse, save, reload, and check accessibility", async ({ page, request }) => {

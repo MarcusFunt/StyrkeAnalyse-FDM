@@ -24,6 +24,7 @@ import {
   Upload,
 } from "lucide-react";
 import { parseCsvText, type CsvRow } from "./lib/csv";
+import { sha256Hex } from "./lib/sha256";
 import {
   analysisInputFingerprint,
   areColumnsMapped,
@@ -1837,9 +1838,7 @@ function optionalDate(value: string): string | null {
 }
 
 function hashBytes(bytes: ArrayBuffer): Promise<string> {
-  return crypto.subtle.digest("SHA-256", bytes).then((digest) =>
-    Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(""),
-  );
+  return sha256Hex(bytes);
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
