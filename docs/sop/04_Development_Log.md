@@ -351,3 +351,23 @@ Use the full preserved dossier and its source register as research authority; us
 - Docker GUI image build: PASS, `styrkeanalyse-fdm:lanfix-8001477-gui`, image ID `sha256:59149c85e546ca113fe019dd2eb29f10a2171d454df17e0ce0b5c534d09d7979`, built with clean source label `8001477cadbc8d03402944769ac3eded15601523`.
 - Recreated active GUI container ID `f806530e19e3e58c52167c98cccd034e55a5891be62e7a6dfd1453e694c352f1`; state running/healthy, host binding `192.168.1.29:18522 -> 8000/tcp). Host `GET /` and `GET /api/health` returned HTTP 200. Chrome rendered the overview page after reload with no fresh console warning/error entries. Two pre-fix console errors remain in browser history.
 - Runner is unchanged, healthy and still has no host-published port. Existing data volume and read-only source mount were preserved. Previous blank LAN container and loopback container remain stopped for rollback. Separate-client Wi-Fi validation remains open.
+
+
+### EVT-20261203-published-reference-path-001 - Published reference-data mapping path
+
+- Date: 2026-12-03T00:52:22+01:00 (Europe/Copenhagen). Branch: `feat/published-data-provenance`. Base: `origin/main` at `1e1948db51f65f099456e17c823bae0c80b66d59`. Implementation commit: `271f7b125d15fd2fe6b9a626d464aff9a7a48e97`.
+- Added an opt-in `source_origin=published` path to the existing flexure workflow. It records the paper, dataset URI, source record, license status, and geometry basis/evidence. Unknown orientation/profile remain explicit and are permitted only for published records.
+- Added optional validation and skipping of a declared units row immediately after the CSV header, while keeping original source row numbers. Published displacement is labelled `published_export`; the generic column mapper and reducer are used.
+- Published runs carry external-reference flags. Their flexural-strength metric remains unavailable even if endpoint deflection is marked verified. Published records are not accepted by the project holdout model. The Best5-specific importer was not restored.
+- The commit contains only 11 workflow, UI, reducer, and test files. No raw dataset, dataset archive, temporary pytest archive, generated report, or frontend build output was added.
+
+### TEST-20261203-published-reference-path-001 - Published mapping and regression verification
+
+- Date: 2026-12-03 (Europe/Copenhagen). Tested implementation commit: `271f7b125d15fd2fe6b9a626d464aff9a7a48e97`.
+- PASS: `uv run --locked ruff check src tests`; output log SHA-256 `AF352A86840AD0AF3D37EA0D9197F868363A6DAC6B1C2EF5D2722F6B41D2D9AF`.
+- PASS: `uv run --locked ruff format --check src tests`; output log SHA-256 `6644B767E94214FB0351748A9F444FD7BEEC231F2FE54E4B45CF6E715DD8B87D`.
+- PASS: `uv run --locked pytest -q`; 236 passed, 1 skipped in 10.60 s. The skipped solver-backed FEM test requires `FDM_ISOTROPIC_FEM_IMAGE`. Output log SHA-256 `B2F77240733BF0798E127D063AF215068B367E4BFB314D35D7CD4A7C30A0EFB1`.
+- PASS: `npm test --prefix frontend`; 67 passed across 8 files. Output log SHA-256 `3FF8DE40983EFD6D8835FF10C3B6C76154FBC39523412AB4C23D7F9C43955669`.
+- PASS: `npm run build --prefix frontend`; TypeScript and Vite production build succeeded. Existing large-chunk warnings remain. Output log SHA-256 `7DAF31A294230EEEB82B97FE73975ED80A8AAE85E437A852135CD70BA2B07AED`.
+- PASS: exercised the current parser and reducer on the untouched published file `3-Pt-Bending_PLA_02mm_(10).TXT` using its tab-separated header, units row, Windows-1252 encoding, and German source column names. Input SHA-256: `AB8BDD297C9BA29467D54893B0A061B87875D33BDC0CB96AAECFAEA1844C0568`. Parsed and reduced 2,273 rows (source rows 11-2283); peak force was 188.479 N at row 1968 and maximum exported displacement was 10.0245 mm at row 2282. The reducer withheld project flexural strength as designed.
+- This was a software mapping/reduction exercise using an explicit provisional row window. It does not validate the source dataset's license, displacement reference/calibration, contact/tare interpretation, project material, machine, or physical pilot. The dataset license remains unverified; its raw file and archive stayed outside Git.
