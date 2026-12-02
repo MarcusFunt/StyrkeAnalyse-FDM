@@ -113,7 +113,10 @@ class JobStore:
     def get(self, job_id: str) -> RunJob:
         path = self.path_for(job_id)
         try:
-            return RunJob.model_validate_json(path.read_bytes())
+            # On Windows, an open read handle can prevent put() from replacing the file.
+            with self._lock:
+                payload = path.read_bytes()
+            return RunJob.model_validate_json(payload)
         except FileNotFoundError:
             raise
         except (OSError, ValidationError, ValueError) as error:

@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 import pytest
 from pydantic import ValidationError
 
+import fdm_strength.run_jobs as run_jobs_module
 from fdm_strength.run_jobs import JobStore, RunJob
 from fdm_strength.run_models import ArtifactReference, Run, StageRecord
 from fdm_strength.run_store import ArtifactStore, RunStore
@@ -482,6 +483,78 @@ def test_persistent_job_store_fails_interrupted_work_closed(tmp_path):
     restored = store.get(job.id)
     assert restored.status == "failed"
     assert restored.error == "runner restarted before this job completed"
+
+
+def test_job_store_get_serializes_with_atomic_replace(tmp_path, monkeypatch):
+    store = JobStore(tmp_path)
+    now = datetime.now(timezone.utc)
+    queued = RunJob(
+        id="8e02d8f8-b1ab-4abc-9fe5-2f65173b6706",
+        operation="tensile",
+        status="queued",
+        created_at=now,
+        updated_at=now,
+    )
+    running = queued.model_copy(
+        update={"status": "running", "started_at": now, "updated_at": now}
+    )
+    store.put(queued)
+    job_path = store.path_for(queued.id)
+
+    read_entered = Event()
+    release_read = Event()
+    replace_entered = Event()
+    results = {}
+    original_read_bytes = run_jobs_module.Path.read_bytes
+    original_replace = run_jobs_module.os.replace
+
+    def paused_read_bytes(path):
+        if path == job_path:
+            read_entered.set()
+            if not release_read.wait(timeout=5):
+                raise TimeoutError("test read was not released")
+        return original_read_bytes(path)
+
+    def observed_replace(source, destination):
+        if destination == job_path:
+            replace_entered.set()
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(run_jobs_module.Path, "read_bytes", paused_read_bytes)
+    monkeypatch.setattr(run_jobs_module.os, "replace", observed_replace)
+
+    def read_job():
+        try:
+            results["read"] = store.get(queued.id)
+        except BaseException as error:
+            results["read_error"] = error
+
+    def write_job():
+        try:
+            store.put(running)
+        except BaseException as error:
+            results["write_error"] = error
+
+    reader = Thread(target=read_job, daemon=True)
+    writer = Thread(target=write_job, daemon=True)
+    reader.start()
+    try:
+        assert read_entered.wait(timeout=5)
+        writer.start()
+        assert not replace_entered.wait(timeout=1)
+    finally:
+        release_read.set()
+        reader.join(timeout=5)
+        if writer.ident is not None:
+            writer.join(timeout=5)
+
+    assert not reader.is_alive()
+    assert writer.ident is not None and not writer.is_alive()
+    assert "read_error" not in results
+    assert "write_error" not in results
+    assert results["read"].status == "queued"
+    assert replace_entered.is_set()
+    assert store.get(queued.id).status == "running"
 
 
 def test_queued_cancel_never_runs_and_retry_gets_a_new_attempt(tmp_path):
