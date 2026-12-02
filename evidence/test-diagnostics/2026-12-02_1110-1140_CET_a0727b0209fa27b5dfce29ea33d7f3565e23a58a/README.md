@@ -13,7 +13,7 @@
 - `*.log`: full pytest outputs, including raw baseline runs and diagnostic runs.
 - `*.txt`: run summaries and captured exit-code files.
 - `*.ps1` and `*.py`: repeat-run scripts and temporary diagnostic instrumentation used for these tests.
-- `preserved-pytest-temp.zip`: preserved pytest temporary trees from 20 raw C-drive runs (6,520 files; about 9.9 MiB uncompressed).
+- The 5,682,791-byte `preserved-pytest-temp.zip` was removed from the PR's final tree after inspection: it contains 6,520 generated files from 20 raw C-drive runs (10,386,300 bytes uncompressed), including JSON job records, CSVs, and solver artifacts. It remains retrievable from the original R4 branch at commit `c302c0f4395043706c3bba17a75400d83eca8131`; its SHA-256 is `5318aa589ba2b93e34e5391d10b5871f75bca6dbfb064083563bb222589d266b`. The captured logs, exit codes, summaries, and diagnostic scripts remain here. Removing the file from the final tree does not remove it from ancestor commits; a squash merge is needed if the goal is to keep that archive out of main's reachable history.
 
 ## Result summary
 

@@ -66,6 +66,22 @@ async function expectNoSeriousA11yViolations(page: Page): Promise<void> {
   expect(summary).toEqual([]);
 }
 
+test("workspace loads and navigation works without crypto.randomUUID", async ({ page }) => {
+  // Plain HTTP on a LAN may omit randomUUID even when getRandomValues is available.
+  await page.addInitScript(() => {
+    Object.defineProperty(window.crypto, "randomUUID", { value: undefined, configurable: true });
+  });
+
+  await page.goto("/");
+  expect(await page.evaluate(() => typeof window.crypto.randomUUID)).toBe("undefined");
+  await expect(page.getByRole("heading", { name: "Study overview" })).toBeVisible();
+  await page.getByRole("button", { name: "Three-point bending", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Three-point bending", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await page.getByRole("button", { name: "Review inputs" }).click();
+  await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+});
+
 test("import, analyse, save, reload, and check accessibility", async ({ page, request }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Study overview" })).toBeVisible();
