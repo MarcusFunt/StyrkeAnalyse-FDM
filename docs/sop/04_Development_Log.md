@@ -278,3 +278,29 @@ Use the full preserved dossier and its source register as research authority; us
 
 - Four image builds completed successfully at source commit `ae671ebc6d71f9778c99bee2664eb8209dbeda3d`. Both GUI and runner report healthy. GUI root and `/api/health` returned HTTP 200; runner `/api/health` returned HTTP 200.
 - `docker exec` confirmed imports from `/workspace/src/fdm_strength/web.py` and `/workspace/src/fdm_strength/run_jobs.py`; inspected `JobStore.get` in the runner and confirmed it contains the shared-lock read fix. This is a runtime smoke check, not a full test suite.
+
+
+### EVT-20261202-r4-release-review-001 — Release-readiness review and Compose lock defaults
+
+- Actor: review/integration assistant. Date: 2026-12-02T15:05:02+01:00 (Europe/Copenhagen). Branch baseline: fad275ac8c570265df462119df74d362c1c4240c; requested reference: d45a5e7c2c305d38e3408e3f80ee548d57aa9e7b.
+- Reviewed the branch history, R4 test evidence, live-source runtime record, active flexure workflow and pilot gate, findings disposition, reducer schema, GitHub verification workflow, and the datasets available in the user’s Drive SOP folders.
+- Corrected the stale FDM_DEPENDENCY_LOCK_SHA256 fallback in Compose for fenicsx, exp-reduction, and isotropic-fem. The new value is the current uv.lock SHA-256: 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd.
+- Added a CI configuration check that removes the optional lock override from a temporary copy of .env.example, renders Compose with stage-build enabled, and verifies all three resolved defaults against uv.lock.
+- Added docs/sop/R4_Release_Readiness_Review_2026-12-02.md. The branch is classified as a software prehardware release candidate; supervised pilot, installed calibration, actual native export mapping, and physical validation remain open.
+- Review status is not a new test-suite result. Baseline GitHub Verify run 46893581879 passed at fad275a. New review-commit CI is pending.
+
+### TEST-20261202-compose-defaults-001 — Compose fallback configuration render
+
+- On Marcus’s Windows host, rendered docker compose config --format json with the stage-build profile and a temporary env file derived from .env.example with FDM_DEPENDENCY_LOCK_SHA256 removed.
+- PASS: fenicsx, exp-reduction, and isotropic-fem all resolved to 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd, matching the actual uv.lock SHA-256.
+- No Docker images were built and no application tests were run for this configuration check. The new GitHub workflow step repeats the default-path assertion in CI.
+
+### ISS-20261202-published-source-001 — Published dataset provenance is not modeled
+
+- Status: open. FlexureParameters.source_origin permits only synthetic or laboratory, and orientation permits only flat or upright. The Drive Best5 and Dataverse files are published measurements with inferred geometry and unresolved exact orientation; assigning either current origin would be inaccurate.
+- Before using these inputs as formal application fixtures, add a published provenance path and preserve DOI/license/source and geometry evidence. Represent unresolved orientation without allowing the records into flat-versus-upright contrasts. Keep source licensing review open before redistribution.
+
+### ISS-20261202-jobstore-scope-001 — JobStore and concurrency-test boundary
+
+- Status: open as a documented scope and test-quality follow-up. JobStore’s RLock belongs to one instance; separate processes or instances that share a directory were not tested.
+- The regression pauses a read and waits one second for replacement to remain unset, but it does not explicitly signal that the writer reached the lock attempt before the negative assertion. The 20-run clean Windows matrix is strong evidence for the tested implementation; improve the test handshake before describing the negative wait as fully scheduler-independent.

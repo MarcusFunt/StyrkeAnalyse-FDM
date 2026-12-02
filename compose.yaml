@@ -27,7 +27,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         DOLFINX_IMAGE: ${DOLFINX_IMAGE:-ghcr.io/fenics/dolfinx/dolfinx:v0.11.0@sha256:2ae4bfbc0d9077268880faf04c72750528bee986c94ab223a2c159969bd56fa8}
-        FDM_DEPENDENCY_LOCK_SHA256: ${FDM_DEPENDENCY_LOCK_SHA256:-3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c}
+        FDM_DEPENDENCY_LOCK_SHA256: ${FDM_DEPENDENCY_LOCK_SHA256:-08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd}
         GIT_COMMIT: ${GIT_COMMIT:-unknown}
         GIT_DIRTY: ${GIT_DIRTY:-unknown}
         USER_UID: ${LOCAL_UID:-1000}
@@ -127,7 +127,7 @@ services:
       context: .
       dockerfile: docker/exp-reduction.Dockerfile
       args:
-        FDM_DEPENDENCY_LOCK_SHA256: ${FDM_DEPENDENCY_LOCK_SHA256:-3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c}
+        FDM_DEPENDENCY_LOCK_SHA256: ${FDM_DEPENDENCY_LOCK_SHA256:-08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd}
         GIT_COMMIT: ${GIT_COMMIT:-unknown}
         GIT_DIRTY: ${GIT_DIRTY:-unknown}
     image: styrkeanalyse-fdm:exp-reduction
@@ -139,7 +139,7 @@ services:
       dockerfile: docker/isotropic-fem.Dockerfile
       args:
         DOLFINX_IMAGE: ${DOLFINX_IMAGE:-ghcr.io/fenics/dolfinx/dolfinx:v0.11.0@sha256:2ae4bfbc0d9077268880faf04c72750528bee986c94ab223a2c159969bd56fa8}
-        FDM_DEPENDENCY_LOCK_SHA256: ${FDM_DEPENDENCY_LOCK_SHA256:-3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c}
+        FDM_DEPENDENCY_LOCK_SHA256: ${FDM_DEPENDENCY_LOCK_SHA256:-08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd}
         GIT_COMMIT: ${GIT_COMMIT:-unknown}
         GIT_DIRTY: ${GIT_DIRTY:-unknown}
     image: styrkeanalyse-fdm:isotropic-fem
