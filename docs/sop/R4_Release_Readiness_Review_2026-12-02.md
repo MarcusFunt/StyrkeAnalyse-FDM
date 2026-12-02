@@ -5,12 +5,12 @@
 | Prepared | 2 December 2026, Europe/Copenhagen |
 | Repository | MarcusFunt/StyrkeAnalyse-FDM |
 | Branch | fix/reconcile-prehardware-r4-diagnostics |
-| Review snapshot | fad275ac8c570265df462119df74d362c1c4240c, with follow-up review changes in this branch |
+| CI-verified code/config snapshot | 739677f3cf32e7e00dd933573d9d90968c009e4b | Full Verify run 46902123726 passed on this snapshot; the following commit records the result and updates review status. |
 | Requested reference commit | d45a5e7c2c305d38e3408e3f80ee548d57aa9e7b |
 
 ## Executive disposition
 
-The branch has strong software evidence for the Windows job-store race fix and for the synthetic flexure workflow. Its current classification is **software prehardware release candidate**, pending a green CI run after the cross-platform lockfile correction. It is **not an experimentally validated or SOP-results release**: the project still lacks an accepted native machine export, installed calibration evidence, supervised pilot results, and physical review.
+The branch has strong software evidence for the Windows job-store race fix and for the synthetic flexure workflow. Its current classification is **software prehardware release candidate**. The cross-platform lockfile correction passed GitHub Verify run 46902123726 on code/config commit 739677f3cf32e7e00dd933573d9d90968c009e4b. It is **not an experimentally validated or SOP-results release**: the project still lacks an accepted native machine export, installed calibration evidence, supervised pilot results, and physical review.
 
 The review traced the lock digest mismatch to line endings, not to an incorrect Linux fallback. The Windows worktree originally checked out uv.lock as CRLF and hashed it to 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd, while the committed LF blob hashes to 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c. CI on 81a5897 caught that a Windows-specific Compose default fails on Linux. The follow-up pins uv.lock to LF in .gitattributes, sets .env.example and all three Compose defaults to the canonical 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c digest, and adds Linux and Windows checks.
 
@@ -24,11 +24,12 @@ The branch now extends beyond the commit supplied in the request:
 | --- | --- | --- |
 | User-supplied reference | d45a5e7c2c305d38e3408e3f80ee548d57aa9e7b | Records the Windows job-store fix verification. |
 | Current review base | fad275ac8c570265df462119df74d362c1c4240c | Adds the live-source runtime preparation and its configuration record. |
+| Cross-platform lockfile verification | 739677f3cf32e7e00dd933573d9d90968c009e4b | Canonical LF digest and corrected Compose defaults; complete Verify workflow passed. |
 | Previous runtime-preparation commit | ae671ebc6d71f9778c99bee2664eb8209dbeda3d | Builds and starts the live-source GUI and runner stack. |
 | Final Python code covered by the 20-run Windows matrix | db4be8f6a03bb6f90cc53d72dedbe3ea46925129 | Includes the synchronized JobStore read and its regression test. |
 | Main comparison point | b550adfe77f5e68a20c2c5bed5bc9bf620184a9d | GitHub main at the time of review. |
 
-GitHub reports this branch 23 commits ahead of main and zero commits behind. No pull request is open, and GitHub reports no branch protection or required status checks. The main checkout at D:\projects\StyrkeAnalyse-FDM is not the active reconciliation worktree; the branch worktree is D:\projects\StyrkeAnalyse-FDM-worktrees\reconciliation-code.
+At the CI-verified snapshot 739677f, GitHub compared this branch as 25 commits ahead of main (b550adfe77f5e68a20c2c5bed5bc9bf620184a9d) and zero behind. The following evidence-recording change is documentation-only. No pull request is open, and GitHub reports no branch protection or required status checks. The main checkout at D:\projects\StyrkeAnalyse-FDM is not the active reconciliation worktree; the branch worktree is D:\projects\StyrkeAnalyse-FDM-worktrees\reconciliation-code.
 
 The key R4 sequence is coherent: diagnose the Windows failure, fix the shared-process locking, format the focused regression, record repeatable clean Windows evidence, then document and start a live-source GUI/runner stack. The commits after db4be are configuration, diagnostics, evidence, and documentation work; the tested Python implementation identity remains db4be.
 
@@ -60,6 +61,7 @@ The regression uses events to pause a read while a concurrent write attempts rep
 | Focused JobStore regression at db4be8f | 1 passed, 26 deselected | The targeted concurrent read/replace regression passes on Windows. |
 | Ruff and formatting at db4be8f | Passed for the changed Python source and test | Focused static/style checks. |
 | GitHub Verify run 46893581879 at fad275a | Completed successfully | Python suite, lint/format, frontend tests/build, pinned Docker builds, M4 verification, browser/mobile/accessibility checks, Windows line-ending suite, and GUI/runner stage workflow. |
+| Cross-platform lockfile follow-up at 739677f | Passed; GitHub Verify run 46902123726 completed successfully across all three jobs | Linux Compose fallback check, Python suite, lint/format, frontend tests/build, pinned images, four-gate FEM, M4, browser/mobile/accessibility, GUI/runner isolated-stage, and Windows full suites under autocrlf=false and true with matching lock hashes. |
 | Local live-source container check at ae671eb | GUI and runner healthy; health endpoints returned HTTP 200 | The containers import the mounted branch source and expose the expected local endpoints. |
 
 The GitHub workflow includes a synthetic flexural request through the GUI and runner, checks the 72 MPa stress and 3,000 MPa modulus, verifies the source digest, and replays the run. The separate live-source stack on Marcus’s machine was checked for health and mounted-source imports; it was not run through a complete flexure experiment in that session. These are software checks, not physical measurements.
@@ -82,7 +84,7 @@ The follow-up sets uv.lock text eol=lf in .gitattributes, normalizes the current
 
 ## Dataset inventory and software-test suitability
 
-The Drive review covered the SOP folder, its Online Datasets subfolder, the school-reference subfolder, the three ZIP archives present there, and the attached Beníček PMMA consistency notebook. The school-reference subfolder had SOP/reference material but no additional empirical dataset. The notebook refers to the public Zenodo record 10.5281/zenodo.14005312.
+The Drive review covered the SOP folder, its Online Datasets subfolder, the school-reference subfolder, the three ZIP archives present there, and the attached Beníček PMMA consistency notebook. The school-reference subfolder had SOP/reference material but no additional empirical dataset. The notebook refers to the public Zenodo record 10.5281/zenodo.14005312. Two attached research files were unavailable in the workspace and are excluded from this inventory: deep-research-report (10).md and Focused Deep Research: PLA Flexural Datasets, Injection-Moulded References and ISO 178 Protocol. Re-upload them to check whether they identify additional datasets.
 
 | Dataset | Contents and quality | Best software use | Limits |
 | --- | --- | --- | --- |
@@ -99,7 +101,7 @@ Before sending the published records through the formal pipeline, add an explici
 
 | Priority | Finding | Status and next action |
 | --- | --- | --- |
-| P1 | Compose lock verification differed between Windows and Linux because the uv.lock checkout line endings differed. | Corrective follow-up sets a canonical LF checkout, aligns .env.example and all three defaults, and adds Linux plus Windows checks. The new follow-up CI result is the release gate. |
+| P1 | Compose lock verification differed between Windows and Linux because the uv.lock checkout line endings differed. | Corrected with a canonical LF checkout and matching .env.example/Compose defaults. Linux and both Windows line-ending jobs passed in Verify run 46902123726 on 739677f. |
 | P1 | No physical pilot/calibration evidence exists yet. | Open. Confirm supervised machine access, installed force/displacement evidence, actual fixture span/radii, native exports, stop controls, and lab acceptance. |
 | P1 | Published source data cannot currently be represented truthfully in the reducer schema. | Open. Add published provenance and an unresolved-orientation state before external records become formal regression bundles. |
 | P2 | Actual machine CSV mapping is unverified. | Open. The flexible adapter is implemented, but exact headers, encoding, channel signs, sampling, and units must be checked against an unmodified pilot export. |
@@ -112,7 +114,7 @@ The project plan sets Friday 4 December as the supervised-pilot/access target, M
 
 ## Release recommendation
 
-1. Keep this branch as a software-only prehardware release candidate until the new Compose-check workflow succeeds on the branch’s final commit.
+1. Keep this branch as a software-only prehardware release candidate. The lockfile correction and full verification passed on 739677f; physical pilot and calibration gates remain open.
 2. Retain the current golden synthetic fixture for exact pipeline regression.
 3. Add a published-data provenance path before formally importing Best5 or Dataverse records; keep their inferred geometry and unresolved orientation explicit.
 4. Use the first actual native export to validate machine adapter mapping, calibration gates, per-channel acquisition, and GUI/CLI agreement.

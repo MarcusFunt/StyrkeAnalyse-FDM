@@ -318,3 +318,11 @@ Use the full preserved dossier and its source register as research authority; us
 - On Marcus’s Windows host, verified uv.lock is checked out as LF and hashes to 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c. Verified .env.example carries the same value and rendered stage-build Compose configuration with the optional override removed.
 - PASS: fenicsx, exp-reduction, and isotropic-fem all resolve to the canonical 3f0a... lock hash; git diff --check passes.
 - This was a static configuration check only. No image builds or application tests were run. Follow-up GitHub CI for the correction is not yet available at log-entry time.
+
+
+### TEST-20261202-lockhash-ci-001 — Cross-platform release-candidate verification
+
+- Date: 2026-12-02T15:34:45+01:00 (Europe/Copenhagen). Branch: fix/reconcile-prehardware-r4-diagnostics. Tested code/config commit: 739677f3cf32e7e00dd933573d9d90968c009e4b. GitHub Verify run: 46902123726.
+- PASS: all three workflow jobs completed successfully. Linux checks passed, including Compose lockfile defaults, Python tests, lint/format, frontend tests/build, pinned experimental-reduction/isotropic-FEM/CalculiX image builds, four-gate FEM verification, retained M4 evidence, browser/mobile/accessibility checks, runner and GUI image builds, and isolated-stage exercise.
+- PASS: Windows full-package and line-ending regression jobs passed under both core.autocrlf=false and core.autocrlf=true. Each confirmed uv.lock hash consistency with .env.example after applying the repository line-ending attributes.
+- This confirms software/configuration behavior on the tested commit. It does not provide physical flexure data, installed calibration evidence, apparatus qualification, or pilot acceptance. The following commit updates only the review and evidence log to record this result.
