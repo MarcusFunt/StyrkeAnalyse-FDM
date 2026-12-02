@@ -30,7 +30,8 @@ STUDY_PATH = re.compile(r"^/api/studies/([0-9a-f-]{36})$")
 STUDY_ACTION_PATH = re.compile(r"^/api/studies/([0-9a-f-]{36})/(restore|permanent)$")
 RUN_PATH = re.compile(r"^/api/runs/([0-9a-f-]{36})$")
 JOB_PATH = re.compile(r"^/api/jobs/([0-9a-f-]{36})$")
-RUN_REPLAY_PATH = re.compile(r"^/api/runs/([0-9a-f-]{36})/replay$")
+RUN_ACTION_PATH = re.compile(r"^/api/runs/([0-9a-f-]{36})/(replay|retry)$")
+JOB_CANCEL_PATH = re.compile(r"^/api/jobs/([0-9a-f-]{36})/cancel$")
 ARTIFACT_PATH = re.compile(r"^/api/artifacts/([0-9a-f]{64})$")
 DEFAULT_RETENTION_DAYS = 30
 MIN_RETENTION_DAYS = 1
@@ -462,9 +463,12 @@ class GuiRequestHandler(BaseHTTPRequestHandler):
             headers["Content-Type"] = "application/json"
         request = Request(runner_url + path, data=body, headers=headers, method=method)
         try:
-            with urlopen(
-                request, timeout=float(os.environ.get("FDM_RUNNER_TIMEOUT", "180"))
-            ) as response:
+            timeout = (
+                8
+                if path == "/api/runner-status"
+                else float(os.environ.get("FDM_RUNNER_TIMEOUT", "180"))
+            )
+            with urlopen(request, timeout=timeout) as response:
                 runner_status = response.status
                 runner_body = response.read()
                 runner_content_type = response.headers.get(
@@ -540,7 +544,8 @@ class GuiRequestHandler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self) -> None:
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         if path == "/api/health":
             self._send_json(
                 200,
@@ -551,6 +556,9 @@ class GuiRequestHandler(BaseHTTPRequestHandler):
                     "study_storage": "host-backed",
                 },
             )
+            return
+        if path in {"/api/runner-status", "/api/job-history", "/api/flexure/runs"}:
+            self._proxy_runner("GET", path + ("?" + url.query if url.query else ""))
             return
         if path == "/api/retention":
             try:
@@ -773,7 +781,11 @@ class GuiRequestHandler(BaseHTTPRequestHandler):
                     return
             self._send_json(200, {"id": study_id, "revision": revision}, {"ETag": _etag(revision)})
             return
-        if path == "/api/runs" or RUN_REPLAY_PATH.fullmatch(path):
+        if (
+            path in {"/api/runs", "/api/flexure/preflight", "/api/flexure/compare"}
+            or RUN_ACTION_PATH.fullmatch(path)
+            or JOB_CANCEL_PATH.fullmatch(path)
+        ):
             payload = self._read_json_object()
             if payload is None:
                 return

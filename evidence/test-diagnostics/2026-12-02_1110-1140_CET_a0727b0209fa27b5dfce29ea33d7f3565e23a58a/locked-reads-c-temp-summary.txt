@@ -1,0 +1,21 @@
+﻿Full-suite runs with temporary JobStore.get lock, C: temp
+CRLF locked-read 1/10: exit=0, wall=8.87s, result=230 passed, 1 skipped in 8.01s, failures=, pending=
+LF locked-read 1/10: exit=0, wall=8.88s, result=230 passed, 1 skipped in 8.03s, failures=, pending=
+CRLF locked-read 2/10: exit=0, wall=8.71s, result=230 passed, 1 skipped in 7.85s, failures=, pending=
+LF locked-read 2/10: exit=0, wall=8.82s, result=230 passed, 1 skipped in 7.95s, failures=, pending=
+CRLF locked-read 3/10: exit=0, wall=8.97s, result=230 passed, 1 skipped in 8.08s, failures=, pending=
+LF locked-read 3/10: exit=0, wall=9.04s, result=230 passed, 1 skipped in 8.22s, failures=, pending=
+CRLF locked-read 4/10: exit=0, wall=9.07s, result=230 passed, 1 skipped in 8.21s, failures=, pending=
+LF locked-read 4/10: exit=0, wall=8.77s, result=230 passed, 1 skipped in 7.92s, failures=, pending=
+CRLF locked-read 5/10: exit=0, wall=8.97s, result=230 passed, 1 skipped in 8.11s, failures=, pending=
+LF locked-read 5/10: exit=0, wall=8.94s, result=230 passed, 1 skipped in 8.09s, failures=, pending=
+CRLF locked-read 6/10: exit=0, wall=8.89s, result=230 passed, 1 skipped in 8.07s, failures=, pending=
+LF locked-read 6/10: exit=0, wall=8.83s, result=230 passed, 1 skipped in 8.02s, failures=, pending=
+CRLF locked-read 7/10: exit=0, wall=8.90s, result=230 passed, 1 skipped in 8.01s, failures=, pending=
+LF locked-read 7/10: exit=0, wall=8.79s, result=230 passed, 1 skipped in 7.96s, failures=, pending=
+CRLF locked-read 8/10: exit=0, wall=8.98s, result=230 passed, 1 skipped in 8.09s, failures=, pending=
+LF locked-read 8/10: exit=0, wall=8.80s, result=230 passed, 1 skipped in 7.95s, failures=, pending=
+CRLF locked-read 9/10: exit=0, wall=8.87s, result=230 passed, 1 skipped in 8.02s, failures=, pending=
+LF locked-read 9/10: exit=0, wall=8.88s, result=230 passed, 1 skipped in 8.03s, failures=, pending=
+CRLF locked-read 10/10: exit=0, wall=9.38s, result=230 passed, 1 skipped in 8.48s, failures=, pending=
+LF locked-read 10/10: exit=0, wall=8.82s, result=230 passed, 1 skipped in 7.98s, failures=, pending=

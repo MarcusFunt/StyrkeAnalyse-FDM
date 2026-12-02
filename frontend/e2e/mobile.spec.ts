@@ -17,8 +17,8 @@ test.afterEach(async ({ page }) => {
 
 test("mobile navigation and storage fit the viewport and remain accessible", async ({ page }) => {
   await page.goto("/");
-  for (const name of ["Overview", "Data and setup", "Results"]) {
-    await page.getByRole("button", { name }).click();
+  for (const name of ["Overview", "Tensile data and setup", "Tensile results", "Three-point bending"]) {
+    await page.getByRole("button", { name, exact: true }).click();
     const width = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,
       content: document.documentElement.scrollWidth,
@@ -36,7 +36,7 @@ test("mobile navigation and storage fit the viewport and remain accessible", asy
     );
     expect(summary).toEqual([]);
   }
-  await page.getByRole("button", { name: "Open on desktop" }).click();
+  await page.getByRole("button", { name: "Open saved study" }).click();
   await expect(page.getByRole("region", { name: "Desktop study storage" })).toBeVisible();
   const width = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -47,4 +47,20 @@ test("mobile navigation and storage fit the viewport and remain accessible", asy
   await page.waitForTimeout(200);
   const storageA11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(storageA11y.violations.filter((violation) => ["serious", "critical"].includes(violation.impact ?? "")).map((violation) => violation.id)).toEqual([]);
+});
+
+test("narrow flexure results expose trace rows and metric evidence", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/flexure");
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await page.getByRole("button", { name: "Review inputs" }).click();
+  await page.getByRole("button", { name: "Analyze flexure" }).click();
+  const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  const peak = result.getByRole("button", { name: "Observed peak · row 6" });
+  await peak.focus();
+  await page.keyboard.press("Enter");
+  await expect(result.locator("#flex-trace-row-6")).toBeFocused();
+  await expect(result.getByRole("region", { name: /Normalized trace rows/ })).toHaveAttribute("tabindex", "0");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

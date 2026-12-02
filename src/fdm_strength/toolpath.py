@@ -351,9 +351,7 @@ def parse_toolpath(source_bytes: bytes) -> ToolpathModel:
                     )
                 continue
             if len(moves) >= MAX_TOOLPATH_MOVES:
-                raise ValueError(
-                    f"G-code contains more than {MAX_TOOLPATH_MOVES} spatial moves"
-                )
+                raise ValueError(f"G-code contains more than {MAX_TOOLPATH_MOVES} spatial moves")
 
             direction = tuple(component / path_length_mm for component in delta)
             xy_length = math.hypot(delta[0], delta[1])
@@ -368,9 +366,7 @@ def parse_toolpath(source_bytes: bytes) -> ToolpathModel:
                     source_line=source_line,
                     layer_index=layer_index,
                     tool_index=tool_index,
-                    kind="deposition"
-                    if extrusion_delta_mm > _EPSILON_MM
-                    else "travel",
+                    kind="deposition" if extrusion_delta_mm > _EPSILON_MM else "travel",
                     start=ToolpathPoint(x_mm=start[0], y_mm=start[1], z_mm=start[2]),
                     end=ToolpathPoint(x_mm=target[0], y_mm=target[1], z_mm=target[2]),
                     path_length_mm=path_length_mm,

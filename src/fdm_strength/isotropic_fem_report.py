@@ -96,8 +96,7 @@ def _verification_source_hashes() -> dict[str, str]:
 def _solver_source_hashes() -> dict[str, str]:
     repository_root = Path(__file__).resolve().parents[2]
     return {
-        name: _sha256_bytes((repository_root / name).read_bytes())
-        for name in _SOLVER_SOURCE_FILES
+        name: _sha256_bytes((repository_root / name).read_bytes()) for name in _SOLVER_SOURCE_FILES
     }
 
 

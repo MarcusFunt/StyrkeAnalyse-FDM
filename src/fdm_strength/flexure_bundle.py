@@ -21,6 +21,26 @@ def _fingerprints(files: dict[str, bytes]) -> dict:
     }
 
 
+def _reducer_sources() -> dict[str, bytes]:
+    return {
+        "flexure.py": Path(flexure.__file__).read_bytes(),
+        "analytical.py": Path(analytical.__file__).read_bytes(),
+    }
+
+
+def _verify_reducer_sources(recorded: object) -> None:
+    sources = _reducer_sources()
+    if not isinstance(recorded, dict) or recorded.keys() != sources.keys():
+        raise ValueError("flexure bundle reducer source fingerprint mismatch")
+
+    for name, content in sources.items():
+        # A Git checkout may have converted only the Python source line endings.
+        lf = content.replace(b"\r\n", b"\n")
+        variants = (content, lf, lf.replace(b"\n", b"\r\n"))
+        if not any(recorded[name] == _fingerprints({name: variant})[name] for variant in variants):
+            raise ValueError(f"flexure bundle reducer source fingerprint mismatch: {name}")
+
+
 def create_bundle(source: bytes, parameters_bytes: bytes, output_root: Path) -> Path:
     result = reduce_flexure(source, json.loads(parameters_bytes))
     files = {
@@ -32,12 +52,7 @@ def create_bundle(source: bytes, parameters_bytes: bytes, output_root: Path) -> 
         "schema_version": 1,
         "processing_id": result["processing_id"],
         "reducer_version": result["reducer_version"],
-        "reducer_sources": _fingerprints(
-            {
-                "flexure.py": Path(flexure.__file__).read_bytes(),
-                "analytical.py": Path(analytical.__file__).read_bytes(),
-            }
-        ),
+        "reducer_sources": _fingerprints(_reducer_sources()),
         "files": _fingerprints(files),
     }
     output_root.mkdir(parents=True, exist_ok=True)
@@ -57,10 +72,20 @@ def create_bundle(source: bytes, parameters_bytes: bytes, output_root: Path) -> 
                 if not target.is_dir():
                     raise
     replay_bundle(target)
+    if (target / "parameters.json").read_bytes() != parameters_bytes:
+        raise ValueError(
+            "this processing ID is already archived with different original metadata bytes; "
+            "use a separate output directory to preserve both originals"
+        )
     return target
 
 
 def read_bundle(directory: Path) -> tuple[bytes, dict, dict]:
+    source, parameters, result, _ = _read_bundle(directory)
+    return source, parameters, result
+
+
+def _read_bundle(directory: Path) -> tuple[bytes, dict, dict, dict]:
     manifest = json.loads((directory / "manifest.json").read_bytes())
     if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
         raise ValueError("unsupported flexure manifest schema")
@@ -79,17 +104,18 @@ def read_bundle(directory: Path) -> tuple[bytes, dict, dict]:
         manifest.get(field) != result.get(field) for field in ("processing_id", "reducer_version")
     ):
         raise ValueError("flexure manifest does not identify its archived result")
-    return source, parameters, result
+    return source, parameters, result, manifest
 
 
 def replay_bundle(directory: Path) -> dict:
-    source, parameters, result = read_bundle(directory)
+    source, parameters, result, manifest = _read_bundle(directory)
     if result["reducer_version"] != flexure.REDUCER_VERSION:
         raise ValueError(
             f"bundle requires reducer {result['reducer_version']}; "
             f"installed reducer is {flexure.REDUCER_VERSION}. "
             "Use the recorded revision for replay or reduce the archived inputs into a new bundle."
         )
+    _verify_reducer_sources(manifest.get("reducer_sources"))
     replay = reduce_flexure(source, parameters)
     if canonical_json(result) != canonical_json(replay):
         raise ValueError("flexure scientific replay differs from the archived result")

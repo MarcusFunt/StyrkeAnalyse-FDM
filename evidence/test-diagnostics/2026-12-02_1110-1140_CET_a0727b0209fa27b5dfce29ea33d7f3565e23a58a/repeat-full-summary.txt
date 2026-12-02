@@ -1,0 +1,21 @@
+﻿Full-suite repeated EOL diagnostics
+CRLF 1/10: exit=0, wall=9.42s, result=230 passed, 1 skipped in 8.58s, failures=
+CRLF 2/10: exit=0, wall=8.86s, result=230 passed, 1 skipped in 8.05s, failures=
+CRLF 3/10: exit=0, wall=9.69s, result=230 passed, 1 skipped in 8.76s, failures=
+CRLF 4/10: exit=0, wall=8.96s, result=230 passed, 1 skipped in 8.02s, failures=
+CRLF 5/10: exit=0, wall=9.18s, result=230 passed, 1 skipped in 8.17s, failures=
+CRLF 6/10: exit=0, wall=9.18s, result=230 passed, 1 skipped in 8.22s, failures=
+CRLF 7/10: exit=0, wall=9.40s, result=230 passed, 1 skipped in 8.42s, failures=
+CRLF 8/10: exit=0, wall=8.91s, result=230 passed, 1 skipped in 7.98s, failures=
+CRLF 9/10: exit=1, wall=14.28s, result=1 failed, 229 passed, 1 skipped in 13.34s, failures=FAILED tests/test_run_system.py::test_isotropic_fem_runs_as_a_persistent_job_and_replays_saved_request
+CRLF 10/10: exit=0, wall=9.67s, result=230 passed, 1 skipped in 8.70s, failures=
+LF 1/10: exit=0, wall=9.12s, result=230 passed, 1 skipped in 8.18s, failures=
+LF 2/10: exit=0, wall=9.51s, result=230 passed, 1 skipped in 8.57s, failures=
+LF 3/10: exit=0, wall=8.47s, result=230 passed, 1 skipped in 7.51s, failures=
+LF 4/10: exit=0, wall=9.05s, result=230 passed, 1 skipped in 8.15s, failures=
+LF 5/10: exit=0, wall=9.08s, result=230 passed, 1 skipped in 8.15s, failures=
+LF 6/10: exit=0, wall=9.02s, result=230 passed, 1 skipped in 8.10s, failures=
+LF 7/10: exit=0, wall=8.95s, result=230 passed, 1 skipped in 7.96s, failures=
+LF 8/10: exit=0, wall=9.57s, result=230 passed, 1 skipped in 8.61s, failures=
+LF 9/10: exit=0, wall=9.10s, result=230 passed, 1 skipped in 8.11s, failures=
+LF 10/10: exit=0, wall=8.98s, result=230 passed, 1 skipped in 8.08s, failures=

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_FEM_PREVIEW_BYTES,
   loadFemRun,
@@ -178,6 +178,18 @@ describe("FEM Run inspection", () => {
       "mesh.msh", "fields.xdmf", "fields.h5", "field-preview.json", "provenance.json",
     ]);
     expect(detail.provenance.image_digest).toBe(`sha256:${"1".repeat(64)}`);
+  });
+
+  it("verifies FEM artifacts without Web Crypto", async () => {
+    const fixture = await makeFixture();
+    vi.stubGlobal("crypto", { subtle: undefined });
+    try {
+      const detail = await loadFemRun(runId, fixture.fetcher);
+      expect(detail.run.id).toBe(runId);
+      expect(detail.preview?.mesh_sha256).toBe(meshDigest);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps results and declared downloads available when field preview is missing or malformed", async () => {

@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -45,8 +46,10 @@ def test_early_stop_is_an_observed_peak_only(golden):
     assert measured["break_force_n"] is None
 
 
-def test_break_and_conventional_are_independent(golden):
+@pytest.mark.parametrize("line_end", [b"\n", b"\r\n"])
+def test_break_and_conventional_are_independent(golden, line_end):
     source, params = golden
+    source = line_end.join(source.splitlines()) + line_end
     params.pop("peak_event")
     params["window"]["stop_reason"] = "break"
     params["break_event"] = {
@@ -59,11 +62,75 @@ def test_break_and_conventional_are_independent(golden):
     assert values(reduce_flexure(source, params))["break_stress_mpa"] == 72
     params.pop("break_event")
     params["window"].update(loading_end_row=7, stop_reason="conventional_deflection")
-    source = source.replace(b"4,120,3.8,3.8\n5,98,4,4", b"4,80,5,5\n5,100,7,7")
+    source = source.replace(b"4,120,3.8,3.8", b"4,80,5,5").replace(b"5,98,4,4", b"5,100,7,7")
     result = reduce_flexure(source, params)
     assert result["metrics"]["conventional_force_n"]["value"] == 90
     assert result["metrics"]["conventional_force_n"]["rows"] == [6, 7]
     assert values(result)["flexural_strength_mpa"] is None
+
+
+def test_exact_threshold_on_descent_is_not_an_upward_crossing(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params["window"].update(loading_start_row=3, loading_end_row=5)
+    source = b"time_s,force_N,midspan_mm,crosshead_mm\n0,0,0,0\n1,160,7,7\n2,150,6,6\n3,140,5,5\n"
+    assert values(reduce_flexure(source, params))["conventional_force_n"] is None
+
+
+def test_exact_falling_chord_hit_does_not_hide_later_upward_bracket(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params.update(span_mm=60, depth_mm=5)
+    params["window"].update(loading_start_row=3, loading_end_row=8)
+    source = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n"
+        b"0,0,0,0\n1,16,.08,.08\n2,12,.06,.06\n3,8,.04,.04\n"
+        b"4,16,.08,.08\n5,30,.15,.15\n6,60,.30,.30\n"
+    )
+    result = reduce_flexure(source, params)
+    assert result["metrics"]["modulus_mpa"]["value"] == pytest.approx(8640)
+    assert result["metrics"]["modulus_mpa"]["rows"] == [5, 6, 8]
+
+
+def test_falling_touch_at_chord_target_cannot_start_interpolation(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params.update(span_mm=60, depth_mm=5)
+    params["window"].update(loading_start_row=3, loading_end_row=7)
+    source = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n"
+        b"0,0,0,0\n1,16,.08,.08\n2,12,.06,.06\n3,30,.15,.15\n"
+        b"4,60,.30,.30\n5,96,.48,.48\n"
+    )
+    assert values(reduce_flexure(source, params))["modulus_mpa"] is None
+
+
+@pytest.mark.parametrize("method", ["direct", "corrected_crosshead"])
+def test_chord_accuracy_budget_includes_exact_boundary(golden, method):
+    _, params = golden
+    params.pop("peak_event")
+    params.update(span_mm=48, depth_mm=4)
+    params["window"]["loading_end_row"] = 6
+    params["machine"].update(
+        displacement_method=method,
+        displacement_change_accuracy_mm=0.00192,
+    )
+    if method == "corrected_crosshead":
+        params["machine"].update(
+            displacement_change_accuracy_mm=0.00096,
+            compliance_mm_per_n=0.012,
+            compliance_residual_mm=0.00096,
+            compliance_calibration_id="synthetic-reference",
+        )
+    source = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n"
+        b"0,0,0,0\n1,6,.048,.12\n2,18,.144,.36\n3,30,.240,.60\n4,110,.88,2.2\n"
+    )
+    assert values(reduce_flexure(source, params))["modulus_mpa"] == pytest.approx(5400)
+    params["machine"]["displacement_change_accuracy_mm"] += 0.000001
+    assert reduce_flexure(source, params)["metrics"]["modulus_mpa"]["reason"] == (
+        "installed_displacement_error_exceeds_chord_budget"
+    )
 
 
 def test_decimal_comma_native_preamble_and_signed_force_only(golden):
@@ -147,6 +214,43 @@ def test_immutable_bundle_replay_tampering_and_distinct_processing(golden, tmp_p
     (bundle / "source.csv").write_bytes(source + b" ")
     with pytest.raises(ValueError, match="SHA-256"):
         replay_bundle(bundle)
+
+
+def test_bundle_rejects_different_original_sidecar_for_existing_processing_id(golden, tmp_path):
+    source, params = golden
+    exact = json.dumps(params).encode()
+    reformatted = json.dumps(params, indent=2).encode()
+    bundle = create_bundle(source, exact, tmp_path)
+    with pytest.raises(ValueError, match="different original metadata bytes"):
+        create_bundle(source, reformatted, tmp_path)
+    assert (bundle / "parameters.json").read_bytes() == exact
+    assert replay_bundle(bundle) == reduce_flexure(source, params)
+
+
+def test_cli_preserves_exact_native_csv_and_original_parameters_bytes(golden, tmp_path):
+    from typer.testing import CliRunner
+
+    from fdm_strength.cli import app
+
+    source, params = golden
+    source_bytes = b"\r\n".join(source.splitlines()) + b"\r\n"
+    parameter_bytes = json.dumps(params, indent=2).encode("utf-8") + b"\r\n"
+    source_path = tmp_path / "machine-export.csv"
+    parameter_path = tmp_path / "original-parameters.json"
+    output_root = tmp_path / "bundles"
+    source_path.write_bytes(source_bytes)
+    parameter_path.write_bytes(parameter_bytes)
+
+    response = CliRunner().invoke(
+        app,
+        ["flexure", str(source_path), str(parameter_path), str(output_root)],
+    )
+
+    assert response.exit_code == 0, response.output
+    bundle = Path(response.stdout.strip())
+    assert (bundle / "source.csv").read_bytes() == source_bytes
+    assert (bundle / "parameters.json").read_bytes() == parameter_bytes
+    assert replay_bundle(bundle) == reduce_flexure(source_bytes, params)
 
 
 def test_observed_nominal_moment_at_brittle_break_with_calibration(golden):
@@ -300,3 +404,270 @@ def test_single_interpolation_interval_cannot_support_chord(golden):
     metric = reduce_flexure(source, params)["metrics"]["modulus_mpa"]
     assert metric["value"] is None
     assert metric["reason"] == "insufficient_independent_chord_samples"
+
+
+@pytest.mark.parametrize("change", ["wrong_hash", "wrong_size", "missing_module", "missing_map"])
+def test_bundle_replay_rejects_reducer_source_fingerprint_mismatch(golden, tmp_path, change):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    match change:
+        case "wrong_hash":
+            manifest["reducer_sources"]["flexure.py"]["sha256"] = "0" * 64
+        case "wrong_size":
+            manifest["reducer_sources"]["analytical.py"]["bytes"] += 1
+        case "missing_module":
+            del manifest["reducer_sources"]["analytical.py"]
+        case "missing_map":
+            del manifest["reducer_sources"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="reducer source fingerprint mismatch"):
+        replay_bundle(bundle)
+
+
+@pytest.mark.parametrize("ending", [b"\n", b"\r\n"])
+def test_bundle_replay_accepts_lf_and_crlf_checkout_fingerprints(golden, tmp_path, ending):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    source_dir = EXAMPLE.parents[1] / "src/fdm_strength"
+    for filename in ("flexure.py", "analytical.py"):
+        text = (source_dir / filename).read_bytes().replace(b"\r\n", b"\n")
+        content = text.replace(b"\n", ending)
+        manifest["reducer_sources"][filename] = {
+            "sha256": hashlib.sha256(content).hexdigest(),
+            "bytes": len(content),
+        }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert replay_bundle(bundle) == reduce_flexure(source, params)
+
+
+def _reduce_synthetic_points(golden, points, *, loading_start_row=3, peak_event=True):
+    _, original_params = golden
+    params = json.loads(json.dumps(original_params))
+    params.update(span_mm=64, depth_mm=4)
+    params["window"].update(
+        contact_row=2,
+        origin_row=2,
+        loading_start_row=loading_start_row,
+        loading_end_row=1 + len(points),
+        max_gap_s=1.01,
+    )
+    if peak_event:
+        peak_index = max(
+            (index for index, (_, force, _) in enumerate(points) if force is not None),
+            key=lambda index: points[index][1],
+        )
+        params["peak_event"] = {
+            "event_id": "synthetic-peak",
+            "row": 2 + peak_index,
+            "mode": "synthetic force decline",
+            "location": "midspan",
+            "evidence_id": "synthetic-trace",
+        }
+    else:
+        params.pop("peak_event", None)
+    lines = ["time_s,force_N,midspan_mm,crosshead_mm"]
+    for time, force, deflection in points:
+        values = [time, force, deflection, deflection]
+        lines.append(",".join("" if value is None else str(value) for value in values))
+    return reduce_flexure(("\n".join(lines) + "\n").encode(), params)
+
+
+@pytest.mark.parametrize(
+    "name,points,loading_start,reason",
+    [
+        (
+            "first_selected_sample_above_limit_then_reload",
+            [
+                (0, 0, 0),
+                (1, 70, 7),
+                (2, 75, 1),
+                (3, 90, 2),
+                (4, 120, 3),
+                (5, 98, 2.8),
+                (6, 90, 2.5),
+            ],
+            3,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "exceedance_before_selected_window",
+            [
+                (0, 0, 0),
+                (1, 70, 7),
+                (2, 75, 1),
+                (3, 90, 2),
+                (4, 120, 3),
+                (5, 98, 2.8),
+                (6, 90, 2.5),
+            ],
+            4,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "exact_upward_hit_then_reload",
+            [
+                (0, 0, 0),
+                (1, 70, 6),
+                (2, 75, 1),
+                (3, 90, 2),
+                (4, 120, 3),
+                (5, 98, 2.8),
+                (6, 90, 2.5),
+            ],
+            3,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "plateau_at_limit_then_reload",
+            [
+                (0, 0, 0),
+                (1, 70, 6),
+                (2, 75, 6),
+                (3, 80, 1),
+                (4, 90, 2),
+                (5, 120, 3),
+                (6, 98, 2.8),
+                (7, 90, 2.5),
+            ],
+            3,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "downward_exact_touch_after_exceedance",
+            [
+                (0, 0, 0),
+                (1, 70, 7),
+                (2, 75, 6),
+                (3, 80, 1),
+                (4, 90, 2),
+                (5, 120, 3),
+                (6, 98, 2.8),
+                (7, 90, 2.5),
+            ],
+            3,
+            "peak_outside_verified_deflection_limit",
+        ),
+        (
+            "crossing_force_missing",
+            [
+                (0, 0, 0),
+                (1, None, 7),
+                (2, 75, 1),
+                (3, 90, 2),
+                (4, 120, 3),
+                (5, 98, 2.8),
+                (6, 90, 2.5),
+            ],
+            3,
+            "missing_or_interrupted_conventional_samples",
+        ),
+        (
+            "crossing_interval_exceeds_limit",
+            [
+                (0, 0, 0),
+                (2, 70, 7),
+                (3, 75, 1),
+                (4, 90, 2),
+                (5, 120, 3),
+                (6, 98, 2.8),
+                (7, 90, 2.5),
+            ],
+            3,
+            "missing_or_interrupted_conventional_samples",
+        ),
+    ],
+)
+def test_strength_uses_complete_first_limit_history(golden, name, points, loading_start, reason):
+    result = _reduce_synthetic_points(golden, points, loading_start_row=loading_start)
+    assert result["reducer_version"] == "1.2.2"
+    assert result["metrics"]["peak_force_n"]["value"] == 120
+    assert result["metrics"]["peak_force_n"]["rows"][-1] == (
+        2 + max(range(len(points)), key=lambda index: points[index][1] or -1)
+    )
+    assert result["metrics"]["peak_nominal_stress_mpa"]["value"] == 72
+    strength = result["metrics"]["flexural_strength_mpa"]
+    assert strength["value"] is None, name
+    assert strength["reason"] == reason
+
+
+def test_documented_peak_before_first_limit_crossing_remains_eligible(golden):
+    points = [
+        (0, 0, 0),
+        (1, 60, 1),
+        (2, 120, 2),
+        (3, 100, 3),
+        (4, 90, 4),
+        (5, 80, 6),
+    ]
+    result = _reduce_synthetic_points(golden, points)
+    assert result["metrics"]["flexural_strength_mpa"]["value"] == pytest.approx(72)
+    assert result["metrics"]["flexural_strength_mpa"]["rows"] == [4]
+
+
+def test_missing_force_below_limit_keeps_peak_incomplete_reason(golden):
+    source, params = golden
+    params["window"].update(stop_reason="break", loading_end_row=8)
+    params["break_event"] = {
+        "event_id": "missing-force-break",
+        "row": 8,
+        "mode": "synthetic break annotation",
+        "location": "midspan",
+        "evidence_id": "synthetic-trace",
+    }
+    source = source.replace(b"6,90,4.2,4.2", b"6,,4.2,4.2")
+    result = reduce_flexure(source, params)
+    assert result["metrics"]["break_force_n"]["reason"] == "break_row_has_no_valid_force"
+    assert result["metrics"]["flexural_strength_mpa"]["value"] is None
+    assert result["metrics"]["flexural_strength_mpa"]["reason"] == (
+        "incomplete_peak_force_or_deflection"
+    )
+
+
+@pytest.mark.parametrize("filename", ["parameters.json", "result.json"])
+def test_bundle_replay_rejects_tampered_parameters_or_result(golden, tmp_path, filename):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    path = bundle / filename
+    path.write_bytes(path.read_bytes() + b" ")
+
+    with pytest.raises(ValueError, match="SHA-256 or size mismatch"):
+        replay_bundle(bundle)
+
+
+def test_bundle_replay_rejects_corrupted_manifest(golden, tmp_path):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    (bundle / "manifest.json").write_bytes(b"{")
+
+    with pytest.raises(json.JSONDecodeError):
+        replay_bundle(bundle)
+
+
+def test_bundle_replay_rejects_legacy_reducer_without_migration(golden, tmp_path):
+    source, params = golden
+    bundle = create_bundle(source, json.dumps(params).encode(), tmp_path)
+    manifest_path = bundle / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    result_path = bundle / "result.json"
+    result = json.loads(result_path.read_bytes())
+
+    # Exercise the compatibility guard with a self-consistent test bundle.
+    # This is not a historical 1.2.1 archive or evidence of pinned replay.
+    result["reducer_version"] = "1.2.1"
+    result_bytes = json.dumps(result, sort_keys=True, separators=(",", ":")).encode()
+    result_path.write_bytes(result_bytes)
+    manifest["reducer_version"] = "1.2.1"
+    manifest["files"]["result.json"] = {
+        "sha256": hashlib.sha256(result_bytes).hexdigest(),
+        "bytes": len(result_bytes),
+    }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="bundle requires reducer 1.2.1"):
+        replay_bundle(bundle)

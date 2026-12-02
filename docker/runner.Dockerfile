@@ -22,11 +22,14 @@ RUN groupadd --system --gid 10001 runner \
 COPY src/fdm_strength/__init__.py /app/src/fdm_strength/__init__.py
 COPY src/fdm_strength/analytical.py /app/src/fdm_strength/analytical.py
 COPY src/fdm_strength/flexure.py /app/src/fdm_strength/flexure.py
+COPY src/fdm_strength/flexure_bundle.py /app/src/fdm_strength/flexure_bundle.py
+COPY src/fdm_strength/flexure_campaign.py /app/src/fdm_strength/flexure_campaign.py
 COPY src/fdm_strength/run_models.py /app/src/fdm_strength/run_models.py
 COPY src/fdm_strength/run_jobs.py /app/src/fdm_strength/run_jobs.py
 COPY src/fdm_strength/run_store.py /app/src/fdm_strength/run_store.py
 COPY src/fdm_strength/runner.py /app/src/fdm_strength/runner.py
 COPY src/fdm_strength/runner_service.py /app/src/fdm_strength/runner_service.py
+COPY src/fdm_strength/workbench.py /app/src/fdm_strength/workbench.py
 COPY src/fdm_strength/provenance.py /app/src/fdm_strength/provenance.py
 COPY src/fdm_strength/study_models.py /app/src/fdm_strength/study_models.py
 COPY src/fdm_strength/stage_contract.py /app/src/fdm_strength/stage_contract.py

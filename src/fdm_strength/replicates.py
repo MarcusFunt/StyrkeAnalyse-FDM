@@ -49,9 +49,14 @@ def _finite_point_value(point: dict[str, Any], key: str) -> float:
     return float(value)
 
 
+def _at_strain_boundary(value: float, target: float) -> bool:
+    """Treat only binary-rounding-scale differences as an exact strain boundary."""
+    return value >= target or math.isclose(value, target, rel_tol=1e-12, abs_tol=0.0)
+
+
 def _interpolate_at(target: float, strains: list[float], stresses: list[float]) -> float | None:
     for index, strain in enumerate(strains):
-        if strain == target:
+        if math.isclose(strain, target, rel_tol=1e-12, abs_tol=0.0):
             return stresses[index]
         if index == 0:
             continue
@@ -161,7 +166,10 @@ def reduce_tensile_modulus(
             return _ineligible(specimen_id, str(error), sensor, correction_method)
 
     lower, upper = MODULUS_STRAIN_WINDOW
-    end = next((i + 1 for i, strain in enumerate(strains) if strain >= upper), len(strains))
+    end = next(
+        (i + 1 for i, strain in enumerate(strains) if _at_strain_boundary(strain, upper)),
+        len(strains),
+    )
     strains, stresses = strains[:end], stresses[:end]
     if any(current < previous for previous, current in zip(strains, strains[1:])):
         return _ineligible(

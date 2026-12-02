@@ -8,6 +8,7 @@ import io
 import json
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from math import isclose, isfinite
 from typing import Annotated, Literal
 
@@ -15,9 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.2.0"
+REDUCER_VERSION = "1.2.2"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
+CHORD_STRAINS = (0.0005, 0.0025)
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=256)]
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Nonnegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -292,17 +294,22 @@ def _crossing(trace: list[dict], target: float) -> tuple[int, float, tuple[int, 
     """Return the first observed upward crossing and its original source rows."""
     for i, point in enumerate(trace):
         d = point["deflection_mm"]
-        if d is None or point["force_n"] is None or point["time_s"] is None:
+        if not i or d is None or point["force_n"] is None or point["time_s"] is None:
+            continue
+        previous = trace[i - 1]
+        before = previous["deflection_mm"]
+        if (
+            before is None
+            or before >= min(d, target)
+            or isclose(before, target, rel_tol=1e-12, abs_tol=1e-12)
+        ):
             continue
         if isclose(d, target, rel_tol=1e-12, abs_tol=1e-12):
             return i, point["force_n"], (point["row"],)
-        if d > target and i:
-            previous = trace[i - 1]
-            before = previous["deflection_mm"]
-            force = previous["force_n"]
-            if before is not None and force is not None and before < target:
-                value = force + (point["force_n"] - force) * (target - before) / (d - before)
-                return i, value, (previous["row"], point["row"])
+        force = previous["force_n"]
+        if d > target and force is not None:
+            value = force + (point["force_n"] - force) * (target - before) / (d - before)
+            return i, value, (previous["row"], point["row"])
     return None
 
 
@@ -424,13 +431,46 @@ def _measure_chord(
 ) -> str | None:
     d1, d2 = targets
     first, last = (_crossing(trace, d) for d in targets)
-    if first is None or last is None or last[0] < first[0]:
+    window, machine = settings.window, settings.machine
+    if first is None:
+        candidate = next(
+            (
+                index
+                for index, point in enumerate(trace)
+                if point["deflection_mm"] is not None and point["deflection_mm"] >= d1
+            ),
+            None,
+        )
+        if candidate is not None and _gap(
+            trace[: candidate + 1], window.max_gap_s, deflection=True
+        ):
+            return "missing_or_interrupted_chord_samples"
+        return "chord_not_covered"
+    if last is None:
+        candidate = next(
+            (
+                index
+                for index, point in enumerate(trace)
+                if point["deflection_mm"] is not None and point["deflection_mm"] >= d2
+            ),
+            None,
+        )
+        if candidate is not None and _gap(
+            trace[: candidate + 1], window.max_gap_s, deflection=True
+        ):
+            return "missing_or_interrupted_chord_samples"
+        return "chord_not_covered"
+    if last[0] < first[0]:
         return "chord_not_covered"
     start, f1, rows1 = first
     end, f2, rows2 = last
-    support = trace[start - (len(rows1) - 1) : end + 1]
-    window, machine = settings.window, settings.machine
-    if _gap(support, window.max_gap_s, deflection=True):
+    # The crossing index points at its current sample for both exact and
+    # interpolated hits. Always retain its predecessor for validation, while
+    # keeping the metric row references limited to the reported crossing rows.
+    support = trace[max(0, start - 1) : end + 1]
+    if _gap(trace[: start + 1], window.max_gap_s, deflection=True) or _gap(
+        support, window.max_gap_s, deflection=True
+    ):
         return "missing_or_interrupted_chord_samples"
     # Check acquisition order over the chord itself. A later unload is irrelevant.
     highest = support[0]["deflection_mm"]
@@ -441,7 +481,13 @@ def _measure_chord(
         highest = max(highest, d)
     if f2 <= f1:
         return "nonpositive_chord"
-    if not all(_within_force_range(point["force_n"], settings) for point in support):
+    crossing_rows = set(rows1 + rows2)
+    force_evidence = [
+        point
+        for point in support
+        if point["row"] in crossing_rows or d1 <= point["deflection_mm"] <= d2
+    ]
+    if not all(_within_force_range(point["force_n"], settings) for point in force_evidence):
         return "chord_force_outside_verified_range"
     interior = [point for point in support if d1 + 1e-12 < point["deflection_mm"] < d2 - 1e-12]
     if not interior:
@@ -451,8 +497,14 @@ def _measure_chord(
     if error is None and settings.source_origin == "laboratory":
         return "missing_installed_displacement_accuracy"
     if error is not None:
-        error += machine.compliance_residual_mm or 0
-        if error > span * window.max_chord_error_fraction:
+        # Compare as declared decimal measurements. Subtracting the binary
+        # chord targets can round the inclusive boundary down.
+        total_error = Decimal(str(error)) + Decimal(str(machine.compliance_residual_mm or 0))
+        length = Decimal(str(settings.span_mm))
+        depth = Decimal(str(settings.depth_mm))
+        error_fraction = Decimal(str(window.max_chord_error_fraction))
+        low_strain, high_strain = (Decimal(str(strain)) for strain in CHORD_STRAINS)
+        if total_error * 6 * depth > (high_strain - low_strain) * length**2 * error_fraction:
             return "installed_displacement_error_exceeds_chord_budget"
     slope = (f2 - f1) / span
     for point in support:
@@ -492,27 +544,66 @@ def _record_force(
 
 def _qualify_peak(
     loading: list[dict],
+    history: list[dict],
     settings: FlexureParameters,
     conventional_mm: float,
-    conventional: tuple | None,
 ) -> dict:
     window, event = settings.window, settings.break_event
     if window.stop_reason == "unload":
         return _result_metric("MPa", reason="material_peak_not_confirmed")
-    # The first crossing's upper bracket may lie beyond the conventional limit.
-    eligible = loading if conventional is None else loading[: conventional[0] + 1]
+
+    observed = [
+        point
+        for point in loading
+        if (point["force_n"] is not None and point["time_s"] is not None and point["force_n"] >= 0)
+    ]
+    candidate = max(observed, key=lambda point: point["force_n"], default=None)
+    if candidate is None or candidate["deflection_mm"] is None:
+        return _result_metric("MPa", reason="incomplete_peak_force_or_deflection")
+
+    # Establish the first limit crossing from the declared origin, not from the
+    # user-selected loading slice. Missing or sparse samples cannot prove that
+    # no earlier exceedance occurred.
+    crossing = _crossing(history, conventional_mm)
+    if crossing is None:
+        coordinates_missing = any(
+            point["time_s"] is None or point["deflection_mm"] is None for point in history
+        )
+        sampling_gap = any(
+            left["time_s"] is not None
+            and right["time_s"] is not None
+            and right["time_s"] - left["time_s"] > window.max_gap_s
+            for left, right in zip(history, history[1:])
+        )
+        limit_reached = any(
+            point["deflection_mm"] is not None and point["deflection_mm"] >= conventional_mm - 1e-12
+            for point in history
+        )
+        force_gap_near_limit = limit_reached and _gap(history, window.max_gap_s, deflection=True)
+        if coordinates_missing or sampling_gap or force_gap_near_limit:
+            return _result_metric("MPa", reason="missing_or_interrupted_conventional_samples")
+        limit_row = None
+    else:
+        crossing_index = crossing[0]
+        if _gap(history[: crossing_index + 1], window.max_gap_s, deflection=True):
+            return _result_metric("MPa", reason="missing_or_interrupted_conventional_samples")
+        limit_row = history[crossing_index]["row"]
+
+    force, row = candidate["force_n"], candidate["row"]
+    if (
+        (limit_row is not None and row > limit_row)
+        or candidate["deflection_mm"] < 0
+        or candidate["deflection_mm"] > conventional_mm + 1e-12
+    ):
+        return _result_metric("MPa", reason="peak_outside_verified_deflection_limit")
+
+    # Evidence after the limit is not needed to qualify a peak that occurred
+    # before it. Keep the existing gap and event rules through the first limit
+    # bracket, or through the selected window when no limit was reached.
+    qualification_end = limit_row or (loading[-1]["row"] if loading else row)
+    eligible = [point for point in loading if point["row"] <= qualification_end]
     if _gap(eligible, window.max_gap_s, deflection=True):
         return _result_metric("MPa", reason="incomplete_peak_force_or_deflection")
-    if conventional is not None:
-        eligible = (
-            eligible[: conventional[0]]
-            if eligible[-1]["deflection_mm"] > conventional_mm + 1e-12
-            else eligible
-        )
-    candidate = max(eligible, key=lambda point: point["force_n"], default=None)
-    if candidate is None or not 0 <= candidate["deflection_mm"] <= conventional_mm + 1e-12:
-        return _result_metric("MPa", reason="peak_outside_verified_deflection_limit")
-    force, row = candidate["force_n"], candidate["row"]
     if force <= 0 or not _within_force_range(force, settings):
         return _result_metric("MPa", reason="peak_force_outside_verified_range")
     if settings.source_origin == "laboratory" and not settings.machine.sampling_evidence_id:
@@ -530,8 +621,9 @@ def _qualify_peak(
     )
     documented_break = (
         event is not None
+        and bool(eligible)
         and eligible[-1]["row"] == event.row
-        and (_within_force_range(eligible[-1]["force_n"], settings))
+        and _within_force_range(eligible[-1]["force_n"], settings)
     )
     if not (documented_drop or documented_break):
         return _result_metric("MPa", reason="material_peak_not_confirmed")
@@ -544,6 +636,7 @@ def _qualify_peak(
 def _endpoints(
     loading: list[dict],
     material_loading: list[dict],
+    strength_history: list[dict],
     settings: FlexureParameters,
     metrics: dict,
     conventional_mm: float,
@@ -598,7 +691,7 @@ def _endpoints(
         for key in ("conventional_force_n", "conventional_stress_mpa", "conventional_moment_n_mm"):
             metrics[key]["reason"] = conventional_reason
     strength = (
-        _qualify_peak(material_loading, settings, conventional_mm, conventional)
+        _qualify_peak(material_loading, strength_history, settings, conventional_mm)
         if deflection_verified
         else _result_metric("MPa", reason=displacement_status or "endpoint_deflection_unverified")
     )
@@ -624,7 +717,7 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
         if window.loading_start_row <= point["row"] <= window.loading_end_row
     ]
     chord_targets = tuple(
-        strain * settings.span_mm**2 / (6 * settings.depth_mm) for strain in (0.0005, 0.0025)
+        strain * settings.span_mm**2 / (6 * settings.depth_mm) for strain in CHORD_STRAINS
     )
     conventional_mm = 1.5 * settings.depth_mm
     metrics = {
@@ -641,8 +734,17 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
     else:
         material_end = settings.break_event.row if settings.break_event else window.loading_end_row
         material_loading = [point for point in loading if point["row"] <= material_end]
+        strength_history = [
+            point for point in trace if window.origin_row <= point["row"] <= material_end
+        ]
         endpoints = _endpoints(
-            loading, material_loading, settings, metrics, conventional_mm, displacement_status
+            loading,
+            material_loading,
+            strength_history,
+            settings,
+            metrics,
+            conventional_mm,
+            displacement_status,
         )
         _chord(material_loading, settings, chord_targets, displacement_status, metrics)
     metadata = settings.model_dump(mode="json")

@@ -1,0 +1,200 @@
+import { draftValue, editDraft, isRecord, numberLabel, parseEntryNumber, type Draft } from "./lib/flexure";
+import type { FieldIssue } from "./lib/runnerClient";
+
+type Field = {
+  path: string;
+  label: string;
+  kind?: "number" | "integer" | "boolean";
+  choices?: readonly string[];
+  optional?: boolean;
+};
+
+const field = (path: string, label: string, details?: Omit<Field, "path" | "label">): Field => ({ path, label, ...details });
+const decimal = (path: string, label: string, optional = false) => field(path, label, { kind: "number", optional });
+const integer = (path: string, label: string, optional = false) => field(path, label, { kind: "integer", optional });
+const select = (path: string, label: string, choices: readonly string[]) => field(path, label, { choices });
+const optional = (path: string, label: string) => field(path, label, { optional: true });
+
+const identity = [
+  select("source_origin", "Data origin", ["laboratory", "synthetic"]),
+  field("campaign_id", "Campaign ID"), field("configuration_id", "Configuration ID"),
+  field("specimen_id", "Specimen ID"), field("specimen_record_id", "Specimen record ID"),
+  field("raw_run_id", "Native test ID"), field("print_run_id", "Print batch ID"),
+  select("orientation", "Build orientation", ["flat", "upright"]),
+  select("profile", "Specimen profile", ["dense", "sparse", "span_diagnostic"]),
+  field("protocol_id", "Protocol ID"), field("protocol_version", "Protocol version"),
+];
+const geometry = [
+  decimal("span_mm", "Measured support span (mm)"), decimal("width_mm", "Measured width (mm)"),
+  decimal("depth_mm", "Measured depth (mm)"), decimal("rate_mm_min", "Test rate (mm/min)"),
+];
+const mapping = [
+  select("csv.encoding", "Text encoding", ["utf-8-sig", "cp1252"]),
+  select("csv.delimiter", "CSV delimiter", [",", ";", "\t"]),
+  select("csv.decimal", "CSV decimal mark", [".", ","]),
+  integer("csv.header_line", "Header source row"),
+  field("csv.time_column", "Time column"), select("csv.time_unit", "Time unit", ["s", "ms"]),
+  field("csv.force_column", "Force column"), select("csv.force_unit", "Force unit", ["N", "kN"]),
+  select("csv.compression", "Compression sign", ["positive", "negative"]),
+  optional("csv.direct_column", "Midspan displacement column"),
+  optional("csv.crosshead_column", "Crosshead displacement column"),
+  select("csv.displacement_unit", "Displacement unit", ["mm", "um", "cm"]),
+  select("csv.downward", "Downward displacement sign", ["positive", "negative"]),
+];
+const windowFields = [
+  integer("window.contact_row", "Contact source row"), integer("window.origin_row", "Origin source row"),
+  integer("window.loading_start_row", "First loading source row"), integer("window.loading_end_row", "Last loading source row"),
+  integer("window.tare_row", "Electronic tare source row", true),
+  select("window.stop_reason", "Stop reason", ["break", "conventional_deflection", "operator_stop",
+    "travel_limit", "force_limit", "unload", "acquisition_ended", "rig_fault"]),
+  decimal("window.max_gap_s", "Maximum sample gap (s)"), decimal("window.force_drop_n", "Force drop threshold (N)"),
+  decimal("window.displacement_tolerance_mm", "Displacement reversal tolerance (mm)", true),
+  decimal("window.max_chord_residual_fraction", "Maximum chord residual fraction"),
+  decimal("window.max_chord_error_fraction", "Maximum chord error fraction"),
+  decimal("window.toe_offset_mm", "Toe correction offset (mm)", true),
+  optional("window.toe_method", "Toe correction method"),
+];
+const instrumentation = [
+  field("machine.instrument_id", "Instrument ID"), field("machine.fixture_id", "Fixture ID"),
+  select("machine.displacement_method", "Displacement method", ["direct", "corrected_crosshead", "force_only"]),
+  field("machine.displacement_reference", "Displacement reference"),
+  optional("machine.force_calibration_id", "Force calibration reference"),
+  decimal("machine.force_min_n", "Verified minimum force (N)", true),
+  decimal("machine.force_max_n", "Verified maximum force (N)", true),
+  optional("machine.displacement_calibration_id", "Displacement calibration reference"),
+  decimal("machine.displacement_change_accuracy_mm", "Installed displacement change accuracy (mm)", true),
+  field("machine.endpoint_deflection_verified", "Endpoint deflection verified", { kind: "boolean", optional: true }),
+  optional("machine.compliance_calibration_id", "Compliance calibration reference"),
+  decimal("machine.compliance_mm_per_n", "Fixture compliance (mm/N)", true),
+  decimal("machine.compliance_residual_mm", "Fixture compliance residual (mm)", true),
+  decimal("machine.sample_rate_hz", "Sample rate (Hz)", true),
+  optional("machine.filter_description", "Filter description"),
+  optional("machine.sampling_evidence_id", "Sampling evidence reference"),
+];
+const materialEvents = (key: string) => [
+  field(key + ".event_id", "Event ID"), integer(key + ".row", "Event source row"),
+  field(key + ".mode", "Failure mode"), field(key + ".location", "Failure location"),
+  field(key + ".evidence_id", "Evidence reference"),
+];
+const groups = [
+  { title: "Specimen and protocol", fields: identity },
+  { title: "Measured geometry", fields: geometry },
+  { title: "Map the native channels", fields: mapping },
+  { title: "Declare the loading window", fields: windowFields },
+  { title: "Instrument, fixture and evidence", fields: instrumentation },
+];
+
+export function canonicalizeDraft(draft: Draft): { metadata: Draft; issues: FieldIssue[] } {
+  let metadata = draft;
+  const issues: FieldIssue[] = [];
+  const activeFields = [
+    ...groups.flatMap((group) => group.fields),
+    ...(["peak_event", "break_event"].flatMap((key) => isRecord(draft[key]) ? materialEvents(key) : [])),
+  ];
+  for (const spec of activeFields) {
+    const raw = draftValue(draft, spec.path);
+    if (typeof raw !== "string" || (spec.kind !== "number" && spec.kind !== "integer")) continue;
+    if (!raw.trim() && spec.optional) {
+      metadata = editDraft(metadata, spec.path, undefined);
+      continue;
+    }
+    const value = parseEntryNumber(raw);
+    if (value === undefined || spec.kind === "integer" && !Number.isSafeInteger(value)) {
+      issues.push({ field: spec.path, message: spec.label + " requires a valid " + (spec.kind === "integer" ? "whole number." : "number.") });
+      continue;
+    }
+    metadata = editDraft(metadata, spec.path, value);
+  }
+  return { metadata, issues };
+}
+
+export function fieldId(path: string): string {
+  return "flex-" + path.replaceAll(".", "-");
+}
+
+function optionLabel(value: string) {
+  return ({ "\t": "Tab", ",": "Comma (,)", ";": "Semicolon (;)", ".": "Dot (.)",
+    "utf-8-sig": "UTF-8 (optional BOM)", cp1252: "Windows-1252", direct: "Direct midspan",
+    corrected_crosshead: "Compliance-corrected crosshead", force_only: "Force only",
+  } as Record<string, string>)[value] ?? value.replaceAll("_", " ");
+}
+
+function FieldList({ specs, draft, issues, onEdit }: {
+  specs: Field[]; draft: Draft; issues: FieldIssue[]; onEdit: (path: string, value: unknown) => void;
+}) {
+  return <div className="flex-field-grid">{specs.map(({ path, label, kind, choices, optional: allowEmpty }) => {
+    const id = fieldId(path);
+    const problem = issues.find((item) => item.field === path);
+    const value = draftValue(draft, path);
+    const state = { id, "aria-invalid": problem ? true : undefined, "aria-describedby": problem ? id + "-error" : undefined };
+    const text = typeof value === "number" || typeof value === "string" ? String(value) : "";
+    return <label className="field" key={path} htmlFor={id}>
+      <span>{label}{allowEmpty ? <small> optional</small> : null}</span>
+      {choices ? <select {...state} value={text} onChange={(event) => onEdit(path, event.target.value)}>
+        {!text && <option value="">Choose…</option>}
+        {text && !choices.includes(text) && <option value={text}>{text}</option>}
+        {choices.map((choice) => <option key={choice} value={choice}>{optionLabel(choice)}</option>)}
+      </select> : kind === "boolean" ? <input {...state} type="checkbox" checked={value === true}
+        onChange={(event) => onEdit(path, event.target.checked)} />
+        : <input {...state} value={text} inputMode={kind === "number" ? "decimal" : kind === "integer" ? "numeric" : undefined}
+          onChange={(event) => onEdit(path, allowEmpty && !event.target.value && !kind ? null : event.target.value)} />}
+      {problem && <small className="flex-field-error" id={id + "-error"}>{problem.message}</small>}
+    </label>;
+  })}</div>;
+}
+
+export function GeometryReview({ draft }: { draft: Draft }) {
+  const dimension = (key: string) => {
+    const value = draft[key];
+    return numberLabel(typeof value === "number" ? value : typeof value === "string" ? parseEntryNumber(value) : null);
+  };
+  return <figure className="flex-geometry">
+    <svg viewBox="0 0 360 122" role="img" aria-label="Three-point bending setup with two supports, a centered load and support-relative midspan displacement">
+      <path d="M37 54h286v12H37z" fill="#dbe9eb" stroke="#146269" strokeWidth="2" />
+      <path d="M70 69l-12 20h24zM290 69l-12 20h24z" fill="#365760" />
+      <path d="M180 15v31m-6-8 6 8 6-8" fill="none" stroke="#146269" strokeWidth="3" />
+      <path d="M70 99v13m0-7h220m0-6v13" stroke="#516976" />
+      <text x="192" y="23">Load / midspan</text>
+      <text x="123" y="98">Support span</text>
+    </svg>
+    <figcaption>Span {dimension("span_mm")} mm · Width {dimension("width_mm")} mm · Depth {dimension("depth_mm")} mm
+      {typeof draftValue(draft, "machine.displacement_reference") === "string" && <span>Displacement reference · {String(draftValue(draft, "machine.displacement_reference"))}</span>}
+    </figcaption>
+  </figure>;
+}
+
+export function EvidenceReview({ draft }: { draft: Draft }) {
+  const items = [
+    ["Instrument", "machine.instrument_id"], ["Fixture", "machine.fixture_id"],
+    ["Force calibration", "machine.force_calibration_id"], ["Displacement calibration", "machine.displacement_calibration_id"],
+    ["Compliance calibration", "machine.compliance_calibration_id"], ["Sampling", "machine.sampling_evidence_id"],
+  ];
+  return <dl className="flex-evidence">{items.map(([label, path]) => {
+    const value = draftValue(draft, path);
+    return <div key={path}><dt>{label}</dt><dd>{typeof value === "string" && value.trim() ? value : "No reference supplied"}</dd></div>;
+  })}</dl>;
+}
+
+export default function FlexureSetup({ draft, issues, disabled, onEdit }: {
+  draft: Draft; issues: FieldIssue[]; disabled: boolean; onEdit: (path: string, value: unknown) => void;
+}) {
+  return <fieldset className="flex-setup-fields" disabled={disabled}>
+    <legend>Configure the test metadata</legend>
+    {groups.map(({ title, fields }) => <details key={title} open={fields === identity || undefined}>
+      <summary>{title}</summary>
+      {fields === geometry && <GeometryReview draft={draft} />}
+      {fields === mapping && <p>Use the exact headings and signs in your machine export. Source rows start at 1 and include the header and any preamble.</p>}
+      {fields === instrumentation && <p>Record references to existing evidence for this configuration. The reducer determines which metrics the evidence supports.</p>}
+      <FieldList specs={fields} draft={draft} issues={issues} onEdit={onEdit} />
+    </details>)}
+    <details>
+      <summary>Documented events and exclusions</summary>
+      <p>Record the source row and evidence only for events documented during the test.</p>
+      {(["peak_event", "break_event"] as const).map((key) => <div key={key} className="flex-event">
+        <label><input type="checkbox" checked={isRecord(draft[key])} onChange={(event) => onEdit(key, event.target.checked ? {} : null)} /> {key === "peak_event" ? "Documented material peak" : "Documented break"}</label>
+        {isRecord(draft[key]) && <FieldList specs={materialEvents(key)} draft={draft} issues={issues} onEdit={onEdit} />}
+      </div>)}
+      <FieldList specs={[optional("exclusion_reason", "Exclusion reason")]} draft={draft} issues={issues} onEdit={onEdit} />
+    </details>
+  </fieldset>;
+}

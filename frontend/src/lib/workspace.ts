@@ -112,6 +112,7 @@ export interface StudyWorkspace {
   revision?: number;
   saved_at?: string;
   study_name: string;
+  flexure_run_ids?: string[];
   campaign: {
     id: string;
     name: string;
@@ -132,7 +133,7 @@ export interface StudyWorkspace {
 
 const sensorSources: SensorSource[] = ["unknown", "extensometer", "crosshead", "clip_gauge", "dic", "other"];
 const complianceMethods: ComplianceMethod[] = ["unknown", "not_required", "machine_compliance", "other"];
-const topLevelKeys = ["format", "version", "id", "revision", "saved_at", "study_name", "campaign", "specimens"];
+const topLevelKeys = ["format", "version", "id", "revision", "saved_at", "study_name", "campaign", "specimens", "flexure_run_ids"];
 const legacyTopLevelKeys = ["format", "version", "id", "revision", "saved_at", "analysis_time", "study_name", "source_file_name", "columns", "rows", "settings", "result"];
 const campaignKeys = ["id", "name", "reduction_run_id", "notes", "created_at", "configurations"];
 const configurationKeys = [
@@ -341,6 +342,12 @@ function parseV2(value: Record<string, unknown>): StudyWorkspace {
     throw new Error("This is not a supported StyrkeAnalyse study workspace.");
   }
   const campaign = value.campaign;
+  const flexureIds = value.flexure_run_ids;
+  if (flexureIds !== undefined && (!Array.isArray(flexureIds) || flexureIds.length > 250 ||
+      flexureIds.some((id) => typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) ||
+      new Set(flexureIds).size !== flexureIds.length)) {
+    throw new Error("The workspace has invalid flexure run links.");
+  }
   onlyKeys(campaign, campaignKeys, "campaign");
   if (
     typeof campaign.id !== "string" || !campaign.id || typeof campaign.name !== "string" ||
@@ -601,6 +608,7 @@ function parseV2(value: Record<string, unknown>): StudyWorkspace {
     revision: value.revision as number | undefined,
     saved_at: (value.saved_at ?? undefined) as string | undefined,
     study_name: value.study_name,
+    ...(Array.isArray(flexureIds) && flexureIds.length > 0 ? { flexure_run_ids: flexureIds as string[] } : {}),
     campaign: {
       id: campaign.id,
       name: campaign.name,

@@ -1,3 +1,5 @@
+import { sha256Hex } from "./sha256";
+
 export const MAX_FEM_PREVIEW_BYTES = 16 * 1024 * 1024;
 const MAX_FEM_METADATA_BYTES = 4 * 1024 * 1024;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -198,8 +200,7 @@ async function artifactBytes(
 }
 
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes.slice().buffer as ArrayBuffer);
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return sha256Hex(bytes);
 }
 
 function parseJsonBytes(bytes: Uint8Array, label: string): unknown {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { clearBrowserTestStudies } from "./helpers";
@@ -37,7 +38,7 @@ async function waitForJob(request: APIRequestContext, jobId: string): Promise<an
 }
 
 async function importFixture(page: Page): Promise<void> {
-  await page.getByRole("button", { name: "Data and setup" }).click();
+  await page.getByRole("button", { name: "Tensile data and setup", exact: true }).click();
   await page.locator('input[accept=".csv,.tsv,text/csv,text/tab-separated-values"]').setInputFiles({
     name: "modulus.csv",
     mimeType: "text/csv",
@@ -65,13 +66,35 @@ async function expectNoSeriousA11yViolations(page: Page): Promise<void> {
   expect(summary).toEqual([]);
 }
 
+test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page }) => {
+  // Plain HTTP on a LAN lacks randomUUID and subtle but retains getRandomValues.
+  await page.addInitScript(() => {
+    Object.defineProperty(window.crypto, "randomUUID", { value: undefined, configurable: true });
+    Object.defineProperty(window.crypto, "subtle", { value: undefined, configurable: true });
+  });
+
+  await page.goto("/");
+  expect(await page.evaluate(() => [typeof window.crypto.randomUUID, typeof window.crypto.subtle])).toEqual(["undefined", "undefined"]);
+  await expect(page.getByRole("heading", { name: "Study overview" })).toBeVisible();
+  await page.getByRole("button", { name: "Three-point bending", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Three-point bending", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await page.getByRole("button", { name: "Review inputs" }).click();
+  await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+  await page.getByRole("button", { name: "Analyze flexure" }).click();
+  const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  await expect(result.locator(".flex-summary").getByText("120 N", { exact: true })).toBeVisible();
+  await expect(result.locator(".flex-summary").getByText("72 MPa", { exact: true })).toBeVisible();
+});
+
 test("import, analyse, save, reload, and check accessibility", async ({ page, request }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Study overview" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 
   await importFixture(page);
-  await expect(page.getByRole("heading", { name: "Ready to analyse" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ready to analyze" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 
   await page.getByRole("button", { name: "Run tensile baseline" }).click();
@@ -103,8 +126,8 @@ test("import, analyse, save, reload, and check accessibility", async ({ page, re
   expect(campaignRun.upstream_run_ids).toEqual([tensileRun.id]);
   await expectNoSeriousA11yViolations(page);
 
-  await page.getByRole("button", { name: "Save on desktop" }).click();
-  await page.getByRole("button", { name: "Open on desktop" }).click();
+  await page.getByRole("button", { name: "Save study on host" }).click();
+  await page.getByRole("button", { name: "Open saved study" }).click();
   await expect(page.getByRole("region", { name: "Desktop study storage" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
   const savedStudies = (await (await request.get("/api/studies")).json()).studies as Array<{ id: string }>;
@@ -114,7 +137,7 @@ test("import, analyse, save, reload, and check accessibility", async ({ page, re
   const savedStudy = page.locator(".desktop-study-open").first();
   await expect(savedStudy).toContainText("modulus.csv");
   await savedStudy.click();
-  await page.getByRole("button", { name: "Results" }).click();
+  await page.getByRole("button", { name: "Tensile results", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Results explorer" })).toBeVisible();
 });
 
@@ -123,10 +146,10 @@ test("save conflicts preserve the draft and allow a copy", async ({ page, reques
   await importFixture(page);
   await page.getByRole("button", { name: "Overview" }).click();
   await page.getByLabel("Study name").fill("Conflict baseline");
-  await page.getByRole("button", { name: "Save on desktop" }).click();
+  await page.getByRole("button", { name: "Save study on host" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Study saved on the desktop" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Open on desktop" }).click();
+  await page.getByRole("button", { name: "Open saved study" }).click();
   await page.locator(".desktop-study-open").filter({ hasText: "Conflict baseline" }).click();
   await page.getByLabel("Study name").fill("Second device draft");
   const indexResponse = await request.get("/api/studies");
@@ -143,7 +166,7 @@ test("save conflicts preserve the draft and allow a copy", async ({ page, reques
   });
   expect(competingWrite.ok()).toBeTruthy();
 
-  await page.getByRole("button", { name: "Save on desktop" }).click();
+  await page.getByRole("button", { name: "Save study on host" }).click();
   const dialog = page.getByRole("dialog", { name: "This study changed on another device" });
   await expect(dialog).toBeVisible();
   await expectNoSeriousA11yViolations(page);
@@ -162,9 +185,9 @@ test("trash, retention, restore, and permanent deletion are accessible", async (
   await importFixture(page);
   await page.getByRole("button", { name: "Overview" }).click();
   await page.getByLabel("Study name").fill("Retention check");
-  await page.getByRole("button", { name: "Save on desktop" }).click();
+  await page.getByRole("button", { name: "Save study on host" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Study saved on the desktop" })).toBeVisible();
-  await page.getByRole("button", { name: "Open on desktop" }).click();
+  await page.getByRole("button", { name: "Open saved study" }).click();
   await page.getByLabel("Keep deleted studies for").selectOption("7");
   await page.getByRole("button", { name: "Move Retention check to trash" }).click();
   await expect(page.getByText("Trash (1)")).toBeVisible();
@@ -185,7 +208,7 @@ test("trash, retention, restore, and permanent deletion are accessible", async (
 
 test("ASTM D638 specimen presets expose the checked full geometry", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Finite element models" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByLabel("Geometry").selectOption("IV");
 
   await expect(page.getByRole("heading", { name: "ASTM D638 Type IV" })).toBeVisible();
@@ -197,7 +220,7 @@ test("ASTM D638 specimen presets expose the checked full geometry", async ({ pag
 test("submit a real FEM solve and inspect its mesh, fields, results and provenance", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/");
-  await page.getByRole("button", { name: "Finite element models" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rectangular tensile specimen" })).toBeVisible();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
 
@@ -251,7 +274,7 @@ test("show the runner error when FEM submission fails", async ({ page }) => {
     body: JSON.stringify({ error: "Simulated FEM runner rejection for browser coverage." }),
   }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Finite element models" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Simulated FEM runner rejection" })).toBeVisible();
   await expect(page.getByText("Run failed")).toBeVisible();
@@ -270,7 +293,7 @@ test("keeps rapid duplicate FEM submissions to one in-flight job", async ({ page
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Finite element models" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.locator(".fem-form").evaluate((form: HTMLFormElement) => {
     form.requestSubmit();
     form.requestSubmit();
@@ -309,7 +332,7 @@ test("shows scalar results and exact downloads when the field preview is corrupt
     await route.fulfill({ response });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "Finite element models" }).click();
+  await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
   await expect(page.getByText("Run succeeded")).toBeVisible({ timeout: 180_000 });
   await expect(page.getByRole("button", { name: "Loading results…" })).toBeDisabled();
@@ -320,23 +343,75 @@ test("shows scalar results and exact downloads when the field preview is corrupt
   }
 });
 
-test("reduce and reopen a three-point bending run", async ({ page, request }) => {
+test("analyze, inspect, recover, and attach a three-point bending run", async ({ page, request }, testInfo) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Three-point bending" }).click();
-  await page.getByLabel("Native CSV").setInputFiles("../examples/flexure/golden.csv");
-  await page.getByLabel("Flexure metadata JSON").setInputFiles("../examples/flexure/golden.json");
+  await page.getByRole("button", { name: "Start a bending test" }).click();
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await expect(page.getByText(/original JSON bytes are not uploaded or retained/i)).toBeVisible();
+  await page.getByRole("button", { name: "Review inputs" }).click();
+  await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
   await page.getByRole("button", { name: "Analyze flexure" }).click();
-  await expect(page.getByRole("heading", { name: "Flexure results for SYN-001" })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("row", { name: /Observed peak nominal stress/ })).toContainText("72 MPa");
-  await expect(page.getByRole("row", { name: /Apparent flexural modulus/ })).toContainText("3,000 MPa");
-  const source = page.getByRole("link", { name: "Download native CSV" });
+  const heading = page.getByRole("heading", { name: "Flexure results for SYN-001" });
+  await expect(heading).toBeVisible({ timeout: 30_000 });
+  const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
+  const summary = result.locator(".flex-summary");
+  await expect(summary.getByText("120 N", { exact: true })).toBeVisible();
+  await expect(summary.getByText("72 MPa", { exact: true })).toBeVisible();
+  await expect(summary.getByText("3,000 MPa", { exact: true })).toBeVisible();
+  await expect(result.getByRole("button", { name: "Observed peak · row 6" })).toBeVisible();
+  await result.getByText("Run inputs, evidence and provenance", { exact: true }).click();
+  await expect(result.getByText("Native CSV: golden.csv", { exact: true })).toBeVisible();
+  await expect(result.getByText("Metadata source filename: golden.json · sealed parameters are canonicalized.", { exact: true })).toBeVisible();
+  await expect(result.getByRole("button", { name: "Loading window" })).toHaveAttribute("aria-pressed", "true");
+  await result.getByText("Inspect trace rows", { exact: true }).click();
+  await expect(result.locator("#flex-trace-row-9")).toHaveCount(0);
+  await result.getByRole("button", { name: "Full trace", exact: true }).click();
+  await expect(result.locator("#flex-trace-row-9")).toContainText("-900");
+  await expect(result.locator("#flex-trace-row-9")).toContainText("Outside loading window");
+  const source = result.getByRole("link", { name: "Download native CSV" });
   const response = await request.get((await source.getAttribute("href"))!);
   expect(response.ok()).toBeTruthy();
-  expect((await response.text())).toContain("7,-900,3.5,3.5");
-  const id = await page.locator("p").filter({ hasText: /^Run ID / }).locator("code").innerText();
+  const digest = Buffer.from(await response.body());
+  expect(digest.toString()).toContain("7,-900,3.5,3.5");
+  expect(createHash("sha256").update(digest).digest("hex")).toBe((await source.getAttribute("href"))!.split("/").at(-1));
+  await expect(page).toHaveURL(/#\/flexure\/run\/[a-f0-9-]+$/);
+  const runUrl = page.url();
+  await page.getByLabel("Flexure metadata JSON").setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  await expect(result.getByText("Previous run", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "The metadata must declare a flexural test" })).toBeVisible();
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await page.getByRole("button", { name: "Three-point bending", exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(page.getByText("Source filename: invalid.json", { exact: false })).toBeVisible();
+  await result.getByRole("button", { name: "Attach run to study" }).click();
+  await page.getByRole("button", { name: "Save study on host" }).click();
+  await expect(page.getByText("Study saved on the desktop.", { exact: false })).toBeVisible();
+  const { studies } = await (await request.get("/api/studies")).json();
+  const workspace = await (await request.get("/api/studies/" + studies[0].id)).json();
+  expect(workspace.flexure_run_ids).toEqual([runUrl.split("/").at(-1)]);
+  await page.goto(runUrl);
   await page.reload();
-  await page.getByRole("button", { name: "Three-point bending" }).click();
-  await page.getByLabel("Saved run ID").fill(id);
-  await page.getByRole("button", { name: "Open run" }).click();
-  await expect(page.getByRole("heading", { name: "Flexure results for SYN-001" })).toBeVisible();
+  await expect(heading).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("flexure-results.png") });
+  await page.getByRole("button", { name: "Open a saved run" }).click();
+  await page.getByRole("button", { name: "Open SYN-001" }).first().click();
+  await expect(heading).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+});
+
+test("separates GUI availability from an unavailable runner and recovers", async ({ page }) => {
+  await page.route("**/api/runner-status", (route) => route.fulfill({
+    status: 503,
+    json: { error: "The scientific runner is unavailable" },
+  }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start a bending test", exact: true }).click();
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await expect(page.getByText("The scientific runner is unavailable.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Review inputs" })).toBeDisabled();
+  await page.getByText("Runner offline", { exact: true }).click();
+  await expect(page.getByText("GUI server · online", { exact: true })).toBeVisible();
+  await page.unroute("**/api/runner-status");
+  await page.getByRole("button", { name: "Check services" }).click();
+  await expect(page.getByRole("button", { name: "Review inputs" })).toBeEnabled();
 });

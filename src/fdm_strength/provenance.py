@@ -54,9 +54,7 @@ class StageProvenance(_FrozenModel):
     material_profile_id: str | None = Field(default=None, min_length=1, max_length=128)
     material_profile_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     boundary_condition_set_id: str | None = Field(default=None, min_length=1, max_length=128)
-    boundary_condition_set_sha256: str | None = Field(
-        default=None, pattern=r"^[0-9a-f]{64}$"
-    )
+    boundary_condition_set_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     mpi_ranks: int = Field(ge=1, le=1024)
     omp_threads: int = Field(ge=1, le=1024)
     openblas_threads: int = Field(default=1, ge=1, le=1024)
@@ -93,9 +91,7 @@ class StageProvenance(_FrozenModel):
     @field_validator("image_reference", "base_image_reference")
     @classmethod
     def validate_image_reference(cls, value: str | None) -> str | None:
-        if value is not None and (
-            not value.strip() or any(char.isspace() for char in value)
-        ):
+        if value is not None and (not value.strip() or any(char.isspace() for char in value)):
             raise ValueError("image references must be non-empty and contain no whitespace")
         return value
 
@@ -123,9 +119,7 @@ class StageProvenance(_FrozenModel):
             raise ValueError("mesh hash and mesh parameters must be supplied together")
         if (self.material_profile_id is None) != (self.material_profile_sha256 is None):
             raise ValueError("material profile ID and hash must be supplied together")
-        if (self.boundary_condition_set_id is None) != (
-            self.boundary_condition_set_sha256 is None
-        ):
+        if (self.boundary_condition_set_id is None) != (self.boundary_condition_set_sha256 is None):
             raise ValueError("boundary-condition set ID and hash must be supplied together")
         if self.mpi_ranks * self.omp_threads > self.cpu_count:
             raise ValueError("MPI ranks multiplied by OMP threads cannot exceed allocated CPUs")

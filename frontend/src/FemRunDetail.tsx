@@ -34,7 +34,9 @@ function MetadataGrid({ title, eyebrow, values }: { title: string; eyebrow: stri
   );
 }
 
-export default function FemRunDetail({ detail }: { detail: FemRunDetailData }) {
+export default function FemRunDetail({ detail, download }: {
+  detail: FemRunDetailData; download: (name: string, text: string, mime: string) => void;
+}) {
   const { run, envelope, provenance } = detail;
   const evidence = femEvidenceLabels(run.status, envelope.verification_status);
   const specimen = envelope.specimen;
@@ -44,12 +46,19 @@ export default function FemRunDetail({ detail }: { detail: FemRunDetailData }) {
   const mesh = envelope.mesh;
   const solver = envelope.solver_metadata;
   const stage = run.stages[0];
+  const provenanceFile = detail.artifacts.find((artifact) => artifact.name === "provenance.json");
 
   return (
     <div className="fem-run-detail" aria-labelledby="fem-result-title">
       <section className="fem-run-heading">
         <div><div className="section-eyebrow">IMMUTABLE FEM RUN</div><h2 id="fem-result-title">Solve results and evidence</h2><p>Completed {new Date(run.created_at).toLocaleString()} · Run <code>{run.id}</code></p></div>
-        <a className="text-button" href={`/api/runs/${run.id}`} target="_blank" rel="noreferrer">Open Run record</a>
+        <div className="flex-actions">
+          <a className="text-button" href={`/api/runs/${run.id}`} target="_blank" rel="noreferrer">Open run record</a>
+          <button className="button button-secondary" onClick={() => download(
+            "fem-" + run.id + "-evidence.json",
+            JSON.stringify({ run, evidence, result: envelope, provenance, artifacts: detail.artifacts }, null, 2), "application/json",
+          )}>Export results and evidence</button>
+        </div>
       </section>
 
       <section className="fem-evidence-grid" aria-label="Scientific evidence status">
@@ -81,6 +90,11 @@ export default function FemRunDetail({ detail }: { detail: FemRunDetailData }) {
 
       <section className="panel fem-provenance-panel">
         <div className="panel-heading"><div><div className="section-eyebrow">REPRODUCIBILITY</div><h2>Solver inputs and provenance</h2><p>Recorded with the sealed Run and server-controlled stage image.</p></div><Fingerprint size={18} /></div>
+        <details className="flex-section">
+          <summary>Assumptions and convergence evidence</summary>
+          <p>Small-strain linear elasticity, isotropic material and the boundary conditions listed below. The run records solver iterations and residual where reported. A mesh refinement comparison and laboratory validation require separate evidence.</p>
+          {provenanceFile && <a className="text-button" href={`/api/artifacts/${provenanceFile.sha256}`} download="provenance.json">Download exact stage provenance</a>}
+        </details>
         <div className="fem-metadata-columns">
           <MetadataGrid eyebrow="SPECIMEN" title={pretty(specimen.specimen_id)} values={
             specimen.specimen_type

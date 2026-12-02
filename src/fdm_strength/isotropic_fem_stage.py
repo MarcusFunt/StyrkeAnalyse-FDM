@@ -23,13 +23,13 @@ from fdm_strength.fem_models import (
     model_sha256,
     parse_isotropic_tensile_request,
 )
+from fdm_strength.fem_preview import build_surface_field_preview
+from fdm_strength.provenance import ProvenanceArtifact, StageProvenance
 from fdm_strength.specimen_catalog import (
     add_d638_gmsh_volume,
     d638_definition,
     d638_geometry_metadata,
 )
-from fdm_strength.fem_preview import build_surface_field_preview
-from fdm_strength.provenance import ProvenanceArtifact, StageProvenance
 from fdm_strength.stage_contract import StageContract, load_stage_contract, read_stage_outputs
 
 STAGE_ID = "fdm-l2-isotropic"
@@ -191,7 +191,9 @@ def _solve_tensile_case(
     is_d638 = isinstance(request, D638IsotropicTensileRequest)
     if is_d638:
         if include_midspan_gauge:
-            raise ValueError("midspan verification partition is only defined for schema-v1 rectangles")
+            raise ValueError(
+                "midspan verification partition is only defined for schema-v1 rectangles"
+            )
         d638 = d638_definition(specimen.specimen_type)
         length = d638.overall_length_mm
         width = d638.overall_width_mm
@@ -207,7 +209,9 @@ def _solve_tensile_case(
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         if rank == 0:
-            gmsh.model.add("astm_d638_tensile_specimen" if is_d638 else "rectangular_tensile_specimen")
+            gmsh.model.add(
+                "astm_d638_tensile_specimen" if is_d638 else "rectangular_tensile_specimen"
+            )
             if is_d638:
                 volumes = add_d638_gmsh_volume(gmsh, specimen.specimen_type, thickness)
             elif include_midspan_gauge:
@@ -305,10 +309,12 @@ def _solve_tensile_case(
     if right_facets.size == 0 or left_facets.size == 0:
         raise ValueError("Gmsh mesh is missing a required tensile end face")
     facet_indices = np.concatenate((right_facets, left_facets))
-    facet_values = np.concatenate((
-        np.full(right_facets.size, 1, dtype=np.int32),
-        np.full(left_facets.size, 2, dtype=np.int32),
-    ))
+    facet_values = np.concatenate(
+        (
+            np.full(right_facets.size, 1, dtype=np.int32),
+            np.full(left_facets.size, 2, dtype=np.int32),
+        )
+    )
     facet_order = np.argsort(facet_indices)
     boundary_tags = dmesh.meshtags(
         domain,
@@ -633,9 +639,7 @@ def main() -> int:
     wall_start = time.monotonic()
     try:
         contract = load_stage_contract(work_root)
-        request = parse_isotropic_tensile_request(
-            (work_root / "in" / "request.json").read_bytes()
-        )
+        request = parse_isotropic_tensile_request((work_root / "in" / "request.json").read_bytes())
         validate_stage_request(contract, request)
 
         import dolfinx

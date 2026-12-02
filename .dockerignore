@@ -2,6 +2,13 @@
 .codex-remote-attachments/
 .github
 .devcontainer
+.env
+.env.*
+docs
+evidence
+notebooks
+tests
+scripts
 .venv
 __pycache__
 .pytest_cache
@@ -17,6 +24,7 @@ project_sources
 *.msh
 *.parquet
 *.csv
+!examples/flexure/golden.csv
 frontend/node_modules
 frontend/dist
 frontend/*.tsbuildinfo

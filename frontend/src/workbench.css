@@ -1,0 +1,130 @@
+[hidden] { display: none !important; }
+a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid #197777;
+  outline-offset: 3px;
+}
+@media (min-width: 821px) {
+  .sidebar { position: sticky; top: 0; align-self: flex-start; max-height: 100dvh; overflow-y: auto; }
+}
+.topbar { position: relative; }
+.top-actions { flex-wrap: wrap; }
+.service-status { position: relative; }
+.service-status summary { cursor: pointer; min-height: 34px; padding: 6px 8px; }
+.service-popover {
+  position: absolute; z-index: 20; top: calc(100% + 6px); right: 0;
+  width: min(320px, calc(100vw - 32px)); padding: 16px;
+  background: white; border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 12px 30px #102d3524; font-size: 13px;
+}
+.service-popover ul { padding-left: 18px; }
+.service-popover li { margin-bottom: 6px; }
+.service-popover small { display: block; color: var(--muted); }
+.overview-intro { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+.intro-copy { max-width: 720px; }
+.flex-workbench { display: grid; gap: 16px; min-width: 0; }
+.flex-workbench h2, .flexure-library h2 { font-size: 19px; margin: 0 0 6px; }
+.flex-workbench h3, .flexure-library h3 { font-size: 15px; margin: 0 0 8px; }
+.flex-workbench p, .flexure-library p { font-size: 13px; color: var(--muted); line-height: 1.55; }
+.flex-workbench p:empty, .flexure-library p:empty { display: none; }
+.flex-workbench-nav { align-self: start; }
+.flex-workbench .button, .flexure-library .button { min-height: 40px; font-size: 13px; }
+.flex-workbench .button[aria-pressed="true"], .flexure-library .button[aria-pressed="true"] {
+  background: var(--teal-soft); border-color: #408483; color: var(--teal-dark);
+}
+.flexure-panel, .flexure-result, .flexure-library { padding: clamp(14px, 2.4vw, 26px); min-width: 0; }
+.flex-inline-heading, .flex-result-header { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.flex-result-header { flex-wrap: wrap; }
+.flex-result-header p { margin: 6px 0; }
+.flex-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.flex-actions .field { min-width: min(240px, 100%); }
+.flex-section { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); min-width: 0; }
+.flex-field-grid { display: grid; gap: 13px; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); }
+.flex-workbench .field span { font-size: 12px; }
+.flex-workbench .field label, .flex-workbench .field input, .flex-workbench .field select { font-size: 14px; }
+.flex-workbench .field input:not([type="checkbox"]), .flex-workbench .field select { width: 100%; min-height: 39px; }
+.flex-workbench .field small { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.flex-workbench .field .flex-field-error { color: #962e2e; }
+.flex-workbench .field input[aria-invalid="true"], .flex-workbench .field select[aria-invalid="true"] { border-color: #ba4846; }
+.flex-setup-fields { margin: 20px 0 2px; padding: 0; border: 0; min-width: 0; }
+.flex-setup-fields legend { font-weight: 700; margin-bottom: 9px; }
+.flex-setup-fields > details, .flex-endpoints > details {
+  border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 7px 0;
+}
+.flex-setup-fields > details[open] > summary { margin-bottom: 12px; }
+.flex-workbench summary, .flexure-library summary { cursor: pointer; font-weight: 650; min-height: 28px; }
+.flex-event { margin: 12px 0; }
+.flex-event .flex-field-grid { margin-top: 10px; }
+.flex-notice {
+  margin: 8px 0; padding: 12px 14px; background: #ecf5f4; color: #1d565b;
+  border: 1px solid #b7d5d3; border-radius: 9px; overflow-wrap: anywhere;
+}
+.flex-notice p { margin: 4px 0; }
+.flex-validation { background: #fff3f0; border-color: #e4b7b0; color: #8c3232; }
+.flex-validation a { color: #8c3232; }
+.flex-progress { margin: 0; }
+.flex-progress small { overflow-wrap: anywhere; }
+.origin-label {
+  display: inline-flex; width: fit-content; margin: 0 0 5px; padding: 4px 8px;
+  background: #e7f2f2; color: #195b5c !important; border-radius: 5px;
+  font-size: 12px !important; font-weight: 700; white-space: normal;
+}
+.origin-synthetic { background: #fff2d6; color: #734803 !important; }
+.flexure-result { scroll-margin-block-start: 14px; }
+.flex-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 11px; margin: 15px 0; }
+.flex-metric { border: 1px solid var(--line); border-radius: 10px; background: #f7fafb; padding: 12px; min-width: 0; }
+.flex-metric h3, .flex-metric h4 { font-size: 13px; margin: 0 0 5px; }
+.flex-metric > strong { display: block; margin: 3px 0 7px; color: #103a46; font-size: clamp(18px, 2.2vw, 24px); }
+.flex-metric > span, .flex-metric > small { display: block; font-size: 12px; margin: 4px 0; color: var(--muted); }
+.flex-geometry { max-width: 360px; margin: 10px 0; font-size: 12px; color: #3a5660; }
+.flex-geometry svg { display: block; width: 100%; max-height: 142px; }
+.flex-geometry text { fill: #334e5b; font-size: 12px; }
+.flex-geometry figcaption { line-height: 1.55; }
+.flex-geometry figcaption span { display: block; }
+.flex-evidence, .flex-provenance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap: 8px 12px; }
+.flex-evidence div, .flex-provenance div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow-wrap: anywhere; }
+.flex-evidence dt, .flex-provenance dt { font-weight: 700; font-size: 12px; }
+.flex-evidence dd, .flex-provenance dd { margin: 4px 0 0; font-size: 12px; }
+.flex-provenance dd code { display: block; }
+.flex-metric-rows details { padding: 9px 0; border-top: 1px solid var(--line); }
+.flex-metric-rows summary strong, .flex-endpoints summary small { margin-left: 8px; color: #0e6466; }
+.flex-evidence-links { display: flex; flex-wrap: wrap; gap: 8px 15px; }
+.flex-evidence-links .text-button { display: inline-flex; align-items: center; gap: 6px; }
+.flex-evidence-links i { height: 8px; width: 8px; transform: rotate(45deg); }
+.flex-scroller { max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.flex-scroller table { min-width: 510px; }
+.flex-scroller th, .flex-scroller td { padding: 8px; font-size: 12px; }
+.flex-scroller td code { overflow-wrap: anywhere; white-space: normal; }
+.flex-pagination, .flex-trace-jump { margin: 8px 0; }
+.flex-trace-jump .field { max-width: 220px; }
+.flex-run-list { list-style: none; padding: 0; }
+.flex-run-list li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 11px 0; border-top: 1px solid var(--line); }
+.flex-run-list p { margin: 2px 0; }
+.flex-compare-checks { display: grid; gap: 5px; margin: 8px 0; padding: 10px; border: 1px solid var(--line); }
+.flexure-library fieldset { border: 1px solid var(--line); padding: 10px; margin: 8px 0; border-radius: 8px; min-width: 0; }
+.page-heading p, .chart-heading p, .readiness-card p, .fem-form-note { font-size: 13px; }
+.measurement-table th, .measurement-table td { font-size: 12px; }
+.fem-error { overflow-wrap: anywhere; }
+
+@media (max-width: 820px) {
+  .app-shell { display: block; }
+  .sidebar { width: 100%; min-height: 0; padding: 10px 14px; align-items: stretch; }
+  .brand-lockup > div:last-child { display: block; }
+  .side-nav { flex-direction: row; flex-wrap: wrap; margin-top: 9px; align-items: stretch; }
+  .side-nav .nav-item { width: auto; height: auto; min-height: 37px; padding: 6px 9px; justify-content: flex-start; gap: 5px; }
+  .side-nav .nav-item span:first-of-type { display: inline; }
+  .side-nav .nav-item svg { width: 15px; flex-shrink: 0; }
+  .topbar { flex-wrap: wrap; gap: 7px; }
+  .top-actions .button.storage-button, .top-actions .service-popover .button {
+    font-size: 12px; width: auto; min-height: 34px; padding: 7px 8px; gap: 5px;
+  }
+  .service-status summary { display: flex; margin: 0; }
+  .service-popover { left: 0; right: auto; }
+}
+
+@media (max-width: 520px) {
+  .topbar > .breadcrumb { width: 100%; }
+  .topbar .desktop-study-popover { right: 0; max-width: calc(100vw - 26px); }
+  .flex-inline-heading { flex-wrap: wrap; gap: 7px; }
+  .flex-workbench .button, .flexure-library .button { white-space: normal; }
+  .flex-trace-jump .field { min-width: min(145px, 100%); }
+}

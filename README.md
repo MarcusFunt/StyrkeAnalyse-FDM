@@ -5,6 +5,10 @@ strength and fracture predictions. The project will compare analytical statics,
 conventional isotropic FEM, homogenised orthotropic FEM, and eventually local
 G-code-informed material fields against measurements from printed specimens.
 
+The GUI has no application sign-in. Bind it to loopback by default; expose it
+only on a trusted LAN until access controls are reviewed. The development
+runner may have Docker socket access. See the [operating and verification limits](docs/sop/R4_PR_Readiness_Notes.md).
+
 ## SO3A three-point bending
 
 [Run the flexural reduction](docs/sop/Flexure_Workflow.md) or use **Three-point

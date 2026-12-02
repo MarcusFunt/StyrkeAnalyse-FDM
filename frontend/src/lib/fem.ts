@@ -1,6 +1,8 @@
 import type { D638SpecimenType, FemSpecimenShape } from "./specimenPresets";
+import { parseEntryNumber } from "./numberEntry";
+import { sha256Hex } from "./sha256";
 
-export type FemJobStatus = "idle" | "preparing" | "queued" | "running" | "succeeded" | "failed";
+export type FemJobStatus = "idle" | "preparing" | "queued" | "running" | "succeeded" | "failed" | "cancelled";
 
 export interface FemFormValues {
   specimenId: string;
@@ -105,8 +107,8 @@ const FLOAT_FIELDS = new Set([
 
 function parseFiniteNumber(value: string, label: string): number {
   if (!value.trim()) throw new Error(`${label} is required.`);
-  const number = Number(value);
-  if (!Number.isFinite(number)) throw new Error(`${label} must be finite.`);
+  const number = parseEntryNumber(value);
+  if (number === undefined) throw new Error(`${label} must be finite.`);
   return number;
 }
 
@@ -265,8 +267,7 @@ export async function createFemSubmission(
   request: IsotropicTensileRequest,
 ): Promise<RunSubmissionPayload> {
   const canonicalBytes = new TextEncoder().encode(`${canonicalJson(request)}\n`);
-  const digest = await crypto.subtle.digest("SHA-256", canonicalBytes);
-  const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const sha256 = await sha256Hex(canonicalBytes);
   return {
     operation: "fdm-l2-isotropic",
     input_file: {

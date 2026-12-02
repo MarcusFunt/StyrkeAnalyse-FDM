@@ -1,9 +1,10 @@
 FROM node:22-bookworm-slim AS frontend-build
 
-WORKDIR /build
+WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/ ./
+COPY examples/flexure/golden.csv examples/flexure/golden.json /build/examples/flexure/
 RUN npm run build
 
 FROM python:3.12-slim-bookworm
@@ -32,7 +33,7 @@ RUN python -m pip install --no-cache-dir "pydantic==${PYDANTIC_VERSION}"
 COPY src/fdm_strength/__init__.py /app/src/fdm_strength/__init__.py
 COPY src/fdm_strength/web.py /app/src/fdm_strength/web.py
 COPY src/fdm_strength/study_models.py /app/src/fdm_strength/study_models.py
-COPY --from=frontend-build /build/dist/ /app/frontend/dist/
+COPY --from=frontend-build /build/frontend/dist/ /app/frontend/dist/
 
 LABEL org.opencontainers.image.revision=${GIT_COMMIT} \
       fdm.git.commit=${GIT_COMMIT} \

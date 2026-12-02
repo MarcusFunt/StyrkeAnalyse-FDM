@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildIsotropicTensileRequest, createFemSubmission, type FemFormValues } from "./fem";
 
 const validForm: FemFormValues = {
@@ -76,6 +76,17 @@ describe("isotropic tensile request", () => {
     expect(content).toBe(canonical);
     expect("image_reference" in submission).toBe(false);
     expect("command" in submission).toBe(false);
+  });
+
+  it("produces the same FEM request hash without Web Crypto", async () => {
+    const request = buildIsotropicTensileRequest(validForm);
+    const expected = await createFemSubmission(request);
+    vi.stubGlobal("crypto", { subtle: undefined });
+    try {
+      expect(await createFemSubmission(request)).toEqual(expected);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("test_build_isotropic_tensile_request_rejects_invalid_dimensions_and_material", () => {

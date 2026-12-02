@@ -4,12 +4,13 @@ import json
 import socket
 import time
 from datetime import datetime, timezone
-from threading import Thread
+from threading import Event, Thread
 from urllib.request import Request, urlopen
 
 import pytest
 from pydantic import ValidationError
 
+import fdm_strength.run_jobs as run_jobs_module
 from fdm_strength.run_jobs import JobStore, RunJob
 from fdm_strength.run_models import ArtifactReference, Run, StageRecord
 from fdm_strength.run_store import ArtifactStore, RunStore
@@ -484,6 +485,236 @@ def test_persistent_job_store_fails_interrupted_work_closed(tmp_path):
     assert restored.error == "runner restarted before this job completed"
 
 
+def test_job_store_get_serializes_with_atomic_replace(tmp_path, monkeypatch):
+    store = JobStore(tmp_path)
+    now = datetime.now(timezone.utc)
+    queued = RunJob(
+        id="8e02d8f8-b1ab-4abc-9fe5-2f65173b6706",
+        operation="tensile",
+        status="queued",
+        created_at=now,
+        updated_at=now,
+    )
+    running = queued.model_copy(update={"status": "running", "started_at": now, "updated_at": now})
+    store.put(queued)
+    job_path = store.path_for(queued.id)
+
+    read_entered = Event()
+    release_read = Event()
+    replace_entered = Event()
+    results = {}
+    original_read_bytes = run_jobs_module.Path.read_bytes
+    original_replace = run_jobs_module.os.replace
+
+    def paused_read_bytes(path):
+        if path == job_path:
+            read_entered.set()
+            if not release_read.wait(timeout=5):
+                raise TimeoutError("test read was not released")
+        return original_read_bytes(path)
+
+    def observed_replace(source, destination):
+        if destination == job_path:
+            replace_entered.set()
+        return original_replace(source, destination)
+
+    monkeypatch.setattr(run_jobs_module.Path, "read_bytes", paused_read_bytes)
+    monkeypatch.setattr(run_jobs_module.os, "replace", observed_replace)
+
+    def read_job():
+        try:
+            results["read"] = store.get(queued.id)
+        except BaseException as error:
+            results["read_error"] = error
+
+    def write_job():
+        try:
+            store.put(running)
+        except BaseException as error:
+            results["write_error"] = error
+
+    reader = Thread(target=read_job, daemon=True)
+    writer = Thread(target=write_job, daemon=True)
+    reader.start()
+    try:
+        assert read_entered.wait(timeout=5)
+        writer.start()
+        assert not replace_entered.wait(timeout=1)
+    finally:
+        release_read.set()
+        reader.join(timeout=5)
+        if writer.ident is not None:
+            writer.join(timeout=5)
+
+    assert not reader.is_alive()
+    assert writer.ident is not None and not writer.is_alive()
+    assert "read_error" not in results
+    assert "write_error" not in results
+    assert results["read"].status == "queued"
+    assert replace_entered.is_set()
+    assert store.get(queued.id).status == "running"
+
+
+def test_queued_cancel_never_runs_and_retry_gets_a_new_attempt(tmp_path):
+    class MissingImage(_FakeStageExecutor):
+        def inspect_image(self, image_reference=None):
+            raise ValueError("the stage image is missing")
+
+    source = b"force_N,travel_mm\n0,0\n"
+    submission = RunSubmission(
+        operation="tensile",
+        input_file={
+            "filename": "input.csv",
+            "media_type": "text/csv",
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "content_base64": base64.b64encode(source).decode(),
+        },
+        parameters={"force_column": "force_N"},
+    )
+    service = RunService(tmp_path, executor=MissingImage())
+    release = Event()
+    waiting = service.job_pool.submit(release.wait, 5)
+    try:
+        queued = service.enqueue(submission)
+        cancelled = service.cancel_queued_job(queued.id)
+        assert cancelled.status == "cancelled"
+        assert cancelled.started_at is None
+        assert cancelled.completed_at is not None
+    finally:
+        release.set()
+        waiting.result(timeout=5)
+
+    failed, _ = service.submit(submission)
+    assert failed.status == "failed"
+    service.executor = _FakeStageExecutor()
+    retried = service.enqueue_retry(failed.id)
+    service.job_pool.shutdown(wait=True)
+    finished = service.read_job(retried.id)
+    assert finished.status == "succeeded"
+    assert finished.retry_of_run_id == failed.id
+    assert finished.run_id is not None and finished.run_id != failed.id
+    retried_run = service.read_run(finished.run_id)
+    assert retried_run.input_artifacts == failed.input_artifacts
+    assert finished.created_at <= finished.started_at <= finished.completed_at
+    assert service.read_job(queued.id).status == "cancelled"
+    assert service.read_run(failed.id) == failed
+
+
+def test_run_service_restart_fails_queued_and_running_attempts_closed(tmp_path):
+    from datetime import timedelta
+
+    now = datetime.now(timezone.utc)
+    store = JobStore(tmp_path)
+    queued = RunJob(
+        id="8e02d8f8-b1ab-4abc-9fe5-2f65173b6704",
+        operation="tensile",
+        status="queued",
+        created_at=now - timedelta(seconds=2),
+        updated_at=now - timedelta(seconds=2),
+    )
+    started_at = now - timedelta(seconds=1)
+    running = RunJob(
+        id="8e02d8f8-b1ab-4abc-9fe5-2f65173b6705",
+        operation="tensile",
+        status="running",
+        created_at=now - timedelta(seconds=2),
+        updated_at=started_at,
+        started_at=started_at,
+    )
+    store.put(queued)
+    store.put(running)
+
+    service = RunService(tmp_path, executor=_FakeStageExecutor())
+    try:
+        for original in (queued, running):
+            recovered = service.read_job(original.id)
+            assert recovered.status == "failed"
+            assert recovered.error == "runner restarted before this job completed"
+            assert recovered.run_id is None
+            assert recovered.completed_at is not None
+            payload = service.read_job_payload(original.id)
+            assert payload[1:] == (None, None)
+    finally:
+        service.job_pool.shutdown(wait=True)
+
+
+def test_running_attempt_cannot_be_cancelled_and_finishes_normally(tmp_path):
+    class BlockingExecutor(_FakeStageExecutor):
+        def __init__(self):
+            super().__init__()
+            self.entered = Event()
+            self.release = Event()
+
+        def execute(self, contract_bytes, inputs, image_digest, definition):
+            self.entered.set()
+            if not self.release.wait(timeout=5):
+                raise TimeoutError("test executor was not released")
+            return super().execute(contract_bytes, inputs, image_digest, definition)
+
+    source = b"force_N,travel_mm\n0,0\n"
+    submission = RunSubmission(
+        operation="tensile",
+        input_file={
+            "filename": "input.csv",
+            "media_type": "text/csv",
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "content_base64": base64.b64encode(source).decode("ascii"),
+        },
+        parameters={"force_column": "force_N"},
+    )
+    executor = BlockingExecutor()
+    service = RunService(tmp_path, executor=executor)
+    try:
+        queued = service.enqueue(submission)
+        assert executor.entered.wait(timeout=5)
+        running = service.read_job(queued.id)
+        assert running.status == "running"
+        with pytest.raises(ValueError, match="only a queued attempt can be cancelled"):
+            service.cancel_queued_job(queued.id)
+        assert service.read_job(queued.id).status == "running"
+        assert service.read_job(queued.id).run_id is None
+
+        executor.release.set()
+        completed = _wait_for_service_job(service, queued.id)
+        assert completed.status == "succeeded"
+        assert completed.run_id is not None
+    finally:
+        executor.release.set()
+        service.job_pool.shutdown(wait=True)
+
+
+def test_duplicate_submissions_create_distinct_attempts_with_same_source(tmp_path):
+    source = b"force_N,travel_mm\n0,0\n"
+    submission = RunSubmission(
+        operation="tensile",
+        input_file={
+            "filename": "input.csv",
+            "media_type": "text/csv",
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "content_base64": base64.b64encode(source).decode("ascii"),
+        },
+        parameters={"force_column": "force_N"},
+    )
+    executor = _FakeStageExecutor()
+    service = RunService(tmp_path, executor=executor)
+    try:
+        first_queued = service.enqueue(submission)
+        second_queued = service.enqueue(submission)
+        first_job = _wait_for_service_job(service, first_queued.id)
+        second_job = _wait_for_service_job(service, second_queued.id)
+        first = service.read_run(first_job.run_id)
+        second = service.read_run(second_job.run_id)
+
+        assert first_job.id != second_job.id
+        assert first.id != second.id
+        assert first.input_artifacts == second.input_artifacts
+        assert first.result_artifact.sha256 != second.result_artifact.sha256
+        assert service.read_artifact(first.input_artifacts[0].sha256) == source
+        assert executor.seen_source_bytes == [source, source]
+    finally:
+        service.job_pool.shutdown(wait=True)
+
+
 def test_formal_image_provenance_fails_closed():
     _validate_formal_image(
         StageImage(
@@ -864,11 +1095,134 @@ def _sample_run() -> Run:
     )
 
 
+def _run_tensile_worker(tmp_path, source: bytes, parameters: dict):
+    from pathlib import Path
+
+    from fdm_strength.exp_reduction_stage import main
+    from fdm_strength.stage_contract import StageInput
+
+    repo = Path(__file__).resolve().parents[1]
+    work = tmp_path / "worker"
+    (work / "in").mkdir(parents=True)
+    (work / "out").mkdir()
+    source_digest = hashlib.sha256(source).hexdigest()
+    contract = StageContract(
+        schema_version=1,
+        run_id="8e02d8f8-b1ab-4abc-9fe5-2f65173b6704",
+        stage_id="experimental-reduction",
+        operation="tensile",
+        inputs=(
+            StageInput(
+                name="source.csv",
+                sha256=source_digest,
+                size_bytes=len(source),
+                media_type="text/csv",
+            ),
+        ),
+        parameters=parameters,
+        expected_outputs=("result.json", "provenance.json"),
+    )
+    contract_bytes = contract.model_dump_json().encode("utf-8")
+    (work / "run.json").write_bytes(contract_bytes)
+    (work / "in" / "source.csv").write_bytes(source)
+
+    assert main(work, repo / "uv.lock") == 0
+    result = json.loads((work / "out" / "result.json").read_bytes())
+    provenance = json.loads((work / "out" / "provenance.json").read_bytes())
+    return result["result"], provenance
+
+
+@pytest.mark.parametrize(("raw_sign", "direction"), [(1, "positive"), (-1, "negative")])
+def test_tensile_worker_normalizes_force_units_and_displacement_reference(
+    tmp_path, raw_sign, direction
+):
+    source = (
+        "Load kN;Travel cm\r\n"
+        f"0;10,0000\r\n"
+        f"{raw_sign * 0.01};10,0005\r\n"
+        f"{raw_sign * 0.03};10,0015\r\n"
+        f"{raw_sign * 0.05};10,0025\r\n"
+        f"{raw_sign * 0.04};10,0020\r\n"
+    ).encode()
+    parameters = {
+        "force_column": "Load kN",
+        "displacement_column": "Travel cm",
+        "width_mm": 5,
+        "thickness_mm": 2,
+        "gauge_length_mm": 10,
+        "force_unit": "kN",
+        "displacement_unit": "cm",
+        "decimal_separator": ",",
+        "tension_direction": direction,
+        "specimen_id": "worker-sign-units",
+        "sensor_source": "extensometer",
+        "compliance_correction": {"method": "not_required"},
+    }
+
+    result, provenance = _run_tensile_worker(tmp_path, source, parameters)
+
+    points = result["analysis"]["points"]
+    assert [point["row_number"] for point in points] == [1, 2, 3, 4, 5]
+    assert [point["force_n"] for point in points] == pytest.approx([0, 10, 30, 50, 40])
+    assert [point["displacement_mm"] for point in points] == pytest.approx(
+        [100, 100.005, 100.015, 100.025, 100.02]
+    )
+    assert [point["extension_mm"] for point in points] == pytest.approx(
+        [0, 0.005, 0.015, 0.025, 0.02]
+    )
+    assert [point["strain"] for point in points] == pytest.approx(
+        [0, 0.0005, 0.0015, 0.0025, 0.002]
+    )
+    assert [point["stress_mpa"] for point in points] == pytest.approx([0, 1, 3, 5, 4])
+    reduction = result["specimen_reduction"]
+    assert reduction["status"] == "eligible", reduction
+    assert reduction["modulus_mpa"] == pytest.approx(2000)
+    assert provenance["inputs"][0]["sha256"] == hashlib.sha256(source).hexdigest()
+    assert provenance["inputs"][0]["size_bytes"] == len(source)
+
+
+def test_tensile_worker_rejects_nonmonotone_compliance_corrected_strain(tmp_path):
+    source = ("force_N,travel_mm\n0,0\n10,0.015\n20,0.030\n14,0.021\n50,0.075\n").encode("ascii")
+    parameters = {
+        "force_column": "force_N",
+        "displacement_column": "travel_mm",
+        "width_mm": 5,
+        "thickness_mm": 2,
+        "gauge_length_mm": 10,
+        "force_unit": "N",
+        "displacement_unit": "mm",
+        "decimal_separator": ".",
+        "tension_direction": "positive",
+        "specimen_id": "worker-crosshead-reversal",
+        "sensor_source": "crosshead",
+        "compliance_correction": {
+            "method": "machine_compliance",
+            "compliance_mm_per_n": 0.001,
+            "calibration_source": "frozen worker regression fixture",
+        },
+    }
+
+    result, provenance = _run_tensile_worker(tmp_path, source, parameters)
+
+    points = result["analysis"]["points"]
+    assert [point["row_number"] for point in points] == [1, 2, 3, 4, 5]
+    assert [point["force_n"] for point in points] == pytest.approx([0, 10, 20, 14, 50])
+    assert [point["extension_mm"] for point in points] == pytest.approx(
+        [0, 0.015, 0.03, 0.021, 0.075]
+    )
+    reduction = result["specimen_reduction"]
+    assert reduction["status"] == "ineligible"
+    assert reduction["modulus_mpa"] is None
+    assert "non-monotonic" in reduction["reason"]
+    assert provenance["inputs"][0]["sha256"] == hashlib.sha256(source).hexdigest()
+
+
 def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_path):
     from dataclasses import replace
     from pathlib import Path
 
     from fdm_strength.exp_reduction_stage import main
+    from fdm_strength.workbench import check_flexure_upload, compare_flexure_runs, list_flexure_runs
 
     repo = Path(__file__).resolve().parents[1]
     source = (repo / "examples/flexure/golden.csv").read_bytes()
@@ -918,6 +1272,14 @@ def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_pa
         },
         parameters=settings,
     )
+    preview = check_flexure_upload(request.model_dump_json().encode())
+    assert preview["sample_count"] == 8
+    assert preview["loading_samples"] == 7
+    malformed = {**settings, "csv": {**settings["csv"], "force_column": "bad-force-column"}}
+    with pytest.raises(ValueError, match="csv.force_column"):
+        check_flexure_upload(
+            request.model_copy(update={"parameters": malformed}).model_dump_json().encode()
+        )
     run, result = service.submit(request)
     assert run.status == "succeeded", run.error
     assert result["metrics"]["peak_nominal_stress_mpa"]["value"] == 72
@@ -927,6 +1289,46 @@ def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_pa
     assert replay.status == "succeeded", replay.error
     assert new_result == result
     assert replay.id != run.id
+    summary = list_flexure_runs(service, ids=[run.id], query="", offset=0)["runs"][0]
+    assert summary["source_filename"] == "lab-reference.csv"
+    assert summary["specimen_id"] == "SYN-001"
+    assert summary["source_origin"] == "synthetic"
+    upright_bytes = source.replace(b"-900", b"-901")
+    upright_request = request.model_copy(
+        update={
+            "input_file": request.input_file.model_copy(
+                update={
+                    "sha256": hashlib.sha256(upright_bytes).hexdigest(),
+                    "content_base64": base64.b64encode(upright_bytes).decode(),
+                }
+            ),
+            "parameters": {
+                **settings,
+                "raw_run_id": "SYN-RAW-002",
+                "specimen_id": "SYN-002",
+                "configuration_id": "SYN-DENSE-UPRIGHT",
+                "orientation": "upright",
+            },
+        }
+    )
+    upright, _ = service.submit(upright_request)
+    assert upright.status == "succeeded"
+    comparison = {
+        "campaign_id": settings["campaign_id"],
+        "flat_configuration_id": settings["configuration_id"],
+        "upright_configuration_id": "SYN-DENSE-UPRIGHT",
+        "evidence_id": "synthetic-pair",
+    }
+    report = compare_flexure_runs(
+        service, {"run_ids": [run.id, upright.id], "comparison": comparison}
+    )
+    assert not report["unmatched_comparisons"]
+    assert any(
+        item["metric"] == "peak_force_n" and item["upright_minus_flat"] == 0
+        for item in report["contrasts"]
+    )
+    with pytest.raises(ValueError, match="duplicate specimen_id"):
+        compare_flexure_runs(service, {"run_ids": [run.id, replay.id], "comparison": comparison})
     with pytest.raises(ValueError, match="gauge_length_mm"):
         service.submit(
             request.model_copy(update={"parameters": {**settings, "gauge_length_mm": 64}})

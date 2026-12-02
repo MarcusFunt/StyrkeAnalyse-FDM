@@ -9,6 +9,9 @@ import {
 import type { FemRunDetailData } from "./lib/femRun";
 import { D638_PRESETS, type FemSpecimenShape } from "./lib/specimenPresets";
 import FemRunDetail from "./FemRunDetail";
+import RunHistory from "./RunHistory";
+import { numberLabel } from "./lib/flexure";
+import { parseEntryNumber } from "./lib/numberEntry";
 
 const initialValues: FemFormValues = {
   specimenId: "FEM-T01",
@@ -27,13 +30,21 @@ const initialValues: FemFormValues = {
 
 interface FemPageProps {
   apiReady: boolean;
+  runnerDetail: string;
   status: FemJobStatus;
+  jobId: string;
   error: string;
   runId: string | null;
   detail: FemRunDetailData | null;
   detailError: string;
   loadingDetail: boolean;
   onSubmit: (request: IsotropicTensileRequest) => Promise<void>;
+  onOpenRun: (id: string) => void;
+  onFollowJob: (id: string) => void;
+  onReplayRun: (id: string) => void;
+  onRetryRun: (id: string) => void;
+  onTensileResults: () => void;
+  onDownload: (name: string, text: string, mime: string) => void;
 }
 
 const statusText: Record<FemJobStatus, string> = {
@@ -43,6 +54,7 @@ const statusText: Record<FemJobStatus, string> = {
   running: "Solver running",
   succeeded: "Run succeeded",
   failed: "Run failed",
+  cancelled: "Queued attempt cancelled",
 };
 
 export default function FemPage(props: FemPageProps) {
@@ -50,6 +62,14 @@ export default function FemPage(props: FemPageProps) {
   const [formError, setFormError] = useState("");
   const busy = props.status === "preparing" || props.status === "queued" || props.status === "running" || props.loadingDetail;
   const d638Preset = values.specimenShape === "rectangular" ? null : D638_PRESETS[values.specimenShape];
+  const length = d638Preset?.overallLengthMm ?? parseEntryNumber(values.lengthMm);
+  const width = d638Preset?.overallWidthMm ?? parseEntryNumber(values.widthMm);
+  const thickness = parseEntryNumber(values.thicknessMm);
+  const force = parseEntryNumber(values.forceN);
+  const young = parseEntryNumber(values.youngsModulusMpa);
+  const area = width && thickness && width > 0 && thickness > 0 ? width * thickness : null;
+  const equivalent = area && force && force > 0 && length && length > 0 && young && young > 0
+    ? force * length / (young * area) : null;
   const submitLabel = props.status === "preparing"
     ? "Preparing solve…"
     : props.loadingDetail ? "Loading results…" : "Submit FEM solve";
@@ -154,9 +174,10 @@ export default function FemPage(props: FemPageProps) {
                 <span>Optimize higher-order mesh</span>
               </label>
             </div>
+            <p className="fem-form-note">Smaller cells resolve more detail and increase solve cost. P1 uses linear interpolation within each tetrahedron. P2 uses quadratic interpolation with additional degrees of freedom.</p>
           </fieldset>
 
-          {!props.apiReady && <div className="fem-inline-note" role="status"><CircleAlert size={15} /> Connect to the local analysis service before submitting a solve.</div>}
+          {!props.apiReady && <div className="fem-inline-note" role="status"><CircleAlert size={15} /> {props.runnerDetail}</div>}
           {(formError || props.error) && <div className="fem-error" role="alert"><CircleAlert size={16} /><span>{formError || props.error}</span></div>}
           <div className="fem-submit-row">
             <span>Gmsh mesh · DOLFINx elasticity · isolated runner</span>
@@ -177,6 +198,24 @@ export default function FemPage(props: FemPageProps) {
             </div>
             <p>{busy ? "The persistent job is running outside the browser request; this page is polling its saved status." : "The runner owns the image, command, CPU and memory limits."}</p>
             {props.runId && <div className="fem-run-id"><span>Immutable Run ID</span><code>{props.runId}</code></div>}
+            {props.jobId && <div className="fem-run-id"><span>Attempt ID</span><code>{props.jobId}</code></div>}
+          </section>
+          <section className="panel fem-job-card">
+            <h3>Boundary conditions</h3>
+            <figure className="flex-geometry">
+              <svg viewBox="0 0 310 105" role="img" aria-label="Axial tensile model. Left end fixed in the axial direction and right face loaded in the positive x direction.">
+                <path d="M37 18v48m-8-37 8-8m-8 20 8-8m-8 20 8-8m-8 20 8-8" stroke="#516976" fill="none" />
+                <path d={d638Preset ? "M37 27h42l18 11h88l18-11h42v31h-42l-18-11H97L79 58H37z" : "M37 29h208v27H37z"} fill="#dbe9eb" stroke="#146269" strokeWidth="2" />
+                <path d="M248 42h37m-8-6 8 6-8 6" fill="none" stroke="#146269" strokeWidth="2" />
+                <path d="M37 72v12m0-6h208m0-6v12" fill="none" stroke="#516976" />
+                <text x="75" y="98">Model length · {numberLabel(length)} mm</text>
+              </svg>
+              <figcaption>{d638Preset
+                ? "Right face traction · " + numberLabel(area && force ? force / area : null) + " MPa"
+                : "Right face displacement equivalent · " + numberLabel(equivalent) + " mm"}<br />Schematic · transverse anchors are recorded in the run.</figcaption>
+            </figure>
+            <p>Outputs include force, displacement, stress and mesh field artifacts.</p>
+            <button type="button" className="text-button" onClick={props.onTensileResults}>Open measured tensile results</button>
           </section>
           <section className="fem-state-note">
             <div className="state-note-icon"><ShieldCheck size={17} /></div>
@@ -186,8 +225,14 @@ export default function FemPage(props: FemPageProps) {
       </div>
 
       {props.runId && props.loadingDetail && <div className="fem-detail-loading" role="status"><LoaderCircle className="fem-spinner" size={17} /> Loading the immutable mesh, fields and provenance…</div>}
-      {props.runId && props.detailError && <div className="fem-error fem-detail-error" role="alert"><CircleAlert size={16} /><span>{props.detailError}</span></div>}
-      {props.detail && <FemRunDetail detail={props.detail} />}
+      {props.runId && props.detailError && <div className="fem-error fem-detail-error" role="alert">
+        <CircleAlert size={16} /><span>{props.detailError}</span><button className="text-button" onClick={() => props.onOpenRun(props.runId!)}>Reload run artifacts</button>
+      </div>}
+      {props.detail && <FemRunDetail detail={props.detail} download={props.onDownload} />}
+      <details className="panel flexure-library"><summary>FEM attempt history</summary>
+        <RunHistory operation="fdm-l2-isotropic" onOpen={props.onOpenRun} onFollow={props.onFollowJob}
+          onReplay={props.onReplayRun} onRetry={props.onRetryRun} refreshKey={props.jobId + props.status} busy={busy} />
+      </details>
     </div>
   );
 }
@@ -205,7 +250,8 @@ function FemNumberField(props: {
     <label className="fem-field" htmlFor={props.id}>
       {props.label}
       <div className="fem-number-input">
-        <input id={props.id} type="number" step="any" min={props.min} max={props.max} value={props.value} onChange={(event) => props.onChange(event.target.value)} required />
+        <input id={props.id} type="text" inputMode="decimal" title={"Allowed range: " + props.min + " to " + props.max}
+          value={props.value} onChange={(event) => props.onChange(event.target.value)} required />
         <span>{props.unit}</span>
       </div>
     </label>

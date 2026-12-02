@@ -71,9 +71,7 @@ def build_surface_field_preview(
     for field_name, values in fields.items():
         if len(values) != len(cells):
             raise ValueError(f"{field_name} must have one average per tetrahedron")
-        normalized_fields[field_name] = [
-            _finite_float(value, field_name) for value in values
-        ]
+        normalized_fields[field_name] = [_finite_float(value, field_name) for value in values]
     if any(value < 0 for value in normalized_fields["von_mises_stress_mpa"]):
         raise ValueError("von Mises stress must be non-negative")
 
@@ -84,12 +82,7 @@ def build_surface_field_preview(
             face_owners.setdefault(tuple(sorted(face)), []).append((cell_index, *face))
     if any(len(owners) > 2 for owners in face_owners.values()):
         raise ValueError("mesh contains a non-manifold tetrahedron face")
-    boundary = [
-        owner
-        for owners in face_owners.values()
-        if len(owners) == 1
-        for owner in owners
-    ]
+    boundary = [owner for owners in face_owners.values() if len(owners) == 1 for owner in owners]
     total_boundary_count = len(boundary)
     if total_boundary_count == 0:
         raise ValueError("mesh has no boundary surface triangles")
@@ -114,10 +107,7 @@ def build_surface_field_preview(
                     point_mapping[third],
                 ],
                 "source_cell": cell_index,
-                **{
-                    name: values[cell_index]
-                    for name, values in normalized_fields.items()
-                },
+                **{name: values[cell_index] for name, values in normalized_fields.items()},
             }
         )
 

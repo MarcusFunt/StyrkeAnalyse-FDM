@@ -52,8 +52,7 @@ def test_build_surface_field_preview_excludes_shared_internal_face() -> None:
     assert preview["total_boundary_triangle_count"] == 6
     assert len(preview["triangles"]) == 6
     triangles_per_cell = [
-        sum(triangle["source_cell"] == cell for triangle in preview["triangles"])
-        for cell in (0, 1)
+        sum(triangle["source_cell"] == cell for triangle in preview["triangles"]) for cell in (0, 1)
     ]
     assert sorted(triangles_per_cell) == [3, 3]
 
@@ -68,12 +67,8 @@ def test_build_surface_field_preview_samples_deterministically_over_triangle_lim
         tetrahedra.append((base, base + 1, base + 2, base + 3))
     fields = tuple(float(cell) for cell in range(len(tetrahedra)))
 
-    first = build_surface_field_preview(
-        points, tetrahedra, fields, fields, fields, "c" * 64
-    )
-    second = build_surface_field_preview(
-        points, tetrahedra, fields, fields, fields, "c" * 64
-    )
+    first = build_surface_field_preview(points, tetrahedra, fields, fields, fields, "c" * 64)
+    second = build_surface_field_preview(points, tetrahedra, fields, fields, fields, "c" * 64)
 
     preview = json.loads(first)
     assert first == second

@@ -233,3 +233,121 @@ Use the full preserved dossier and its source register as research authority; us
 - Implementation verified locally at commit `a0704feef01eaaeadd1d2cc6523854f751b7c41a`, tree `7d8e3cbc772d0a9bcb18cdf1dedb5bc0ee9b485a`. The fixture `examples/flexure/golden.csv` has SHA-256 `bc16d9483d04b899c015f9f542cd82f0a0bbfba2315e97648099a0e7e64bbc5a`.
 - PASS: `uv run --frozen pytest -q` (183 passed). SKIP: one solver-backed case that requires the configured isotropic solver image. PASS: Ruff check and format check for the changed Python files, `git diff --check`, `npm test --prefix frontend` (57 passed), and `npm run build --prefix frontend`.
 - PASS: `fdm-strength flexure`, `flexure-campaign --comparisons`, `flexure-replay` and `flexure-freeze` on the golden trace and a synthetic upright copy with the peak changed from 120 to 110 N. The portable bundle replay gave 72 MPa and 3,000 MPa. The declared orientation contrast gave −10 N. Campaign JSON SHA-256: `45b42dd286c20c2b872b2772b823d6a2f7db08ec6493ae69407185963ad98b32`. Archived Revision D manifest passed all 19 checks.
+
+
+### EVT-20261202-jobstore-001 - Permanent Windows JobStore synchronization fix
+
+- Branch: `fix/reconcile-prehardware-r4-diagnostics`. The implementation is at `447b530eed77ffdda6cdc95c84366f0962c666c3`; final tested code HEAD is `db4be8f6a03bb6f90cc53d72dedbe3ea46925129` (format-only follow-up included).
+- Cause: `JobStore.get` read the job JSON without the lock already used by `put` for temporary-file replacement. On Windows a concurrent read handle could make `os.replace` fail with access denied. `get` now reads under that same in-process lock and parses after releasing it. A deterministic test verifies that replacement waits for the read to finish.
+- Clean raw Windows verification at final HEAD: `uv run --frozen pytest -q`, 10 runs on a CRLF checkout and 10 on an LF checkout; every run exited 0 with 232 passed and no skips. Solver-backed M4 test was enabled in every run.
+- Diagnostics: Windows, CPython 3.12.12, pytest 8.4.2, Docker 29.9.2; targeted regression 1 passed / 26 deselected; Ruff check and format check passed. No diagnostic hooks or polling-helper modifications.
+- Evidence: [2026-12-02 final-commit raw Windows matrix](../../evidence/test-diagnostics/2026-12-02_1303-1308_CET_db4be8f6a03bb6f90cc53d72dedbe3ea46925129/README.md), including individual logs, exit codes and SHA-256 manifest. Earlier 447b530 matrix is archived separately under `evidence/test-diagnostics/2026-12-02_1252-1258_CET_447b530eed77ffdda6cdc95c84366f0962c666c3/`.
+- Scope limit: synchronization is established for readers and writers sharing one in-process `JobStore` instance; separate processes or separate instances sharing a directory were not tested. The branch is not merged to main.
+
+### TEST-20261202-jobstore-001 - Targeted concurrency regression
+
+- At `db4be8f6a03bb6f90cc53d72dedbe3ea46925129`: `uv run --frozen pytest -q tests/test_run_system.py -k job_store_get_serializes_with_atomic_replace` - PASS, 1 passed, 26 deselected.
+
+### TEST-20261202-jobstore-002 - Clean raw Windows full-suite matrix
+
+- At `db4be8f6a03bb6f90cc53d72dedbe3ea46925129`: 20 raw runs of `uv run --frozen pytest -q`, 10 clean CRLF and 10 clean LF worktrees. All 20 returned exit code 0; each reported 232 passed, zero skipped. M4 image `styrkeanalyse-fdm:reconciliation-a0727b0-isotropic-fem` was configured for each run. Run window: 2026-12-02 13:03:41-13:08:49 Europe/Copenhagen.
+- Full logs, individual exit codes, runner and SHA-256 manifest: `evidence/test-diagnostics/2026-12-02_1303-1308_CET_db4be8f6a03bb6f90cc53d72dedbe3ea46925129/`.
+
+### TEST-20261202-jobstore-003 - Ruff checks
+
+- At final tested code HEAD, Ruff check and Ruff format check passed for `src/fdm_strength/run_jobs.py` and `tests/test_run_system.py`. Output and exit codes are in the final evidence folder.
+
+
+### EVT-20261202-live-source-container-001 - Live-source Docker preparation
+
+- On Marcus's Windows 11 machine, stopped the two running StyrkeAnalyse-FDM reconciliation containers from image revision `d35cdd0fb68f5ca95661809d01743071995c3d76`. The separate CASES containers were not touched. The existing named data volume was preserved.
+- Corrected `.env.example` so `FDM_DEPENDENCY_LOCK_SHA256` matches the current `uv.lock` SHA-256 `08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd`.
+- Added `.env` patterns and non-build inputs to `.dockerignore` so local Jupyter credentials and documentation/evidence are excluded from Docker build contexts.
+- A live-source GUI/runner stack is being prepared from the `reconciliation-code` checkout. Runtime paths, image labels, health checks and the source bind mount will be recorded in the accompanying configuration report after startup verification.
+
+
+### EVT-20261202-live-source-container-002 - Current-source GUI and runner started
+
+- Source checkout: `D:\projects\StyrkeAnalyse-FDM-worktrees\reconciliation-code`, branch `fix/reconcile-prehardware-r4-diagnostics`, source/image commit `ae671ebc6d71f9778c99bee2664eb8209dbeda3d`. The Python fix remains the tested `db4be8f6a03bb6f90cc53d72dedbe3ea46925129` code; later commits change evidence/config only.
+- Stopped the two old running `d35cdd0` FDM containers. Started `recon-r4fix-ae671eb-gui` and `recon-r4fix-ae671eb-runner`. Both mount the Windows checkout read-only at `/workspace`; `PYTHONPATH=/workspace/src` makes the current checkout the imported Python source. GUI port is loopback-only `127.0.0.1:18522`; runner port 8020 is internal.
+- Built GUI, runner, `exp-reduction`, and `isotropic-fem` images from the current checkout. Stage image lock SHA-256 matches `uv.lock`: `08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd`. Reused the prior named data volume without deleting data; the runner retains Docker socket access for allowlisted stages.
+- The full configuration, image/container IDs, mount paths, environment settings, health checks, and Jupyter `.env` instructions are in `R4_Live_Source_Docker_Configuration_2026-12-02.md`.
+- No real measurement, calibration, physical validation, or new full-suite result is claimed by this container startup.
+
+### TEST-20261202-live-source-smoke-001 - Container build and mounted-source health
+
+- Four image builds completed successfully at source commit `ae671ebc6d71f9778c99bee2664eb8209dbeda3d`. Both GUI and runner report healthy. GUI root and `/api/health` returned HTTP 200; runner `/api/health` returned HTTP 200.
+- `docker exec` confirmed imports from `/workspace/src/fdm_strength/web.py` and `/workspace/src/fdm_strength/run_jobs.py`; inspected `JobStore.get` in the runner and confirmed it contains the shared-lock read fix. This is a runtime smoke check, not a full test suite.
+
+
+### EVT-20261202-r4-release-review-001 — Release-readiness review and Compose lock defaults
+
+- Actor: review/integration assistant. Date: 2026-12-02T15:05:02+01:00 (Europe/Copenhagen). Branch baseline: fad275ac8c570265df462119df74d362c1c4240c; requested reference: d45a5e7c2c305d38e3408e3f80ee548d57aa9e7b.
+- Reviewed the branch history, R4 test evidence, live-source runtime record, active flexure workflow and pilot gate, findings disposition, reducer schema, GitHub verification workflow, and the datasets available in the user’s Drive SOP folders.
+- Corrected the stale FDM_DEPENDENCY_LOCK_SHA256 fallback in Compose for fenicsx, exp-reduction, and isotropic-fem. The new value is the current uv.lock SHA-256: 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd.
+- Added a CI configuration check that removes the optional lock override from a temporary copy of .env.example, renders Compose with stage-build enabled, and verifies all three resolved defaults against uv.lock.
+- Added docs/sop/R4_Release_Readiness_Review_2026-12-02.md. The branch is classified as a software prehardware release candidate; supervised pilot, installed calibration, actual native export mapping, and physical validation remain open.
+- Review status is not a new test-suite result. Baseline GitHub Verify run 46893581879 passed at fad275a. New review-commit CI is pending.
+
+### TEST-20261202-compose-defaults-001 — Compose fallback configuration render
+
+- On Marcus’s Windows host, rendered docker compose config --format json with the stage-build profile and a temporary env file derived from .env.example with FDM_DEPENDENCY_LOCK_SHA256 removed.
+- PASS: fenicsx, exp-reduction, and isotropic-fem all resolved to 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd, matching the actual uv.lock SHA-256.
+- No Docker images were built and no application tests were run for this configuration check. The new GitHub workflow step repeats the default-path assertion in CI.
+
+### ISS-20261202-published-source-001 — Published dataset provenance is not modeled
+
+- Status: open. FlexureParameters.source_origin permits only synthetic or laboratory, and orientation permits only flat or upright. The Drive Best5 and Dataverse files are published measurements with inferred geometry and unresolved exact orientation; assigning either current origin would be inaccurate.
+- Before using these inputs as formal application fixtures, add a published provenance path and preserve DOI/license/source and geometry evidence. Represent unresolved orientation without allowing the records into flat-versus-upright contrasts. Keep source licensing review open before redistribution.
+
+### ISS-20261202-jobstore-scope-001 — JobStore and concurrency-test boundary
+
+- Status: open as a documented scope and test-quality follow-up. JobStore’s RLock belongs to one instance; separate processes or instances that share a directory were not tested.
+- The regression pauses a read and waits one second for replacement to remain unset, but it does not explicitly signal that the writer reached the lock attempt before the negative assertion. The 20-run clean Windows matrix is strong evidence for the tested implementation; improve the test handshake before describing the negative wait as fully scheduler-independent.
+
+
+### EVT-20261202-lockhash-eol-001 — Correct cross-platform lockfile hash diagnosis
+
+- Actor: review/integration assistant. Date: 2026-12-02T15:22:50+01:00 (Europe/Copenhagen). Branch baseline: 81a58979c003378e2749acd70aa1a63d1e1d48cc. CI diagnostic: Verify run 46899464345.
+- Correction to EVT-20261202-r4-release-review-001 and TEST-20261202-compose-defaults-001: the prior conclusion that the Compose fallback was stale was incorrect. SHA-256 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c is the canonical Git blob/Linux checkout hash for uv.lock; 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd was the CRLF hash in Marcus’s Windows working tree. Verify run 46899464345 caught this mismatch on Ubuntu; both Windows line-ending suite jobs passed.
+- Standardized uv.lock checkout line endings with .gitattributes (LF), aligned .env.example and all three Compose stage-build defaults to the canonical 3f0a... hash, and added a Windows verification step that checks the lockfile digest against .env.example under both autocrlf=false and autocrlf=true worktrees. The Linux Compose guard continues to compare all resolved defaults to uv.lock.
+- This supersedes the earlier log entries’ stale-fallback diagnosis and 0815 expected hash. The running Docker stack and dependency versions were not changed by this correction.
+
+### TEST-20261202-lockhash-windows-001 — Windows lockfile and Compose fallback consistency
+
+- On Marcus’s Windows host, verified uv.lock is checked out as LF and hashes to 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c. Verified .env.example carries the same value and rendered stage-build Compose configuration with the optional override removed.
+- PASS: fenicsx, exp-reduction, and isotropic-fem all resolve to the canonical 3f0a... lock hash; git diff --check passes.
+- This was a static configuration check only. No image builds or application tests were run. Follow-up GitHub CI for the correction is not yet available at log-entry time.
+
+
+### TEST-20261202-lockhash-ci-001 — Cross-platform release-candidate verification
+
+- Date: 2026-12-02T15:34:45+01:00 (Europe/Copenhagen). Branch: fix/reconcile-prehardware-r4-diagnostics. Tested code/config commit: 739677f3cf32e7e00dd933573d9d90968c009e4b. GitHub Verify run: 46902123726.
+- PASS: all three workflow jobs completed successfully. Linux checks passed, including Compose lockfile defaults, Python tests, lint/format, frontend tests/build, pinned experimental-reduction/isotropic-FEM/CalculiX image builds, four-gate FEM verification, retained M4 evidence, browser/mobile/accessibility checks, runner and GUI image builds, and isolated-stage exercise.
+- PASS: Windows full-package and line-ending regression jobs passed under both core.autocrlf=false and core.autocrlf=true. Each confirmed uv.lock hash consistency with .env.example after applying the repository line-ending attributes.
+- This confirms software/configuration behavior on the tested commit. It does not provide physical flexure data, installed calibration evidence, apparatus qualification, or pilot acceptance. The following commit updates only the review and evidence log to record this result.
+
+
+### EVT-20261202-lan-gui-001 — GUI published on the Ethernet LAN
+
+- Date: 2026-12-02T16:24:13+01:00 (Europe/Copenhagen). Device: Marcus's Windows 11 PC. Branch: `fix/reconcile-prehardware-r4-diagnostics`; pre-change checkout HEAD: `703c29a6b2e5a138bd16f0d4cff0cf667c6e8e4c`, clean. Container image source label remains `ae671ebc6d71f9778c99bee2664eb8209dbeda3d`; no application code changed.
+- Recreated only the GUI container with host bind `192.168.1.29:18522 -> 8000/tcp`. The current checkout remains mounted read-only at `/workspace`; existing data volume `recon-r4-d35cdd0-data` and private network `recon-r4fix-ae671eb-net` are reused. The runner is unchanged and remains without a host-published port.
+- Previous loopback GUI is retained stopped as `recon-r4fix-ae671eb-gui-loopback-backup-20261202`. Ethernet is DHCP-enabled; reserve the current address in the router for a stable URL.
+- Existing Docker Desktop Backend firewall rules allow inbound TCP/UDP on any port for Private and Public profiles; no additional firewall rule was created. GUI has no authentication route identified, so this is for a trusted private LAN only.
+- Scope note: the GUI has CSV import and analysis APIs, but no live ESP32 acquisition endpoint/firmware. Same-LAN routing is configured; direct sensor logging remains a recorder implementation task. No physical rig or samples were present.
+
+### TEST-20261202-lan-gui-001 — LAN binding and GUI health smoke check
+
+- At 2026-12-02 16:24 CET, Docker reported `192.168.1.29:18522 -> 8000/tcp`; GUI container state was running/healthy; Windows-host requests to `http://192.168.1.29:18522/api/health` and `http://192.168.1.29:18522/` returned HTTP 200. The runner's host port bindings were empty. Mount inspection confirmed the data volume and read-only Windows checkout mount.
+- A disposable container first verified that Docker Desktop honors a host-IP-specific bind; it was stopped and removed. No application test suite was run. A separate Wi-Fi device was unavailable, so end-to-end client connectivity remains unverified.
+
+
+### EVT-20261202-lan-blank-fix-001 — Corrected blank GUI on plain-HTTP LAN origin
+
+- Date: 2026-12-02T16:42:25+01:00 (Europe/Copenhagen). Branch: `fix/reconcile-prehardware-r4-diagnostics`. Frontend fix commit: `8001477cadbc8d03402944769ac3eded15601523`.
+- Browser investigation of `http://192.168.1.29:18522/` found a blank React page and console error `TypeError: crypto.randomUUID is not a function`. The app depended on an API unavailable on this non-secure HTTP origin; the Ethernet interface and Docker port binding were functioning.
+- Updated `frontend/src/App.tsx` so ID generation uses `crypto.randomUUID()` when present and falls back to UUID v4 bytes from `crypto.getRandomValues()`. This retains the HTTP LAN workflow without weakening browser security settings.
+- `npm run build --prefix frontend`: PASS, exit 0; TypeScript build and Vite production bundle completed (Vite 6.4.3). Existing large-chunk warnings remain. No test suite was run.
+- Docker GUI image build: PASS, `styrkeanalyse-fdm:lanfix-8001477-gui`, image ID `sha256:59149c85e546ca113fe019dd2eb29f10a2171d454df17e0ce0b5c534d09d7979`, built with clean source label `8001477cadbc8d03402944769ac3eded15601523`.
+- Recreated active GUI container ID `f806530e19e3e58c52167c98cccd034e55a5891be62e7a6dfd1453e694c352f1`; state running/healthy, host binding `192.168.1.29:18522 -> 8000/tcp). Host `GET /` and `GET /api/health` returned HTTP 200. Chrome rendered the overview page after reload with no fresh console warning/error entries. Two pre-fix console errors remain in browser history.
+- Runner is unchanged, healthy and still has no host-published port. Existing data volume and read-only source mount were preserved. Previous blank LAN container and loopback container remain stopped for rollback. Separate-client Wi-Fi validation remains open.
