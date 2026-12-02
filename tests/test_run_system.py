@@ -495,9 +495,7 @@ def test_job_store_get_serializes_with_atomic_replace(tmp_path, monkeypatch):
         created_at=now,
         updated_at=now,
     )
-    running = queued.model_copy(
-        update={"status": "running", "started_at": now, "updated_at": now}
-    )
+    running = queued.model_copy(update={"status": "running", "started_at": now, "updated_at": now})
     store.put(queued)
     job_path = store.path_for(queued.id)
 
