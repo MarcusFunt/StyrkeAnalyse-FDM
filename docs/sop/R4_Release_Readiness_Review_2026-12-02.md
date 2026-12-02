@@ -10,9 +10,9 @@
 
 ## Executive disposition
 
-The branch has strong software evidence for the Windows job-store race fix and for the synthetic flexure workflow. Its current classification should be **software prehardware release candidate**, subject to the review commit’s CI result. It is **not an experimentally validated or SOP-results release**: the project still lacks an accepted native machine export, installed calibration evidence, supervised pilot results, and physical review.
+The branch has strong software evidence for the Windows job-store race fix and for the synthetic flexure workflow. Its current classification is **software prehardware release candidate**, pending a green CI run after the cross-platform lockfile correction. It is **not an experimentally validated or SOP-results release**: the project still lacks an accepted native machine export, installed calibration evidence, supervised pilot results, and physical review.
 
-The review found and corrected a separate reproducibility defect in the Compose build defaults. All three profiles that verify the dependency lock had an obsolete fallback SHA-256. The updated fallback now matches the repository’s uv.lock, and a local Compose-render check confirmed that all three profiles resolve to the current lock hash when the optional environment override is absent. A CI check has been added so the default-value path is covered on future pushes.
+The review traced the lock digest mismatch to line endings, not to an incorrect Linux fallback. The Windows worktree originally checked out uv.lock as CRLF and hashed it to 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd, while the committed LF blob hashes to 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c. CI on 81a5897 caught that a Windows-specific Compose default fails on Linux. The follow-up pins uv.lock to LF in .gitattributes, sets .env.example and all three Compose defaults to the canonical 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c digest, and adds Linux and Windows checks.
 
 The external datasets in Drive are useful as software fixtures, with a clear qualification: the five-record Best5 bundle and the larger Dataverse archive come from the same publication and must not be presented as independent validation. The current flexure parameter schema also cannot honestly identify a published record: source_origin accepts only synthetic or laboratory, and orientation accepts only flat or upright. The recommended next software change is a provenance-aware published-data path with unresolved orientation retained explicitly.
 
@@ -72,11 +72,13 @@ The active Windows checkout is D:\projects\StyrkeAnalyse-FDM-worktrees\reconcili
 
 The live stack has an important operational boundary: the runner runs as root and has Docker Desktop socket access so it can start allowlisted stages. The GUI port is bound to loopback, but the runner/socket arrangement should remain a local development configuration unless the Docker control boundary, resource limits, and deployment access controls are reviewed.
 
-### Compose lock-hash correction
+### Canonical lockfile digest across Windows and Linux
 
-The prior Compose defaults used 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c for fenicsx, exp-reduction, and isotropic-fem. The current uv.lock and .env.example both use 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd. The Dockerfiles compare the supplied value to uv.lock, so a fresh Compose build without the override could fail even though the manually assembled live stack and GitHub’s direct docker build had used the right digest.
+The committed uv.lock blob is LF and has SHA-256 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c. Marcus’s checkout used core.autocrlf=true without a uv.lock-specific attribute, so its CRLF working copy hashed to 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd. The former Compose fallback matched the committed Linux bytes; .env.example had instead been set to the CRLF Windows bytes. A single fallback could not safely support both checkout forms.
 
-This review changes all three defaults and adds a CI step that removes the override from a temporary copy of .env.example, renders the stage-build Compose configuration, and checks all three resolved hashes against uv.lock. On Marcus’s host, the equivalent default-path render check passed. It did not build images or change the running containers.
+The Verify run 46899464345 on 81a58979c003378e2749acd70aa1a63d1e1d48cc failed in the new Linux Compose check because Compose received 08150bea... while Linux computed 3f0a1a64... . Both Windows LF/CRLF jobs passed their full suites. The failure was a configuration-test finding, not an application test failure.
+
+The follow-up sets uv.lock text eol=lf in .gitattributes, normalizes the current Windows working copy to LF, and sets .env.example plus the fenicsx, exp-reduction, and isotropic-fem Compose defaults to the canonical 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c digest. Linux CI renders Compose without the override and checks all three profiles. The Windows LF/CRLF matrix checks the uv.lock and .env.example hashes in both autocrlf modes. Existing live images were built before this normalization from the CRLF worktree; their original runtime record remains historical. This lockfile line-ending change does not alter dependency declarations or restart the running containers.
 
 ## Dataset inventory and software-test suitability
 
@@ -97,7 +99,7 @@ Before sending the published records through the formal pipeline, add an explici
 
 | Priority | Finding | Status and next action |
 | --- | --- | --- |
-| P1 | Fresh Compose builds could receive a stale lock SHA by default. | Corrected in this branch for all three profiles; local Compose rendering passed. New CI regression step awaits the review commit’s run. |
+| P1 | Compose lock verification differed between Windows and Linux because the uv.lock checkout line endings differed. | Corrective follow-up sets a canonical LF checkout, aligns .env.example and all three defaults, and adds Linux plus Windows checks. The new follow-up CI result is the release gate. |
 | P1 | No physical pilot/calibration evidence exists yet. | Open. Confirm supervised machine access, installed force/displacement evidence, actual fixture span/radii, native exports, stop controls, and lab acceptance. |
 | P1 | Published source data cannot currently be represented truthfully in the reducer schema. | Open. Add published provenance and an unresolved-orientation state before external records become formal regression bundles. |
 | P2 | Actual machine CSV mapping is unverified. | Open. The flexible adapter is implemented, but exact headers, encoding, channel signs, sampling, and units must be checked against an unmodified pilot export. |

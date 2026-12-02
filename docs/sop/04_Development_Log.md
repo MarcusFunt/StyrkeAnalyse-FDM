@@ -304,3 +304,17 @@ Use the full preserved dossier and its source register as research authority; us
 
 - Status: open as a documented scope and test-quality follow-up. JobStore’s RLock belongs to one instance; separate processes or instances that share a directory were not tested.
 - The regression pauses a read and waits one second for replacement to remain unset, but it does not explicitly signal that the writer reached the lock attempt before the negative assertion. The 20-run clean Windows matrix is strong evidence for the tested implementation; improve the test handshake before describing the negative wait as fully scheduler-independent.
+
+
+### EVT-20261202-lockhash-eol-001 — Correct cross-platform lockfile hash diagnosis
+
+- Actor: review/integration assistant. Date: 2026-12-02T15:22:50+01:00 (Europe/Copenhagen). Branch baseline: 81a58979c003378e2749acd70aa1a63d1e1d48cc. CI diagnostic: Verify run 46899464345.
+- Correction to EVT-20261202-r4-release-review-001 and TEST-20261202-compose-defaults-001: the prior conclusion that the Compose fallback was stale was incorrect. SHA-256 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c is the canonical Git blob/Linux checkout hash for uv.lock; 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd was the CRLF hash in Marcus’s Windows working tree. Verify run 46899464345 caught this mismatch on Ubuntu; both Windows line-ending suite jobs passed.
+- Standardized uv.lock checkout line endings with .gitattributes (LF), aligned .env.example and all three Compose stage-build defaults to the canonical 3f0a... hash, and added a Windows verification step that checks the lockfile digest against .env.example under both autocrlf=false and autocrlf=true worktrees. The Linux Compose guard continues to compare all resolved defaults to uv.lock.
+- This supersedes the earlier log entries’ stale-fallback diagnosis and 0815 expected hash. The running Docker stack and dependency versions were not changed by this correction.
+
+### TEST-20261202-lockhash-windows-001 — Windows lockfile and Compose fallback consistency
+
+- On Marcus’s Windows host, verified uv.lock is checked out as LF and hashes to 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c. Verified .env.example carries the same value and rendered stage-build Compose configuration with the optional override removed.
+- PASS: fenicsx, exp-reduction, and isotropic-fem all resolve to the canonical 3f0a... lock hash; git diff --check passes.
+- This was a static configuration check only. No image builds or application tests were run. Follow-up GitHub CI for the correction is not yet available at log-entry time.

@@ -368,7 +368,16 @@ jobs:
           } elseif ($text.Contains($crlf) -or -not $text.Contains([string][char]10)) {
             throw "LF checkout did not produce LF-only flexure.py"
           }
-          Write-Output "Verified $mode line endings in flexure.py"
+          $lockPath = Join-Path $checkout "uv.lock"
+          $lockHash = (Get-FileHash $lockPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $envExamplePath = Join-Path $checkout ".env.example"
+          $configuredLine = Get-Content $envExamplePath | Where-Object { $_ -match "^FDM_DEPENDENCY_LOCK_SHA256=" } | Select-Object -First 1
+          if (-not $configuredLine) { throw "Missing FDM_DEPENDENCY_LOCK_SHA256 in .env.example" }
+          $configuredHash = $configuredLine -replace "^FDM_DEPENDENCY_LOCK_SHA256=", ""
+          if ($lockHash -ne $configuredHash) {
+            throw "uv.lock SHA-256 ($lockHash) does not match .env.example ($configuredHash) in core.autocrlf=$mode checkout"
+          }
+          Write-Output "Verified $mode flexure.py line endings and uv.lock hash"
       - name: Install Python dependencies
         shell: pwsh
         run: |
