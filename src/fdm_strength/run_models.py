@@ -55,15 +55,10 @@ class StageRecord(FrozenModel):
         if self.status == "succeeded" and not self.output_artifacts:
             raise ValueError("a successful stage requires output artifacts")
         if self.provenance_schema_version == 2:
-            if (
-                self.image_reference is None
-                or self.dependency_lock_sha256 is None
-            ):
+            if self.image_reference is None or self.dependency_lock_sha256 is None:
                 raise ValueError("version 2 stage provenance is incomplete")
             if self.mpi_ranks * self.omp_threads > self.cpu_count:
-                raise ValueError(
-                    "MPI ranks multiplied by OMP threads cannot exceed allocated CPUs"
-                )
+                raise ValueError("MPI ranks multiplied by OMP threads cannot exceed allocated CPUs")
             if self.openblas_threads > self.cpu_count:
                 raise ValueError("OpenBLAS threads cannot exceed allocated CPUs")
         return self

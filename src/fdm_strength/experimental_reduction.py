@@ -181,9 +181,7 @@ def _specimen_modulus_from_immutable_result(
     if not isinstance(raw, dict):
         raise ValueError(f"linked Run {run_id} omitted specimen_reduction")
     if raw.get("specimen_id") != specimen_id:
-        raise ValueError(
-            f"linked Run {run_id} specimen reduction belongs to a different specimen"
-        )
+        raise ValueError(f"linked Run {run_id} specimen reduction belongs to a different specimen")
     interval = raw.get("strain_interval", (0.0005, 0.0025))
     if (
         not isinstance(interval, (list, tuple))
@@ -195,9 +193,7 @@ def _specimen_modulus_from_immutable_result(
     if status not in {"eligible", "ineligible"}:
         raise ValueError(f"linked Run {run_id} has an invalid specimen reduction status")
     modulus = raw.get("modulus_mpa")
-    if modulus is not None and (
-        isinstance(modulus, bool) or not isinstance(modulus, (int, float))
-    ):
+    if modulus is not None and (isinstance(modulus, bool) or not isinstance(modulus, (int, float))):
         raise ValueError(f"linked Run {run_id} has an invalid modulus")
     return SpecimenModulus(
         specimen_id=specimen_id,

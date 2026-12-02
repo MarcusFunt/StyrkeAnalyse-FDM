@@ -146,9 +146,11 @@ def calculix_input_text(mesh: Any, request: IsotropicTensileRequest) -> str:
         lambda p: all(abs(float(p[i])) <= tolerance for i in range(3)), "origin anchor"
     )
     torsion_anchor = matching_nodes(
-        lambda p: abs(p[0]) <= tolerance
-        and abs(p[1]) <= tolerance
-        and abs(p[2] - specimen.thickness_mm) <= tolerance,
+        lambda p: (
+            abs(p[0]) <= tolerance
+            and abs(p[1]) <= tolerance
+            and abs(p[2] - specimen.thickness_mm) <= tolerance
+        ),
         "torsion anchor",
     )
     gauge_mid = matching_nodes(
@@ -268,6 +270,7 @@ def _manufactured_relative_l2_error(
             (coordinates[0] ** 3, coordinates[1] ** 3, coordinates[2] ** 3)
         )
     )
+
     def on_boundary(coordinates: Any) -> Any:
         at_unit_cube_face = np.isclose(coordinates, 0.0, atol=1e-12, rtol=0.0) | np.isclose(
             coordinates, 1.0, atol=1e-12, rtol=0.0
@@ -285,10 +288,13 @@ def _manufactured_relative_l2_error(
         )
     boundary_condition = fem.dirichletbc(exact_boundary, boundary_dofs)
     dx = ufl.Measure("dx", domain=domain)
-    bilinear = ufl.inner(
-        isotropic_cauchy_stress(trial, youngs_modulus_mpa, poissons_ratio, ufl),
-        isotropic_strain(test, ufl),
-    ) * dx
+    bilinear = (
+        ufl.inner(
+            isotropic_cauchy_stress(trial, youngs_modulus_mpa, poissons_ratio, ufl),
+            isotropic_strain(test, ufl),
+        )
+        * dx
+    )
     linear = ufl.inner(body_force, test) * dx
     problem = LinearProblem(
         bilinear,

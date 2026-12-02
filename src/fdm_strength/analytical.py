@@ -70,9 +70,7 @@ def chord_modulus_mpa(strains: Sequence[float], stresses_mpa: Sequence[float]) -
     if len(strains) != len(stresses_mpa) or len(strains) < 2:
         raise ValueError("strain and stress sequences must have equal length >= 2")
     all_values = [*strains, *stresses_mpa]
-    if any(
-        isinstance(value, bool) or not isinstance(value, (int, float)) for value in all_values
-    ):
+    if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in all_values):
         raise ValueError("strain and stress values must be numeric")
     try:
         strain_values = [float(value) for value in strains]

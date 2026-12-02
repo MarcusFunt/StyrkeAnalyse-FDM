@@ -51,7 +51,6 @@ def test_original_csv_parser_rejects_malformed_headers_and_rows(source, message)
         parse_csv_bytes(source)
 
 
-
 def test_campaign_reduction_uses_immutable_upstream_result_not_editable_rows():
     run_id = "8e02d8f8-b1ab-4abc-9fe5-2f65173b6704"
     workspace = {
