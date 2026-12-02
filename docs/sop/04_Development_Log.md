@@ -326,3 +326,17 @@ Use the full preserved dossier and its source register as research authority; us
 - PASS: all three workflow jobs completed successfully. Linux checks passed, including Compose lockfile defaults, Python tests, lint/format, frontend tests/build, pinned experimental-reduction/isotropic-FEM/CalculiX image builds, four-gate FEM verification, retained M4 evidence, browser/mobile/accessibility checks, runner and GUI image builds, and isolated-stage exercise.
 - PASS: Windows full-package and line-ending regression jobs passed under both core.autocrlf=false and core.autocrlf=true. Each confirmed uv.lock hash consistency with .env.example after applying the repository line-ending attributes.
 - This confirms software/configuration behavior on the tested commit. It does not provide physical flexure data, installed calibration evidence, apparatus qualification, or pilot acceptance. The following commit updates only the review and evidence log to record this result.
+
+
+### EVT-20261202-lan-gui-001 — GUI published on the Ethernet LAN
+
+- Date: 2026-12-02T16:24:13+01:00 (Europe/Copenhagen). Device: Marcus's Windows 11 PC. Branch: `fix/reconcile-prehardware-r4-diagnostics`; pre-change checkout HEAD: `703c29a6b2e5a138bd16f0d4cff0cf667c6e8e4c`, clean. Container image source label remains `ae671ebc6d71f9778c99bee2664eb8209dbeda3d`; no application code changed.
+- Recreated only the GUI container with host bind `192.168.1.29:18522 -> 8000/tcp`. The current checkout remains mounted read-only at `/workspace`; existing data volume `recon-r4-d35cdd0-data` and private network `recon-r4fix-ae671eb-net` are reused. The runner is unchanged and remains without a host-published port.
+- Previous loopback GUI is retained stopped as `recon-r4fix-ae671eb-gui-loopback-backup-20261202`. Ethernet is DHCP-enabled; reserve the current address in the router for a stable URL.
+- Existing Docker Desktop Backend firewall rules allow inbound TCP/UDP on any port for Private and Public profiles; no additional firewall rule was created. GUI has no authentication route identified, so this is for a trusted private LAN only.
+- Scope note: the GUI has CSV import and analysis APIs, but no live ESP32 acquisition endpoint/firmware. Same-LAN routing is configured; direct sensor logging remains a recorder implementation task. No physical rig or samples were present.
+
+### TEST-20261202-lan-gui-001 — LAN binding and GUI health smoke check
+
+- At 2026-12-02 16:24 CET, Docker reported `192.168.1.29:18522 -> 8000/tcp`; GUI container state was running/healthy; Windows-host requests to `http://192.168.1.29:18522/api/health` and `http://192.168.1.29:18522/` returned HTTP 200. The runner's host port bindings were empty. Mount inspection confirmed the data volume and read-only Windows checkout mount.
+- A disposable container first verified that Docker Desktop honors a host-IP-specific bind; it was stopped and removed. No application test suite was run. A separate Wi-Fi device was unavailable, so end-to-end client connectivity remains unverified.

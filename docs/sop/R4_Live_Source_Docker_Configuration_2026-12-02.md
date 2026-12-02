@@ -81,3 +81,14 @@ Keep `.env` private. Git ignores it, and `.dockerignore` now excludes `.env` and
 - Raw Windows full-suite evidence remains the 20-run CRLF/LF matrix at tested source commit `db4be8f6a03bb6f90cc53d72dedbe3ea46925129`; this container setup is a separate runtime smoke check, not another full-suite run.
 - The previous `recon-r4-d35cdd0-gui` and `recon-r4-d35cdd0-runner` containers are stopped, not removed. Their data volume was reused. Separate CASES containers were left untouched.
 - The repository's default Compose GUI mapping is port 8010; the live-source instance deliberately uses 18522. The running containers have no Compose project labels and were created as a separate Docker network/container stack.
+
+
+## LAN access addition — 2026-12-02
+
+- Marcus's PC is connected through its Realtek 2.5GbE Ethernet adapter at DHCP address `192.168.1.29`, gateway `192.168.1.1`. Its Wi-Fi adapter is disconnected. Devices joined to the same home LAN can open the GUI at [http://192.168.1.29:18522](http://192.168.1.29:18522), provided the router is not isolating Wi-Fi clients from wired devices.
+- The active GUI container now publishes `192.168.1.29:18522 -> 8000/tcp`. It retains image `styrkeanalyse-fdm:r4fix-ae671eb-gui`, the read-only checkout mount at `/workspace`, and the existing `recon-r4-d35cdd0-data` volume at `/data`. Runner container and network are unchanged; runner has no host-published port.
+- The previous loopback-only GUI is preserved stopped as `recon-r4fix-ae671eb-gui-loopback-backup-20261202` for rollback. No data volume was removed or replaced.
+- Ethernet uses DHCP, so its address can change. Reserve `192.168.1.29` for this PC in the router if the address needs to remain stable; otherwise update the container's published host address after a lease change.
+- The effective Windows Firewall policy defaults to inbound block, but the existing Docker Desktop Backend rule allows inbound TCP and UDP on any port for Private and Public profiles. No new firewall rule was added. The Docker port is bound to the current Ethernet address. The GUI has no application sign-in/authentication route, so use it only on a trusted network.
+- Host-side smoke check at 2026-12-02 16:24 CET: container healthy; `GET /api/health` and `GET /` both returned HTTP 200 through `192.168.1.29:18522`; runner has no host port mapping. A separate Wi-Fi client was not available for a cross-device check.
+- This sets up network reachability for an ESP32-family board on the same LAN, but the application currently imports captured CSVs and does not provide a live acquisition/telemetry endpoint or ESP32 firmware. Direct measurement logging requires implementing that recorder protocol and its channel/calibration metadata before the rig is connected.
