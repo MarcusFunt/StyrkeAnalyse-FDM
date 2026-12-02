@@ -1,0 +1,21 @@
+﻿Instrumented CRLF full-suite diagnostics
+CRLF instrumented 1/20: exit=0, wall=9.57s, result=230 passed, 1 skipped in 8.47s, diagnostics=
+CRLF instrumented 2/20: exit=0, wall=9.04s, result=230 passed, 1 skipped in 7.97s, diagnostics=
+CRLF instrumented 3/20: exit=0, wall=9.11s, result=230 passed, 1 skipped in 8.02s, diagnostics=
+CRLF instrumented 4/20: exit=0, wall=9.33s, result=230 passed, 1 skipped in 8.16s, diagnostics=
+CRLF instrumented 5/20: exit=0, wall=8.99s, result=230 passed, 1 skipped in 7.98s, diagnostics=
+CRLF instrumented 6/20: exit=0, wall=9.17s, result=230 passed, 1 skipped in 7.96s, diagnostics=
+CRLF instrumented 7/20: exit=0, wall=9.06s, result=230 passed, 1 skipped in 7.96s, diagnostics=
+CRLF instrumented 8/20: exit=0, wall=9.02s, result=230 passed, 1 skipped in 7.96s, diagnostics=
+CRLF instrumented 9/20: exit=0, wall=9.06s, result=230 passed, 1 skipped in 8.01s, diagnostics=
+CRLF instrumented 10/20: exit=0, wall=8.91s, result=230 passed, 1 skipped in 7.87s, diagnostics=
+CRLF instrumented 11/20: exit=0, wall=9.04s, result=230 passed, 1 skipped in 7.97s, diagnostics=
+CRLF instrumented 12/20: exit=0, wall=9.33s, result=230 passed, 1 skipped in 8.17s, diagnostics=
+CRLF instrumented 13/20: exit=0, wall=8.96s, result=230 passed, 1 skipped in 7.94s, diagnostics=
+CRLF instrumented 14/20: exit=0, wall=9.03s, result=230 passed, 1 skipped in 8.01s, diagnostics=
+CRLF instrumented 15/20: exit=0, wall=8.91s, result=230 passed, 1 skipped in 7.92s, diagnostics=
+CRLF instrumented 16/20: exit=0, wall=9.37s, result=230 passed, 1 skipped in 8.37s, diagnostics=
+CRLF instrumented 17/20: exit=0, wall=9.42s, result=230 passed, 1 skipped in 8.39s, diagnostics=
+CRLF instrumented 18/20: exit=0, wall=9.03s, result=230 passed, 1 skipped in 7.92s, diagnostics=
+CRLF instrumented 19/20: exit=0, wall=8.91s, result=230 passed, 1 skipped in 7.86s, diagnostics=
+CRLF instrumented 20/20: exit=0, wall=9.18s, result=230 passed, 1 skipped in 7.94s, diagnostics=
