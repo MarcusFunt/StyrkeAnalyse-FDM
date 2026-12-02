@@ -12,11 +12,11 @@ from decimal import Decimal
 from math import isclose, isfinite
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, model_validator
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.2.2"
+REDUCER_VERSION = "1.3.0"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
 CHORD_STRAINS = (0.0005, 0.0025)
@@ -35,6 +35,7 @@ class CsvFormat(Record):
     delimiter: Literal[",", ";", "\t"]
     decimal: Literal[".", ","]
     header_line: Row = 1
+    unit_row: Row | None = None
     time_column: Text
     time_unit: Literal["s", "ms"]
     force_column: Text
@@ -51,13 +52,29 @@ class CsvFormat(Record):
         mapped = [name for name in names if name is not None]
         if len(set(mapped)) != len(mapped):
             raise ValueError("mapped channels must use distinct source columns")
+        if self.unit_row is not None and self.unit_row != self.header_line + 1:
+            raise ValueError("the declared unit row must immediately follow the header row")
+        return self
+
+
+class PublishedSource(Record):
+    citation: Text
+    dataset_uri: HttpUrl
+    record_id: Text
+    license_status: Literal["verified", "unverified", "unknown"]
+    license_identifier: Text | None = None
+
+    @model_validator(mode="after")
+    def verified_license_has_identifier(self) -> PublishedSource:
+        if self.license_status == "verified" and self.license_identifier is None:
+            raise ValueError("a verified dataset license requires its license identifier")
         return self
 
 
 class Machine(Record):
     instrument_id: Text
     fixture_id: Text
-    displacement_method: Literal["direct", "corrected_crosshead", "force_only"]
+    displacement_method: Literal["direct", "corrected_crosshead", "force_only", "published_export"]
     displacement_reference: Text
     force_calibration_id: Text | None = None
     force_min_n: Nonnegative | None = None
@@ -132,14 +149,14 @@ class MaterialEvent(Record):
 class FlexureParameters(Record):
     schema_version: Literal[1]
     test_type: Literal["flexural"]
-    source_origin: Literal["synthetic", "laboratory"]
+    source_origin: Literal["synthetic", "laboratory", "published"]
     campaign_id: Text
     raw_run_id: Text
     specimen_id: Text
     print_run_id: Text
     configuration_id: Text
-    orientation: Literal["flat", "upright"]
-    profile: Literal["dense", "sparse", "span_diagnostic"]
+    orientation: Literal["flat", "upright", "unknown"]
+    profile: Literal["dense", "sparse", "span_diagnostic", "unknown"]
     protocol_id: Text
     protocol_version: Text
     width_mm: Positive
@@ -147,6 +164,9 @@ class FlexureParameters(Record):
     span_mm: Positive
     rate_mm_min: Positive
     specimen_record_id: Text
+    geometry_basis: Literal["measured", "publication_reported", "inferred"] | None = None
+    geometry_evidence_id: Text | None = None
+    published_source: PublishedSource | None = None
     csv: CsvFormat
     machine: Machine
     window: Window
@@ -161,6 +181,28 @@ class FlexureParameters(Record):
             raise ValueError("direct displacement requires an explicitly mapped midspan channel")
         if method == "corrected_crosshead" and self.csv.crosshead_column is None:
             raise ValueError("corrected crosshead requires an explicitly mapped crosshead channel")
+        if method == "published_export":
+            if self.source_origin != "published":
+                raise ValueError("published_export is only valid for published source data")
+            if self.csv.direct_column is None:
+                raise ValueError(
+                    "published_export requires an explicitly mapped source displacement column"
+                )
+        if self.source_origin == "published":
+            if self.published_source is None:
+                raise ValueError("published source citation and dataset record are required")
+            if self.geometry_basis is None:
+                raise ValueError("published source geometry basis is required")
+            if self.geometry_evidence_id is None:
+                raise ValueError("published source geometry evidence is required")
+            if method not in ("published_export", "force_only"):
+                raise ValueError("published displacement must use the published_export method")
+        elif self.published_source is not None:
+            raise ValueError("published source metadata is only valid for published data")
+        if self.source_origin != "published" and (
+            self.orientation == "unknown" or self.profile == "unknown"
+        ):
+            raise ValueError("unknown orientation or profile is only valid for published data")
         for event in (self.break_event, self.peak_event):
             if event and not (
                 self.window.loading_start_row <= event.row <= self.window.loading_end_row
@@ -204,7 +246,11 @@ class Sample:
     crosshead_mm: float | None
 
     def channel(self, method: str) -> float | None:
-        return self.direct_mm if method == "direct" else self.crosshead_mm
+        if method in ("direct", "published_export"):
+            return self.direct_mm
+        if method == "corrected_crosshead":
+            return self.crosshead_mm
+        return None
 
 
 def _parse_source(source: bytes, settings: CsvFormat) -> list[Sample]:
@@ -227,6 +273,30 @@ def _parse_source(source: bytes, settings: CsvFormat) -> list[Sample]:
             settings.crosshead_column,
         )
         indices = [headings.index(name) if name is not None else None for name in names]
+        if settings.unit_row is not None:
+            unit_row_number = settings.header_line + reader.line_num
+            unit_values = next(reader, None)
+            if unit_row_number != settings.unit_row or unit_values is None:
+                raise ValueError("declared unit row is missing from the source")
+            if len(unit_values) != len(headings):
+                raise ValueError(
+                    f"CSV unit row {settings.unit_row} has the wrong number of columns"
+                )
+            expected_units = {
+                indices[0]: settings.time_unit,
+                indices[1]: settings.force_unit,
+                indices[2]: settings.displacement_unit,
+                indices[3]: settings.displacement_unit,
+            }
+            for index, expected in expected_units.items():
+                if index is None:
+                    continue
+                actual = unit_values[index].strip().casefold()
+                if actual != expected.casefold():
+                    raise ValueError(
+                        f"CSV unit row {settings.unit_row} has {actual!r} for "
+                        f"{headings[index]!r}; expected {expected!r}"
+                    )
         force_scale = 1000 if settings.force_unit == "kN" else 1
         force_scale *= -1 if settings.compression == "negative" else 1
         displacement_scale = {"um": 0.001, "mm": 1, "cm": 10}[settings.displacement_unit]
@@ -668,8 +738,10 @@ def _endpoints(
         else:
             for key in ("break_force_n", "break_stress_mpa", "break_moment_n_mm"):
                 metrics[key]["reason"] = "break_row_has_no_valid_force"
-    deflection_verified = displacement_status is None and (
-        settings.machine.endpoint_deflection_verified or settings.source_origin == "synthetic"
+    deflection_verified = (
+        settings.source_origin != "published"
+        and displacement_status is None
+        and (settings.machine.endpoint_deflection_verified or settings.source_origin == "synthetic")
     )
     conventional = _crossing(material_loading, conventional_mm) if deflection_verified else None
     conventional_reason = displacement_status or "endpoint_deflection_unverified"
@@ -690,11 +762,14 @@ def _endpoints(
     if conventional_reason:
         for key in ("conventional_force_n", "conventional_stress_mpa", "conventional_moment_n_mm"):
             metrics[key]["reason"] = conventional_reason
-    strength = (
-        _qualify_peak(material_loading, strength_history, settings, conventional_mm)
-        if deflection_verified
-        else _result_metric("MPa", reason=displacement_status or "endpoint_deflection_unverified")
-    )
+    if settings.source_origin == "published":
+        strength = _result_metric("MPa", reason="published_data_not_eligible_for_project_strength")
+    elif deflection_verified:
+        strength = _qualify_peak(material_loading, strength_history, settings, conventional_mm)
+    else:
+        strength = _result_metric(
+            "MPa", reason=displacement_status or "endpoint_deflection_unverified"
+        )
     metrics["flexural_strength_mpa"] = strength
     return {
         "stop_reason": window.stop_reason,
@@ -770,6 +845,29 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
                 displacement_status,
                 "peak_capture_unverified" if not settings.machine.sampling_evidence_id else None,
                 "sparse_gross_section_nominal_stress" if settings.profile == "sparse" else None,
+                "published_reference_not_project_validation"
+                if settings.source_origin == "published"
+                else None,
+                "published_displacement_not_project_calibrated"
+                if settings.machine.displacement_method == "published_export"
+                else None,
+                "published_license_unverified"
+                if settings.source_origin == "published"
+                and settings.published_source.license_status != "verified"
+                else None,
+                "published_geometry_reported"
+                if settings.source_origin == "published"
+                and settings.geometry_basis == "publication_reported"
+                else None,
+                "published_geometry_inferred"
+                if settings.source_origin == "published" and settings.geometry_basis == "inferred"
+                else None,
+                "published_orientation_unknown"
+                if settings.source_origin == "published" and settings.orientation == "unknown"
+                else None,
+                "published_profile_unknown"
+                if settings.source_origin == "published" and settings.profile == "unknown"
+                else None,
             )
             if flag
         ],

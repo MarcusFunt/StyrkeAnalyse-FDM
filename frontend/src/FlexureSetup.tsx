@@ -16,27 +16,28 @@ const select = (path: string, label: string, choices: readonly string[]) => fiel
 const optional = (path: string, label: string) => field(path, label, { optional: true });
 
 const identity = [
-  select("source_origin", "Data origin", ["laboratory", "synthetic"]),
+  select("source_origin", "Data origin", ["laboratory", "synthetic", "published"]),
   field("campaign_id", "Campaign ID"), field("configuration_id", "Configuration ID"),
   field("specimen_id", "Specimen ID"), field("specimen_record_id", "Specimen record ID"),
   field("raw_run_id", "Native test ID"), field("print_run_id", "Print batch ID"),
-  select("orientation", "Build orientation", ["flat", "upright"]),
-  select("profile", "Specimen profile", ["dense", "sparse", "span_diagnostic"]),
+  select("orientation", "Build orientation", ["flat", "upright", "unknown"]),
+  select("profile", "Specimen profile", ["dense", "sparse", "span_diagnostic", "unknown"]),
   field("protocol_id", "Protocol ID"), field("protocol_version", "Protocol version"),
 ];
 const geometry = [
-  decimal("span_mm", "Measured support span (mm)"), decimal("width_mm", "Measured width (mm)"),
-  decimal("depth_mm", "Measured depth (mm)"), decimal("rate_mm_min", "Test rate (mm/min)"),
+  decimal("span_mm", "Support span (mm)"), decimal("width_mm", "Width (mm)"),
+  decimal("depth_mm", "Depth (mm)"), decimal("rate_mm_min", "Test rate (mm/min)"),
 ];
 const mapping = [
   select("csv.encoding", "Text encoding", ["utf-8-sig", "cp1252"]),
   select("csv.delimiter", "CSV delimiter", [",", ";", "\t"]),
   select("csv.decimal", "CSV decimal mark", [".", ","]),
   integer("csv.header_line", "Header source row"),
+  integer("csv.unit_row", "Units source row", true),
   field("csv.time_column", "Time column"), select("csv.time_unit", "Time unit", ["s", "ms"]),
   field("csv.force_column", "Force column"), select("csv.force_unit", "Force unit", ["N", "kN"]),
   select("csv.compression", "Compression sign", ["positive", "negative"]),
-  optional("csv.direct_column", "Midspan displacement column"),
+  optional("csv.direct_column", "Direct/source displacement column"),
   optional("csv.crosshead_column", "Crosshead displacement column"),
   select("csv.displacement_unit", "Displacement unit", ["mm", "um", "cm"]),
   select("csv.downward", "Downward displacement sign", ["positive", "negative"]),
@@ -56,7 +57,7 @@ const windowFields = [
 ];
 const instrumentation = [
   field("machine.instrument_id", "Instrument ID"), field("machine.fixture_id", "Fixture ID"),
-  select("machine.displacement_method", "Displacement method", ["direct", "corrected_crosshead", "force_only"]),
+  select("machine.displacement_method", "Displacement method", ["direct", "corrected_crosshead", "force_only", "published_export"]),
   field("machine.displacement_reference", "Displacement reference"),
   optional("machine.force_calibration_id", "Force calibration reference"),
   decimal("machine.force_min_n", "Verified minimum force (N)", true),
@@ -71,6 +72,15 @@ const instrumentation = [
   optional("machine.filter_description", "Filter description"),
   optional("machine.sampling_evidence_id", "Sampling evidence reference"),
 ];
+const publishedProvenance = [
+  field("published_source.citation", "Publication citation"),
+  field("published_source.dataset_uri", "Dataset DOI or URL"),
+  field("published_source.record_id", "Source file or record ID"),
+  select("published_source.license_status", "Dataset license status", ["verified", "unverified", "unknown"]),
+  optional("published_source.license_identifier", "Verified license identifier"),
+  select("geometry_basis", "Geometry basis", ["measured", "publication_reported", "inferred"]),
+  field("geometry_evidence_id", "Geometry evidence reference"),
+];
 const materialEvents = (key: string) => [
   field(key + ".event_id", "Event ID"), integer(key + ".row", "Event source row"),
   field(key + ".mode", "Failure mode"), field(key + ".location", "Failure location"),
@@ -78,7 +88,7 @@ const materialEvents = (key: string) => [
 ];
 const groups = [
   { title: "Specimen and protocol", fields: identity },
-  { title: "Measured geometry", fields: geometry },
+  { title: "Geometry and test rate", fields: geometry },
   { title: "Map the native channels", fields: mapping },
   { title: "Declare the loading window", fields: windowFields },
   { title: "Instrument, fixture and evidence", fields: instrumentation },
@@ -159,6 +169,7 @@ export function GeometryReview({ draft }: { draft: Draft }) {
     </svg>
     <figcaption>Span {dimension("span_mm")} mm · Width {dimension("width_mm")} mm · Depth {dimension("depth_mm")} mm
       {typeof draftValue(draft, "machine.displacement_reference") === "string" && <span>Displacement reference · {String(draftValue(draft, "machine.displacement_reference"))}</span>}
+      {typeof draft.geometry_basis === "string" && <span>Geometry basis · {draft.geometry_basis === "publication_reported" ? "reported by publication" : draft.geometry_basis === "inferred" ? "inferred" : "measured"}</span>}
     </figcaption>
   </figure>;
 }
@@ -169,6 +180,11 @@ export function EvidenceReview({ draft }: { draft: Draft }) {
     ["Force calibration", "machine.force_calibration_id"], ["Displacement calibration", "machine.displacement_calibration_id"],
     ["Compliance calibration", "machine.compliance_calibration_id"], ["Sampling", "machine.sampling_evidence_id"],
   ];
+  if (draft.source_origin === "published") items.push(
+    ["Publication", "published_source.citation"], ["Dataset", "published_source.dataset_uri"],
+    ["Source record", "published_source.record_id"], ["Dataset license status", "published_source.license_status"],
+    ["Geometry evidence", "geometry_evidence_id"],
+  );
   return <dl className="flex-evidence">{items.map(([label, path]) => {
     const value = draftValue(draft, path);
     return <div key={path}><dt>{label}</dt><dd>{typeof value === "string" && value.trim() ? value : "No reference supplied"}</dd></div>;
@@ -183,10 +199,15 @@ export default function FlexureSetup({ draft, issues, disabled, onEdit }: {
     {groups.map(({ title, fields }) => <details key={title} open={fields === identity || undefined}>
       <summary>{title}</summary>
       {fields === geometry && <GeometryReview draft={draft} />}
-      {fields === mapping && <p>Use the exact headings and signs in your machine export. Source rows start at 1 and include the header and any preamble.</p>}
+      {fields === mapping && <p>Use the exact headings and signs in your machine export. Source rows start at 1 and include the header and any preamble. If a separate units row follows the header, declare its source row so the importer can check and skip it.</p>}
       {fields === instrumentation && <p>Record references to existing evidence for this configuration. The reducer determines which metrics the evidence supports.</p>}
       <FieldList specs={fields} draft={draft} issues={issues} onEdit={onEdit} />
     </details>)}
+    {draft.source_origin === "published" && <details open>
+      <summary>Published source and geometry evidence</summary>
+      <p>Use this for external measurements. Keep the publication, dataset record, license status and geometry source visible. Published records stay separate from your laboratory data.</p>
+      <FieldList specs={publishedProvenance} draft={draft} issues={issues} onEdit={onEdit} />
+    </details>}
     <details>
       <summary>Documented events and exclusions</summary>
       <p>Record the source row and evidence only for events documented during the test.</p>

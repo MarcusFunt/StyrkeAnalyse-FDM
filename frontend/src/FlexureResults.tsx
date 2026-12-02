@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type R
 import type { EChartsType } from "echarts";
 import { EvidenceReview, GeometryReview } from "./FlexureSetup";
 import {
-  csvCell, displacementNames, explainReason, formatDate, metricLabels, numberLabel, sourceLabel,
+  csvCell, displacementNames, explainReason, formatDate, isRecord, metricLabels, numberLabel, sourceLabel, sourceTone,
   type FlexureMetric, type FlexureRun,
 } from "./lib/flexure";
 import { buildFlexurePlot, windowLabel } from "./lib/flexurePlot";
@@ -59,6 +59,9 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
   const { result } = run;
   const { metadata } = result;
   const isSynthetic = metadata.source_origin === "synthetic";
+  const isPublished = metadata.source_origin === "published";
+  const publishedSource = isRecord(metadata.published_source) ? metadata.published_source : {};
+  const datasetUri = typeof publishedSource.dataset_uri === "string" ? publishedSource.dataset_uri : "";
   const [fullTrace, setFullTrace] = useState(false);
   const [tracePage, setTracePage] = useState(0);
   const [focusRow, setFocusRow] = useState("");
@@ -136,7 +139,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
   return <section className="panel flexure-result" aria-labelledby="flexure-result-title">
     <header className="flex-result-header">
       <div>
-        <p className={"origin-label " + (isSynthetic ? "origin-synthetic" : "origin-laboratory")}>{sourceLabel(metadata.source_origin)}</p>
+        <p className={"origin-label " + sourceTone(metadata.source_origin)}>{sourceLabel(metadata.source_origin)}</p>
         <h2 id="flexure-result-title" tabIndex={-1}>Flexure results for {metadata.specimen_id}</h2>
         <p>{metadata.configuration_id} · {metadata.orientation} · {metadata.protocol_id} v{metadata.protocol_version}</p>
         <p>{run.sourceName || "Source filename unavailable"} · {formatDate(run.createdAt)}</p>
@@ -148,6 +151,15 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
     </header>
     {previous && <div className="flex-notice" role="status"><strong>Previous run</strong><p>The draft has changed. These values still belong to {run.sourceName || "the original native CSV"} and its sealed metadata.</p></div>}
     {isSynthetic && <p className="flex-notice">Synthetic example for software verification. A computed strength here exercises the reducer rule. It has no laboratory qualification.</p>}
+    {isPublished && <div className="flex-notice" role="note">
+      <strong>Published reference data</strong>
+      <p>These external measurements can exercise file mapping and reduction. They are not project laboratory data or validation of the project's material or machine.</p>
+      <p>{typeof publishedSource.citation === "string" ? publishedSource.citation : "Citation unavailable"} · {typeof publishedSource.record_id === "string" ? publishedSource.record_id : "Source record unavailable"}</p>
+      <p>Dataset license status: {typeof publishedSource.license_status === "string" ? publishedSource.license_status : "unrecorded"}.
+        {datasetUri && <> <a href={datasetUri} target="_blank" rel="noreferrer">Open dataset record</a>.</>}</p>
+      {result.quality_flags.some((flag) => flag.startsWith("published_")) &&
+        <ul>{result.quality_flags.filter((flag) => flag.startsWith("published_")).map((flag) => <li key={flag}>{explainReason(flag)}</li>)}</ul>}
+    </div>}
     {result.exclusion_reason && <p className="flex-notice"><strong>Run excluded.</strong> {explainReason(result.exclusion_reason)}</p>}
 
     <div className="flex-summary">

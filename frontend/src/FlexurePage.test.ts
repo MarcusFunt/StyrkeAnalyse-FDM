@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildFlexurePlot, sampleTrace } from "./lib/flexurePlot";
-import { parseEntryNumber, type FlexureMetadata, type FlexurePoint, type FlexureResult } from "./lib/flexure";
+import { parseEntryNumber, sourceLabel, sourceTone, type FlexureMetadata, type FlexurePoint, type FlexureResult } from "./lib/flexure";
 
 describe("flexure trace presentation", () => {
+  it("labels published data as an external reference", () => {
+    expect(sourceLabel("published")).toBe("Published reference data");
+    expect(sourceTone("published")).toBe("origin-published");
+  });
+
   const trace = [
     { row: 2, time_s: 0, deflection_mm: 0, force_n: 0 },
     { row: 6, time_s: 4, deflection_mm: 3.8, force_n: 120 },

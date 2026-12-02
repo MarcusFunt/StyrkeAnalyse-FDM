@@ -4,7 +4,7 @@ import FlexureResults from "./FlexureResults";
 import FlexureSetup, { canonicalizeDraft, EvidenceReview, fieldId, GeometryReview } from "./FlexureSetup";
 import {
   decodeRun, editDraft, explainReason, MAX_METADATA_BYTES, MAX_SOURCE_BYTES, newMetadata, numberLabel,
-  parseMetadata, sourceLabel, syntheticExample, type Draft, type FlexureRun, type Preflight,
+  parseMetadata, sourceLabel, sourceTone, syntheticExample, type Draft, type FlexureRun, type Preflight,
 } from "./lib/flexure";
 import { AttemptCancelled, fetchJson, postJson, RequestError, submitRunAndWait, waitForRun, type FieldIssue, type RunnerJobEnvelope, type RunJob } from "./lib/runnerClient";
 
@@ -236,7 +236,7 @@ export default function FlexurePage(props: Props) {
   }
 
   const review = inputs?.review;
-  const origin = draft.source_origin === "laboratory" || draft.source_origin === "synthetic" ? draft.source_origin : null;
+  const origin = draft.source_origin === "laboratory" || draft.source_origin === "synthetic" || draft.source_origin === "published" ? draft.source_origin : null;
   const opening = progress === "opening";
   const range = review && (inputs.submission.parameters.window as Draft);
 
@@ -259,7 +259,7 @@ export default function FlexurePage(props: Props) {
     <section className="panel flexure-panel" hidden={props.library} aria-labelledby="flex-setup-heading">
       <div className="flex-inline-heading"><div><h2 id="flex-setup-heading">Analyze a three-point bending test</h2>
         <p>Use the original machine export. Configure the measurement and review the declared loading rows before analysis.</p></div>
-        <p className={"origin-label " + (origin === "synthetic" ? "origin-synthetic" : "origin-laboratory")}>{sourceLabel(origin)}</p>
+        <p className={"origin-label " + sourceTone(origin)}>{sourceLabel(origin)}</p>
       </div>
       <div className="flex-actions">
         <button className="button button-secondary" disabled={busy} onClick={loadExample}>Load synthetic example</button>

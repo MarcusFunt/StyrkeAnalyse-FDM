@@ -19,6 +19,8 @@ A nominal 42–200 N range follows from assuming 25–120 MPa strength on the pr
 
 ## Map the native export
 
+This is the acceptance gate for the project's own supervised pilot. Published measurements may check file mapping and reducer behavior but do not satisfy the physical pilot, calibration, or project-validation evidence requirements; see [Published reference data](Flexure_Workflow.md#published-reference-data).
+
 1. Copy the original export byte-for-byte and hash it with `fdm-strength inspect ORIGINAL.csv`. Copy the [example sidecar](../../examples/flexure/golden.json) for that acquisition. Set `source_origin` to `laboratory` for an actual lab run. Replace the specimen, campaign, print, recipe and evidence IDs and the measured dimensions and rate.
 2. Inspect the header and first samples. Set CSV encoding, one-based header line, delimiter, decimal mark, exact column names, units and directions from the export documentation. Map direct and crosshead channels individually. Compare normalized force and displacement signs and magnitudes with the machine readout.
 3. Record installed instrument and fixture IDs and link the lab calibration records. Keep the channel, setup, accepted date, applicable range and change accuracy, reference observations, uncertainty and reviewer with those records. For corrected crosshead, retain the independent compliance result and residual. Leave missing or unapproved evidence fields empty. Record peak-capture evidence separately.

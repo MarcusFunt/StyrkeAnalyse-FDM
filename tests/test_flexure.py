@@ -585,7 +585,7 @@ def _reduce_synthetic_points(golden, points, *, loading_start_row=3, peak_event=
 )
 def test_strength_uses_complete_first_limit_history(golden, name, points, loading_start, reason):
     result = _reduce_synthetic_points(golden, points, loading_start_row=loading_start)
-    assert result["reducer_version"] == "1.2.2"
+    assert result["reducer_version"] == "1.3.0"
     assert result["metrics"]["peak_force_n"]["value"] == 120
     assert result["metrics"]["peak_force_n"]["rows"][-1] == (
         2 + max(range(len(points)), key=lambda index: points[index][1] or -1)
