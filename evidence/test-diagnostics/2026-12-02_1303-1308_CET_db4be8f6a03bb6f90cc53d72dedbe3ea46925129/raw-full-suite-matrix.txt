@@ -1,0 +1,27 @@
+Commit: db4be8f6a03bb6f90cc53d72dedbe3ea46925129
+Start: 2026-12-02 13:03:41 +01:00
+Command: uv run --frozen pytest -q
+M4 image: styrkeanalyse-fdm:reconciliation-a0727b0-isotropic-fem
+
+CRLF 01/10 exit=0 elapsed=15.6s result=232 passed in 14.59s
+CRLF 02/10 exit=0 elapsed=14.7s result=232 passed in 13.92s
+CRLF 03/10 exit=0 elapsed=15.0s result=232 passed in 14.21s
+CRLF 04/10 exit=0 elapsed=15.3s result=232 passed in 14.26s
+CRLF 05/10 exit=0 elapsed=15.3s result=232 passed in 14.22s
+CRLF 06/10 exit=0 elapsed=15.3s result=232 passed in 14.28s
+CRLF 07/10 exit=0 elapsed=15.4s result=232 passed in 14.49s
+CRLF 08/10 exit=0 elapsed=15.2s result=232 passed in 14.24s
+CRLF 09/10 exit=0 elapsed=15.5s result=232 passed in 14.36s
+CRLF 10/10 exit=0 elapsed=15.2s result=232 passed in 14.30s
+LF 01/10 exit=0 elapsed=15.3s result=232 passed in 14.30s
+LF 02/10 exit=0 elapsed=15.3s result=232 passed in 14.25s
+LF 03/10 exit=0 elapsed=15.3s result=232 passed in 14.36s
+LF 04/10 exit=0 elapsed=16.1s result=232 passed in 15.18s
+LF 05/10 exit=0 elapsed=15.2s result=232 passed in 14.26s
+LF 06/10 exit=0 elapsed=15.7s result=232 passed in 14.80s
+LF 07/10 exit=0 elapsed=15.5s result=232 passed in 14.49s
+LF 08/10 exit=0 elapsed=15.3s result=232 passed in 14.39s
+LF 09/10 exit=0 elapsed=15.3s result=232 passed in 14.31s
+LF 10/10 exit=0 elapsed=15.8s result=232 passed in 14.86s
+End: 2026-12-02 13:08:49 +01:00
+Failure count: 0

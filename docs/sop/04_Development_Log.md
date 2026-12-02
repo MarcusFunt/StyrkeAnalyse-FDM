@@ -233,3 +233,26 @@ Use the full preserved dossier and its source register as research authority; us
 - Implementation verified locally at commit `a0704feef01eaaeadd1d2cc6523854f751b7c41a`, tree `7d8e3cbc772d0a9bcb18cdf1dedb5bc0ee9b485a`. The fixture `examples/flexure/golden.csv` has SHA-256 `bc16d9483d04b899c015f9f542cd82f0a0bbfba2315e97648099a0e7e64bbc5a`.
 - PASS: `uv run --frozen pytest -q` (183 passed). SKIP: one solver-backed case that requires the configured isotropic solver image. PASS: Ruff check and format check for the changed Python files, `git diff --check`, `npm test --prefix frontend` (57 passed), and `npm run build --prefix frontend`.
 - PASS: `fdm-strength flexure`, `flexure-campaign --comparisons`, `flexure-replay` and `flexure-freeze` on the golden trace and a synthetic upright copy with the peak changed from 120 to 110 N. The portable bundle replay gave 72 MPa and 3,000 MPa. The declared orientation contrast gave −10 N. Campaign JSON SHA-256: `45b42dd286c20c2b872b2772b823d6a2f7db08ec6493ae69407185963ad98b32`. Archived Revision D manifest passed all 19 checks.
+
+
+### EVT-20261202-jobstore-001 - Permanent Windows JobStore synchronization fix
+
+- Branch: `fix/reconcile-prehardware-r4-diagnostics`. The implementation is at `447b530eed77ffdda6cdc95c84366f0962c666c3`; final tested code HEAD is `db4be8f6a03bb6f90cc53d72dedbe3ea46925129` (format-only follow-up included).
+- Cause: `JobStore.get` read the job JSON without the lock already used by `put` for temporary-file replacement. On Windows a concurrent read handle could make `os.replace` fail with access denied. `get` now reads under that same in-process lock and parses after releasing it. A deterministic test verifies that replacement waits for the read to finish.
+- Clean raw Windows verification at final HEAD: `uv run --frozen pytest -q`, 10 runs on a CRLF checkout and 10 on an LF checkout; every run exited 0 with 232 passed and no skips. Solver-backed M4 test was enabled in every run.
+- Diagnostics: Windows, CPython 3.12.12, pytest 8.4.2, Docker 29.9.2; targeted regression 1 passed / 26 deselected; Ruff check and format check passed. No diagnostic hooks or polling-helper modifications.
+- Evidence: [2026-12-02 final-commit raw Windows matrix](../../evidence/test-diagnostics/2026-12-02_1303-1308_CET_db4be8f6a03bb6f90cc53d72dedbe3ea46925129/README.md), including individual logs, exit codes and SHA-256 manifest. Earlier 447b530 matrix is archived separately under `evidence/test-diagnostics/2026-12-02_1252-1258_CET_447b530eed77ffdda6cdc95c84366f0962c666c3/`.
+- Scope limit: synchronization is established for readers and writers sharing one in-process `JobStore` instance; separate processes or separate instances sharing a directory were not tested. The branch is not merged to main.
+
+### TEST-20261202-jobstore-001 - Targeted concurrency regression
+
+- At `db4be8f6a03bb6f90cc53d72dedbe3ea46925129`: `uv run --frozen pytest -q tests/test_run_system.py -k job_store_get_serializes_with_atomic_replace` - PASS, 1 passed, 26 deselected.
+
+### TEST-20261202-jobstore-002 - Clean raw Windows full-suite matrix
+
+- At `db4be8f6a03bb6f90cc53d72dedbe3ea46925129`: 20 raw runs of `uv run --frozen pytest -q`, 10 clean CRLF and 10 clean LF worktrees. All 20 returned exit code 0; each reported 232 passed, zero skipped. M4 image `styrkeanalyse-fdm:reconciliation-a0727b0-isotropic-fem` was configured for each run. Run window: 2026-12-02 13:03:41-13:08:49 Europe/Copenhagen.
+- Full logs, individual exit codes, runner and SHA-256 manifest: `evidence/test-diagnostics/2026-12-02_1303-1308_CET_db4be8f6a03bb6f90cc53d72dedbe3ea46925129/`.
+
+### TEST-20261202-jobstore-003 - Ruff checks
+
+- At final tested code HEAD, Ruff check and Ruff format check passed for `src/fdm_strength/run_jobs.py` and `tests/test_run_system.py`. Output and exit codes are in the final evidence folder.
