@@ -340,3 +340,14 @@ Use the full preserved dossier and its source register as research authority; us
 
 - At 2026-12-02 16:24 CET, Docker reported `192.168.1.29:18522 -> 8000/tcp`; GUI container state was running/healthy; Windows-host requests to `http://192.168.1.29:18522/api/health` and `http://192.168.1.29:18522/` returned HTTP 200. The runner's host port bindings were empty. Mount inspection confirmed the data volume and read-only Windows checkout mount.
 - A disposable container first verified that Docker Desktop honors a host-IP-specific bind; it was stopped and removed. No application test suite was run. A separate Wi-Fi device was unavailable, so end-to-end client connectivity remains unverified.
+
+
+### EVT-20261202-lan-blank-fix-001 — Corrected blank GUI on plain-HTTP LAN origin
+
+- Date: 2026-12-02T16:42:25+01:00 (Europe/Copenhagen). Branch: `fix/reconcile-prehardware-r4-diagnostics`. Frontend fix commit: `8001477cadbc8d03402944769ac3eded15601523`.
+- Browser investigation of `http://192.168.1.29:18522/` found a blank React page and console error `TypeError: crypto.randomUUID is not a function`. The app depended on an API unavailable on this non-secure HTTP origin; the Ethernet interface and Docker port binding were functioning.
+- Updated `frontend/src/App.tsx` so ID generation uses `crypto.randomUUID()` when present and falls back to UUID v4 bytes from `crypto.getRandomValues()`. This retains the HTTP LAN workflow without weakening browser security settings.
+- `npm run build --prefix frontend`: PASS, exit 0; TypeScript build and Vite production bundle completed (Vite 6.4.3). Existing large-chunk warnings remain. No test suite was run.
+- Docker GUI image build: PASS, `styrkeanalyse-fdm:lanfix-8001477-gui`, image ID `sha256:59149c85e546ca113fe019dd2eb29f10a2171d454df17e0ce0b5c534d09d7979`, built with clean source label `8001477cadbc8d03402944769ac3eded15601523`.
+- Recreated active GUI container ID `f806530e19e3e58c52167c98cccd034e55a5891be62e7a6dfd1453e694c352f1`; state running/healthy, host binding `192.168.1.29:18522 -> 8000/tcp). Host `GET /` and `GET /api/health` returned HTTP 200. Chrome rendered the overview page after reload with no fresh console warning/error entries. Two pre-fix console errors remain in browser history.
+- Runner is unchanged, healthy and still has no host-published port. Existing data volume and read-only source mount were preserved. Previous blank LAN container and loopback container remain stopped for rollback. Separate-client Wi-Fi validation remains open.

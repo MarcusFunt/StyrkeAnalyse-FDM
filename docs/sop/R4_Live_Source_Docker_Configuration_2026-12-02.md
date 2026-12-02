@@ -92,3 +92,12 @@ Keep `.env` private. Git ignores it, and `.dockerignore` now excludes `.env` and
 - The effective Windows Firewall policy defaults to inbound block, but the existing Docker Desktop Backend rule allows inbound TCP and UDP on any port for Private and Public profiles. No new firewall rule was added. The Docker port is bound to the current Ethernet address. The GUI has no application sign-in/authentication route, so use it only on a trusted network.
 - Host-side smoke check at 2026-12-02 16:24 CET: container healthy; `GET /api/health` and `GET /` both returned HTTP 200 through `192.168.1.29:18522`; runner has no host port mapping. A separate Wi-Fi client was not available for a cross-device check.
 - This sets up network reachability for an ESP32-family board on the same LAN, but the application currently imports captured CSVs and does not provide a live acquisition/telemetry endpoint or ESP32 firmware. Direct measurement logging requires implementing that recorder protocol and its channel/calibration metadata before the rig is connected.
+
+
+## Blank-page correction — 2026-12-02
+
+- The first LAN check confirmed HTTP 200 but did not exercise the JavaScript UI. Chrome's console identified the cause: `crypto.randomUUID is not a function` on the plain-HTTP LAN origin. The Ethernet binding was not the cause.
+- Frontend commit `8001477cadbc8d03402944769ac3eded15601523` keeps `crypto.randomUUID()` when available and uses a UUID v4 fallback based on `crypto.getRandomValues()` when it is unavailable on an insecure LAN origin.
+- `npm run build --prefix frontend` passed (TypeScript and Vite production build). Docker image build passed as `styrkeanalyse-fdm:lanfix-8001477-gui`, image ID `sha256:59149c85e546ca113fe019dd2eb29f10a2171d454df17e0ce0b5c534d09d7979`; image labels identify the clean source commit above.
+- The active GUI was recreated from that image and remains bound to `192.168.1.29:18522 -> 8000/tcp`. On Chrome at that URL, the workspace now renders; a fresh reload produced no new console warning/error entries. The old blank-page container remains stopped as `recon-r4fix-ae671eb-gui-lan-blank-backup-20261202`.
+- The check used Marcus's connected Chrome session on the host. A separate phone or Wi-Fi client was not available, so cross-device reachability is still not independently confirmed. No full application test suite was run.
