@@ -553,3 +553,42 @@ test("published flexure flow records source, maps a units row, and stays out of 
   const campaignOptions = await page.getByLabel("Comparison campaign").locator("option").allTextContents();
   expect(campaignOptions).toEqual(["Select a campaign"]);
 });
+
+test("bending replay scrubs both orientations without a WebGL context", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+      if (type.startsWith("webgl")) return null;
+      return Reflect.apply(original, this, [type, ...args]);
+    } as typeof original;
+  });
+  const points_mm = [[0, 0, 0], [80, 0, 0], [40, 10, 4]];
+  const beam = {
+    points_mm,
+    surface_triangles: [[0, 1, 2]],
+    displacement_mm: [[0, 0, 0], [0, 0, 0], [0, 0, -0.5]],
+    axial_stress_mpa: [-3, 0, 6],
+    reference_force_n: 25,
+  };
+  await page.goto("/");
+  await page.getByRole("button", { name: "Bending FEM replay", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Bending FEM replay", exact: true })).toBeVisible();
+  await page.getByLabel("Replay JSON").setInputFiles({
+    name: "replay.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      schema_version: 1,
+      geometry: {
+        length_mm: 80, width_mm: 10, depth_mm: 4, span_mm: 64,
+        left_support_x_mm: 8, right_support_x_mm: 72, nose_x_mm: 40,
+      },
+      reference_deflection_mm: 0.5,
+      cases: { flat: beam, upright: { ...beam, reference_force_n: 15 } },
+    })),
+  });
+  await expect(page.getByText("WebGL2 is unavailable.", { exact: false })).toHaveCount(2);
+  await page.getByRole("slider", { name: "Displacement", exact: true }).fill("0.25");
+  await expect(page.getByText("12.5 N", { exact: true })).toBeVisible();
+  await expect(page.getByText("7.5 N", { exact: true })).toBeVisible();
+  await expect(page.getByText("50 N/mm", { exact: true })).toBeVisible();
+  await expect(page.getByText("30 N/mm", { exact: true })).toBeVisible();
+});

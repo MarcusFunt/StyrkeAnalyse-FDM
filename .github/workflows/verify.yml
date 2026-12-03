@@ -48,8 +48,13 @@ jobs:
                   raise SystemExit(f"{name} Compose lock hash {actual!r} != uv.lock {expected!r}")
           print(f"Compose lock defaults match uv.lock SHA-256 {expected}")
           PY
+      - name: Install CalculiX for the coupon verification
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends calculix-ccx
+          command -v ccx
       - name: Test Python package
-        run: uv run --frozen pytest -q
+        run: FDM_CCX_EXECUTABLE="$(command -v ccx)" uv run --frozen pytest -q
       - name: Lint reconciliation Python paths
         run: |
           uv run --frozen ruff check \
