@@ -83,6 +83,11 @@ test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await page.getByRole("button", { name: "Review inputs" }).click();
   await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+  const setupWidth = await page.locator(".flex-setup-fields").evaluate((element) => ({
+    setup: element.getBoundingClientRect().width,
+    panel: element.closest(".panel")?.getBoundingClientRect().width ?? 0,
+  }));
+  expect(setupWidth.setup).toBeGreaterThan(setupWidth.panel * 0.75);
   await page.getByRole("button", { name: "Analyze flexure" }).click();
   const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
   await expect(result).toBeVisible({ timeout: 30_000 });
