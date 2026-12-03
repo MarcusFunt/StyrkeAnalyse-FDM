@@ -18,6 +18,10 @@ test.afterEach(async ({ page }) => {
 test("mobile navigation and storage fit the viewport and remain accessible", async ({ page }) => {
   await page.goto("/");
   for (const name of ["Overview", "Tensile data and setup", "Tensile results", "Three-point bending"]) {
+    if (name.startsWith("Tensile")) {
+      const other = page.getByRole("button", { name: "Other tools", exact: true });
+      if (await other.getAttribute("aria-expanded") === "false") await other.click();
+    }
     await page.getByRole("button", { name, exact: true }).click();
     const width = await page.evaluate(() => ({
       viewport: document.documentElement.clientWidth,

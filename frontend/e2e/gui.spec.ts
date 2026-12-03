@@ -39,7 +39,13 @@ async function waitForJob(request: APIRequestContext, jobId: string): Promise<an
   throw new Error(`Runner job ${jobId} did not finish`);
 }
 
+async function revealOtherTools(page: Page): Promise<void> {
+  const toggle = page.getByRole("button", { name: "Other tools", exact: true });
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+}
+
 async function importFixture(page: Page): Promise<void> {
+  await revealOtherTools(page);
   await page.getByRole("button", { name: "Tensile data and setup", exact: true }).click();
   await page.locator('input[accept=".csv,.tsv,text/csv,text/tab-separated-values"]').setInputFiles({
     name: "modulus.csv",
@@ -68,6 +74,35 @@ async function expectNoSeriousA11yViolations(page: Page): Promise<void> {
   expect(summary).toEqual([]);
 }
 
+test("bending opens first and tensile tools are collapsed but still linkable", async ({ page }) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Study navigation" });
+  const title = page.getByRole("heading", { level: 1 });
+  const other = nav.getByRole("button", { name: "Other tools" });
+  await expect(title).toHaveText("Three-point bending");
+  await expect(nav.getByRole("button", { name: "Three-point bending" })).toHaveAttribute("aria-current", "page");
+  await expect(other).toHaveAttribute("aria-expanded", "false");
+  await expect(nav.getByRole("button", { name: "Tensile data and setup" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open a saved run" })).toBeVisible();
+  await page.getByRole("button", { name: "Open a saved run" }).click();
+  await expect(page).toHaveURL(/#\/flexure\/library$/);
+
+  await other.focus();
+  await page.keyboard.press("Enter");
+  await expect(other).toHaveAttribute("aria-expanded", "true");
+  await nav.getByRole("button", { name: "Tensile data and setup" }).click();
+  await expect(title).toHaveText("Data & setup");
+  await expect(page).toHaveURL(/#\/data$/);
+  for (const [hash, heading] of [["results", "Results explorer"], ["fem", "Isotropic tensile FEM"], ["overview", "Study overview"]]) {
+    await page.goto("/#/" + hash);
+    await expect(title).toHaveText(heading);
+  }
+  await expect(page.getByLabel("Study name")).toBeVisible();
+  await expect(page.getByText("Tensile analysis and modeling", { exact: true })).toHaveCount(0);
+  await page.goto("/");
+  await expect(title).toHaveText("Three-point bending");
+});
+
 test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page }) => {
   // Plain HTTP on a LAN lacks randomUUID and subtle but retains getRandomValues.
   await page.addInitScript(() => {
@@ -77,8 +112,6 @@ test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page
 
   await page.goto("/");
   expect(await page.evaluate(() => [typeof window.crypto.randomUUID, typeof window.crypto.subtle])).toEqual(["undefined", "undefined"]);
-  await expect(page.getByRole("heading", { name: "Study overview" })).toBeVisible();
-  await page.getByRole("button", { name: "Three-point bending", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Three-point bending", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await page.getByRole("button", { name: "Review inputs" }).click();
@@ -97,7 +130,7 @@ test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page
 
 test("import, analyse, save, reload, and check accessibility", async ({ page, request }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Study overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Three-point bending", exact: true })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 
   await importFixture(page);
@@ -144,6 +177,7 @@ test("import, analyse, save, reload, and check accessibility", async ({ page, re
   const savedStudy = page.locator(".desktop-study-open").first();
   await expect(savedStudy).toContainText("modulus.csv");
   await savedStudy.click();
+  await revealOtherTools(page);
   await page.getByRole("button", { name: "Tensile results", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Results explorer" })).toBeVisible();
 });
@@ -215,6 +249,7 @@ test("trash, retention, restore, and permanent deletion are accessible", async (
 
 test("ASTM D638 specimen presets expose the checked full geometry", async ({ page }) => {
   await page.goto("/");
+  await revealOtherTools(page);
   await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByLabel("Geometry").selectOption("IV");
 
@@ -227,6 +262,7 @@ test("ASTM D638 specimen presets expose the checked full geometry", async ({ pag
 test("submit a real FEM solve and inspect its mesh, fields, results and provenance", async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto("/");
+  await revealOtherTools(page);
   await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Rectangular tensile specimen" })).toBeVisible();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
@@ -281,6 +317,7 @@ test("show the runner error when FEM submission fails", async ({ page }) => {
     body: JSON.stringify({ error: "Simulated FEM runner rejection for browser coverage." }),
   }));
   await page.goto("/");
+  await revealOtherTools(page);
   await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Simulated FEM runner rejection" })).toBeVisible();
@@ -300,6 +337,7 @@ test("keeps rapid duplicate FEM submissions to one in-flight job", async ({ page
     });
   });
   await page.goto("/");
+  await revealOtherTools(page);
   await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.locator(".fem-form").evaluate((form: HTMLFormElement) => {
     form.requestSubmit();
@@ -339,6 +377,7 @@ test("shows scalar results and exact downloads when the field preview is corrupt
     await route.fulfill({ response });
   });
   await page.goto("/");
+  await revealOtherTools(page);
   await page.getByRole("button", { name: "Isotropic tensile FEM", exact: true }).click();
   await page.getByRole("button", { name: "Submit FEM solve" }).click();
   await expect(page.getByText("Run succeeded")).toBeVisible({ timeout: 180_000 });
