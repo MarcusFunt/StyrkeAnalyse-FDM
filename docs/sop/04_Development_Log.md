@@ -386,7 +386,7 @@ Use the full preserved dossier and its source register as research authority; us
 ### EVT-20261203-gui-review-baseline-001 — Current-main review setup and runtime record
 
 - Date: 2026-12-03 (Europe/Copenhagen). Review branch: `codex/flexure-gui-review-20261203`; base: `daba3de8921f2c49cabd66a7f087cfce115bf64f` (`main`). The canonical Windows checkout was clean and aligned with `origin/main` before review work.
-- Added `docs/sop/Current_Runtime_Baseline_2026-12-03.md` and changed the README link so readers do not use the 2 December pre-merge runtime snapshot as current. The older file remains intact as historical evidence.
+- Added `docs/sop/Current_Runtime_Baseline_2026-12-03.md` and updated the README and historical Docker snapshot links so readers do not use the 2 December pre-merge runtime snapshot as current. The older snapshot remains intact as historical evidence.
 - Docker reported the GUI and runner healthy. Both image labels identify the same `daba3de` source and `fdm.git.dirty=false`; the GUI is host-LAN-bound on port 18522 and the runner is internal-only.
 - A visual audit of the live GUI is still blocked. The cloud browser navigation returned `ERR_CERT_COMMON_NAME_INVALID`; the browser security gate then refused inspection of its error page. No alternate browser surface or workaround was used. A valid browser-accessible HTTPS URL or fresh setup/results screenshots are pending from the user.
 
