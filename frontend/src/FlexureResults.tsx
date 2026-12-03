@@ -79,7 +79,13 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
   }, [plot.marks]);
   const fileStem = metadata.specimen_id.replace(/[^a-zA-Z0-9._-]+/g, "-") || "flexure";
   const nativeArtifact = "/api/artifacts/" + result.raw_sha256;
-  const mainMetrics = ["peak_force_n", "flexural_strength_mpa", "modulus_mpa"];
+  const mainMetrics = ["peak_force_n", isPublished ? "peak_nominal_stress_mpa" : "flexural_strength_mpa", "modulus_mpa"];
+  function resultMetricLabel(key: string) {
+    if (key !== "flexural_strength_mpa") return metricLabels[key];
+    if (isSynthetic) return "Synthetic flexural strength (rule outcome)";
+    if (isPublished) return "Project-qualified flexural strength";
+    return metricLabels[key];
+  }
   const samplingNote = result.quality_flags.includes("peak_capture_unverified");
   const qualifiers = metadata.machine.sampling_evidence_id ? "Sampling reference supplied." : "Sampling reference missing.";
 
@@ -167,12 +173,12 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
         const metric = result.metrics[key];
         if (!metric) return [];
         return [<article key={key} className="flex-metric">
-          <h3>{key === "flexural_strength_mpa" && metadata.source_origin !== "laboratory" ? "Nominal flexural strength" : metricLabels[key]}</h3>
+          <h3>{resultMetricLabel(key)}</h3>
           <strong>{metricValue(metric)}</strong>
           <span>{sourceLabel(metadata.source_origin)}</span>
           <small>{key === "flexural_strength_mpa" && isSynthetic && metric.value !== null ? "Reducer rule outcome for the synthetic fixture." :
             metric.reason ? explainReason(metric.reason) : "Source rows " + metric.rows.join(", ")}</small>
-          {key === "flexural_strength_mpa" && <small>{qualifiers}</small>}
+          {key === "flexural_strength_mpa" && !isSynthetic && <small>{qualifiers}</small>}
         </article>];
       })}
     </div>
@@ -243,7 +249,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
             <summary>{group.title} <small>{available} of {metrics.length} available</small></summary>
             {group.title === "Conventional deflection" && result.conventional_target_mm != null && <p>Target deflection {numberLabel(result.conventional_target_mm)} mm.</p>}
             <div className="flex-metric-rows">{metrics.map(([key, metric]) => <details key={key}>
-              <summary>{metricLabels[key]} <strong>{metricValue(metric)}</strong></summary>
+              <summary>{resultMetricLabel(key)} <strong>{metricValue(metric)}</strong></summary>
               <p>{metricMethod(key)} {explainReason(metric.reason)}</p>
               <p>Span {numberLabel(metadata.span_mm)} mm · Width {numberLabel(metadata.width_mm)} mm · Depth {numberLabel(metadata.depth_mm)} mm.</p>
               {key === "modulus_mpa" && result.chord_targets_mm && <p>Chord deflections {result.chord_targets_mm.map(numberLabel).join(" and ")} mm.</p>}

@@ -367,7 +367,7 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await expect(heading).toBeVisible({ timeout: 30_000 });
   const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
   const summary = result.locator(".flex-summary");
-  await expect(summary.getByRole("heading", { name: "Nominal flexural strength" })).toBeVisible();
+  await expect(summary.getByRole("heading", { name: "Synthetic flexural strength (rule outcome)" })).toBeVisible();
   await expect(summary.getByText("120 N", { exact: true })).toBeVisible();
   await expect(summary.getByText("72 MPa", { exact: true })).toBeVisible();
   await expect(summary.getByText("3,000 MPa", { exact: true })).toBeVisible();
@@ -560,10 +560,17 @@ test("published flexure flow records source, maps a units row, and stays out of 
   await expect(result).toContainText(useActualDataset ? "Geometry basis · reported by publication" : "Geometry basis · inferred");
   await expect(result).toContainText(useActualDataset ? "Dataset license status: unverified." : "Dataset license status: unknown.");
   await expect(result).toContainText("These external measurements can exercise file mapping and reduction.");
-  const strength = result.locator(".flex-summary .flex-metric")
-    .filter({ has: page.getByRole("heading", { name: "Nominal flexural strength" }) });
-  await expect(strength).toContainText("Unavailable");
-  await expect(strength).toContainText("published data not eligible for project strength.");
+  const headline = result.locator(".flex-summary");
+  const nominalStress = headline.locator(".flex-metric")
+    .filter({ has: page.getByRole("heading", { name: "Observed peak nominal stress" }) });
+  await expect(nominalStress.locator("strong")).toHaveText(/^[\d.,]+ MPa$/);
+  await expect(headline.getByRole("heading", { name: /flexural strength/i })).toHaveCount(0);
+  await result.getByText("Strength and chord", { exact: false }).click();
+  const qualified = result.locator(".flex-metric-rows details")
+    .filter({ has: page.locator("summary").filter({ hasText: "Project-qualified flexural strength" }) });
+  await expect(qualified.locator("summary")).toContainText("Unavailable");
+  await qualified.locator("summary").click();
+  await expect(qualified).toContainText("published data not eligible for project strength.");
 
   await result.getByRole("button", { name: "Attach run to study" }).click();
   await page.getByRole("button", { name: "Save study on host" }).click();
