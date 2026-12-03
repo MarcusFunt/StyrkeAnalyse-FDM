@@ -82,7 +82,7 @@ test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page
   await expect(page.getByRole("heading", { name: "Three-point bending", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await page.getByRole("button", { name: "Review inputs" }).click();
-  await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "File checks passed" })).toBeVisible();
   const setupWidth = await page.locator(".flex-setup-fields").evaluate((element) => ({
     setup: element.getBoundingClientRect().width,
     panel: element.closest(".panel")?.getBoundingClientRect().width ?? 0,
@@ -154,7 +154,7 @@ test("save conflicts preserve the draft and allow a copy", async ({ page, reques
   await page.getByRole("button", { name: "Overview" }).click();
   await page.getByLabel("Study name").fill("Conflict baseline");
   await page.getByRole("button", { name: "Save study on host" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Study saved on the desktop" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Study saved on this host" })).toBeVisible();
 
   await page.getByRole("button", { name: "Open saved study" }).click();
   await page.locator(".desktop-study-open").filter({ hasText: "Conflict baseline" }).click();
@@ -184,7 +184,7 @@ test("save conflicts preserve the draft and allow a copy", async ({ page, reques
   await expect(dialog.getByRole("button", { name: "Reload and discard local draft" })).toBeFocused();
   await dialog.getByRole("button", { name: "Save local draft as a copy" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("alert").filter({ hasText: "saved as a separate study" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "saved as a separate study" })).toBeVisible();
 });
 
 test("trash, retention, restore, and permanent deletion are accessible", async ({ page }) => {
@@ -193,7 +193,7 @@ test("trash, retention, restore, and permanent deletion are accessible", async (
   await page.getByRole("button", { name: "Overview" }).click();
   await page.getByLabel("Study name").fill("Retention check");
   await page.getByRole("button", { name: "Save study on host" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Study saved on the desktop" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Study saved on this host" })).toBeVisible();
   await page.getByRole("button", { name: "Open saved study" }).click();
   await page.getByLabel("Keep deleted studies for").selectOption("7");
   await page.getByRole("button", { name: "Move Retention check to trash" }).click();
@@ -355,8 +355,11 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await page.getByRole("button", { name: "Start a bending test" }).click();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await expect(page.getByText(/original JSON bytes are not uploaded or retained/i)).toBeVisible();
+  await page.getByText("Map the native channels", { exact: true }).click();
+  await expect(page.getByLabel("Text encoding")).toHaveValue("utf-8-sig");
+  await expect(page.getByLabel("Header source row")).toHaveValue("1");
   await page.getByRole("button", { name: "Review inputs" }).click();
-  await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "File checks passed" })).toBeVisible();
   await page.getByRole("button", { name: "Analyze flexure" }).click();
   const heading = page.getByRole("heading", { name: "Flexure results for SYN-001" });
   await expect(heading).toBeVisible({ timeout: 30_000 });
@@ -367,7 +370,7 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await expect(summary.getByText("3,000 MPa", { exact: true })).toBeVisible();
   await expect(result.getByRole("button", { name: "Observed peak · row 6" })).toBeVisible();
   await result.getByText("Run inputs, evidence and provenance", { exact: true }).click();
-  await expect(result.getByText("Native CSV: golden.csv", { exact: true })).toBeVisible();
+  await expect(result.getByText("Raw data file: golden.csv", { exact: true })).toBeVisible();
   await expect(result.getByText("Metadata source filename: golden.json · sealed parameters are canonicalized.", { exact: true })).toBeVisible();
   await expect(result.getByRole("button", { name: "Loading window" })).toHaveAttribute("aria-pressed", "true");
   await result.getByText("Inspect trace rows", { exact: true }).click();
@@ -375,7 +378,7 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await result.getByRole("button", { name: "Full trace", exact: true }).click();
   await expect(result.locator("#flex-trace-row-9")).toContainText("-900");
   await expect(result.locator("#flex-trace-row-9")).toContainText("Outside loading window");
-  const source = result.getByRole("link", { name: "Download native CSV" });
+  const source = result.getByRole("link", { name: "Download original data file" });
   const response = await request.get((await source.getAttribute("href"))!);
   expect(response.ok()).toBeTruthy();
   const digest = Buffer.from(await response.body());
@@ -392,17 +395,29 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await expect(page.getByText("Source filename: invalid.json", { exact: false })).toBeVisible();
   await result.getByRole("button", { name: "Attach run to study" }).click();
   await page.getByRole("button", { name: "Save study on host" }).click();
-  await expect(page.getByText("Study saved on the desktop.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Study saved on this host" })).toBeVisible();
   const { studies } = await (await request.get("/api/studies")).json();
   const workspace = await (await request.get("/api/studies/" + studies[0].id)).json();
   expect(workspace.flexure_run_ids).toEqual([runUrl.split("/").at(-1)]);
+  await page.getByRole("button", { name: "Open a saved run" }).click();
+  const comparison = page.getByText("Compare flat and upright configurations", { exact: true });
+  await expect(comparison).toBeVisible();
+  await comparison.click();
+  await expect(page.getByRole("status").filter({ hasText: "No successful laboratory runs are attached" })).toBeVisible();
+  await page.getByLabel("Comparison data origin").selectOption("synthetic");
+  await page.getByLabel("Comparison campaign").selectOption("SYN-BEND");
+  await expect(page.getByLabel("Flat configuration").locator("option")).toHaveCount(2);
+  await page.getByLabel("Flat configuration").selectOption("SYN-DENSE-FLAT");
+  await expect(page.getByLabel("Upright configuration").locator("option")).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: "needs a successful flat run and a successful upright run" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Compare declared pair" })).toBeDisabled();
+  await page.screenshot({ path: testInfo.outputPath("flexure-comparison-guidance.png") });
+  await page.getByRole("button", { name: "Open SYN-001" }).first().click();
+  await expect(heading).toBeVisible();
   await page.goto(runUrl);
   await page.reload();
   await expect(heading).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("flexure-results.png") });
-  await page.getByRole("button", { name: "Open a saved run" }).click();
-  await page.getByRole("button", { name: "Open SYN-001" }).first().click();
-  await expect(heading).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 });
 
@@ -462,7 +477,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
   await page.goto("/");
   await page.getByRole("button", { name: "Start a bending test" }).click();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
-  await page.getByLabel("Native CSV").setInputFiles({
+  await page.getByLabel("Raw data file").setInputFiles({
     name: filename,
     mimeType: "text/plain",
     buffer: input,
@@ -524,7 +539,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
 
   await page.getByRole("button", { name: "Review inputs" }).click();
   const preview = page.getByRole("region", { name: "Verified import preview" });
-  await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "File checks passed" })).toBeVisible();
   await expect(preview.locator("p").first()).toContainText(new RegExp(`^${expectedSamples.toLocaleString("en-GB")} samples`));
   await page.getByText("Preview the first normalized rows", { exact: true }).click();
   await expect(preview).toContainText(`Row ${sourceRows.first}`);
@@ -548,7 +563,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
 
   await result.getByRole("button", { name: "Attach run to study" }).click();
   await page.getByRole("button", { name: "Save study on host" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Study saved on the desktop" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Study saved on this host" })).toBeVisible();
   await page.getByRole("button", { name: "Open a saved run" }).click();
   const comparison = page.getByText("Compare flat and upright configurations", { exact: true });
   await expect(comparison).toBeVisible();

@@ -258,7 +258,7 @@ export default function FlexurePage(props: Props) {
       retry={(id) => void resolveAttempt(() => submitRunAndWait({}, "Could not retry this run.", setProgress, trackJob, "/api/runs/" + id + "/retry"))} />}
     <section className="panel flexure-panel" hidden={props.library} aria-labelledby="flex-setup-heading">
       <div className="flex-inline-heading"><div><h2 id="flex-setup-heading">Analyze a three-point bending test</h2>
-        <p>Use the original machine export. Configure the measurement and review the declared loading rows before analysis.</p></div>
+        <p>Use the original test-data file. Configure the measurement and review the declared loading rows before analysis.</p></div>
         <p className={"origin-label " + sourceTone(origin)}>{sourceLabel(origin)}</p>
       </div>
       <div className="flex-actions">
@@ -279,7 +279,7 @@ export default function FlexurePage(props: Props) {
       </details>
       <form className="flex-section" onSubmit={onSubmit}>
         <div className="flex-field-grid flex-file-grid">
-          <label className="field"><span>Native CSV</span>
+          <label className="field"><span>Raw data file</span>
             <input id="flex-native" ref={sourceInput} type="file" accept=".csv,.tsv,.txt" disabled={busy}
               aria-invalid={Boolean(sourceError)} aria-describedby="flex-native-help"
               onChange={(event) => setNative(event.target.files?.[0])} />
@@ -308,8 +308,9 @@ export default function FlexurePage(props: Props) {
         </div>}
         <FlexureSetup draft={draft} issues={issues} disabled={busy} onEdit={editMetadata} />
         {review && <section className="flex-notice flex-preflight" aria-label="Verified import preview">
-          <h3>Ready to analyze the specimen</h3>
+          <h3>File checks passed</h3>
           <p>{numberLabel(review.sample_count)} samples · {numberLabel(review.loading_samples)} loading samples · loading rows {String(range?.loading_start_row)}–{String(range?.loading_end_row)}.</p>
+          <p>Preflight confirms that the file and row mapping are readable. It does not validate the machine or calibrations; missing evidence can leave results unavailable or unqualified.</p>
           {review.displacement_reason && <p>{explainReason(review.displacement_reason)}</p>}
           <GeometryReview draft={inputs.submission.parameters} />
           <EvidenceReview draft={inputs.submission.parameters} />

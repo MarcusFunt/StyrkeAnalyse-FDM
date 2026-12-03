@@ -132,7 +132,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
 
   const provenance = [
     ["Run ID", run.id], ["Job ID", run.jobId],
-    ["Processing ID", result.processing_id], ["Native CSV SHA-256", result.raw_sha256],
+    ["Processing ID", result.processing_id], ["Raw data SHA-256", result.raw_sha256],
     ["Reducer version", result.reducer_version], ["Source revision", run.gitCommit], ["Stage image", run.imageDigest],
   ];
 
@@ -257,7 +257,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
     <details className="flex-section">
       <summary>Run inputs, evidence and provenance</summary>
       <p>Campaign {metadata.campaign_id} · Print batch {metadata.print_run_id} · Native test {metadata.raw_run_id}</p>
-      <p>Native CSV: {run.sourceName ?? "Filename not recorded"}</p>
+      <p>Raw data file: {run.sourceName ?? "Filename not recorded"}</p>
       <p>Metadata source filename: {run.metadataName ?? "Not recorded"} · sealed parameters are canonicalized.</p>
       <GeometryReview draft={metadata} />
       <EvidenceReview draft={metadata} />
@@ -269,9 +269,9 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
 
     <section className="flex-section" aria-labelledby="flexure-export-heading">
       <h3 id="flexure-export-heading">Export run evidence</h3>
-      <p>Native CSV retains the uploaded bytes. Metadata and results are the canonical records. The figure uses the selected chart view.</p>
+      <p>The original data file is preserved byte for byte. Metadata and results are the canonical records. The figure uses the selected chart view.</p>
       <div className="flex-actions">
-        <a className="button button-secondary" href={nativeArtifact} download={run.sourceName || fileStem + "-native.csv"}>Download native CSV</a>
+        <a className="button button-secondary" href={nativeArtifact} download={run.sourceName || fileStem + "-source-data.txt"}>Download original data file</a>
         <button className="button button-secondary" onClick={() => download(fileStem + "-metadata.json", JSON.stringify(metadata, null, 2), "application/json")}>Download canonical metadata</button>
         <button className="button button-secondary" onClick={() => download(fileStem + "-result.json", JSON.stringify(result, null, 2), "application/json")}>Download result and full trace</button>
         <button className="button button-secondary" onClick={downloadReducedCsv}>Download normalized CSV</button>

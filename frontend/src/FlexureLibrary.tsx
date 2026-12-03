@@ -70,6 +70,13 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
   const options = (orientation: "flat" | "upright") =>
     [...new Set(comparable.filter((run) => run.campaign_id === campaign && run.orientation === orientation)
       .map((run) => run.configuration_id).filter(Boolean))] as string[];
+  const compareHint = campaigns.length === 0
+    ? `No successful ${origin} runs are attached to this study.`
+    : !campaign
+      ? "Choose a campaign to see its available flat and upright configurations."
+      : options("flat").length === 0 || options("upright").length === 0
+        ? "This campaign needs a successful flat run and a successful upright run before it can be compared."
+        : "";
   const candidateRuns = comparable.filter((run) => run.campaign_id === campaign &&
     (run.orientation === "flat" && run.configuration_id === flat || run.orientation === "upright" && run.configuration_id === upright));
   const selected = candidateRuns.filter((run) => !excluded.includes(run.id));
@@ -96,6 +103,7 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
   return <details className="flex-section">
     <summary>Compare flat and upright configurations</summary>
     <p>Declare a pair from one campaign and choose one primary run per physical specimen. The reducer's campaign rules require matching test conditions before a contrast can be calculated.</p>
+    {compareHint && <p role="status">{compareHint}</p>}
     <form onSubmit={compare} onChange={resetResults}>
       <fieldset disabled={busy} className="flex-field-grid">
         <label className="field"><span>Comparison data origin</span><select value={origin} onChange={(event) => {
@@ -108,7 +116,8 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
           <option value="">Select flat configuration</option>{options("flat").map((id) => <option key={id}>{id}</option>)}</select></label>
         <label className="field"><span>Upright configuration</span><select value={upright} onChange={(event) => setUpright(event.target.value)}>
           <option value="">Select upright configuration</option>{options("upright").map((id) => <option key={id}>{id}</option>)}</select></label>
-        <label className="field"><span>Declared-pair evidence reference</span><input value={evidence} maxLength={256} onChange={(event) => setEvidence(event.target.value)} /></label>
+        <label className="field"><span>Declared-pair evidence reference</span><input value={evidence} maxLength={256} onChange={(event) => setEvidence(event.target.value)} />
+          <small>Link to the record that says these configurations form a comparable pair, such as a test plan or recipe record.</small></label>
       </fieldset>
       {candidateRuns.length > 0 && <fieldset className="flex-compare-checks" disabled={busy}>
         <legend>Primary specimen runs</legend>{candidateRuns.map((run) => <label key={run.id}>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildFlexurePlot, sampleTrace } from "./lib/flexurePlot";
-import { parseEntryNumber, sourceLabel, sourceTone, type FlexureMetadata, type FlexurePoint, type FlexureResult } from "./lib/flexure";
+import { draftValue, parseEntryNumber, parseMetadata, sourceLabel, sourceTone, type FlexureMetadata, type FlexurePoint, type FlexureResult } from "./lib/flexure";
 
 describe("flexure trace presentation", () => {
   it("labels published data as an external reference", () => {
@@ -84,5 +84,37 @@ describe("flexure trace presentation", () => {
     expect(parseEntryNumber(" 4,25 ")).toBe(4.25);
     expect(parseEntryNumber("4.25")).toBe(4.25);
     expect(parseEntryNumber("1.234,56")).toBeUndefined();
+  });
+});
+
+
+describe("flexure metadata import defaults", () => {
+  it("shows effective parser defaults while preserving supplied channel settings", () => {
+    const metadata = parseMetadata(JSON.stringify({
+      schema_version: 1,
+      test_type: "flexural",
+      csv: { force_column: "Load_N" },
+      machine: { displacement_method: "direct" },
+    }));
+
+    expect(draftValue(metadata, "csv.encoding")).toBe("utf-8-sig");
+    expect(draftValue(metadata, "csv.header_line")).toBe(1);
+    expect(draftValue(metadata, "csv.force_column")).toBe("Load_N");
+    expect(draftValue(metadata, "machine.displacement_method")).toBe("direct");
+    expect(metadata.source_origin).toBeUndefined();
+    expect(metadata.orientation).toBeUndefined();
+    expect(metadata.profile).toBeUndefined();
+  });
+
+  it("preserves explicit values and explicit nulls from imported metadata", () => {
+    const metadata = parseMetadata(JSON.stringify({
+      schema_version: 1,
+      test_type: "flexural",
+      csv: { encoding: "cp1252", header_line: 9, unit_row: null },
+    }));
+
+    expect(draftValue(metadata, "csv.encoding")).toBe("cp1252");
+    expect(draftValue(metadata, "csv.header_line")).toBe(9);
+    expect(draftValue(metadata, "csv.unit_row")).toBeNull();
   });
 });

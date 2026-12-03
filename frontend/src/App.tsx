@@ -197,11 +197,23 @@ export default function App() {
   const [femDetailError, setFemDetailError] = useState("");
   const [femDetailLoading, setFemDetailLoading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessageState] = useState("");
+  const [successMessage, setSuccessMessageState] = useState("");
   const csvInput = useRef<HTMLInputElement>(null);
   const workspaceInput = useRef<HTMLInputElement>(null);
   const analysisInputFingerprintRef = useRef("");
   const femSubmissionInFlightRef = useRef(false);
+
+  function setMessage(text: string): void {
+    setMessageState(text);
+    setSuccessMessageState("");
+  }
+
+  function setSuccessMessage(text: string): void {
+    setMessageState("");
+    setSuccessMessageState(text);
+  }
+
   const currentAnalysisFingerprint = analysisInputFingerprint({
     rows,
     columns,
@@ -828,7 +840,7 @@ export default function App() {
       setStudyRevision(payload.revision as number);
       setWorkspaceTemplate({ ...workspace, id: payload.id as string, revision: payload.revision as number });
       await refreshDesktopStudies(showStorageRef.current);
-      setMessage("Study saved on the desktop. It will be here when you reconnect.");
+      setSuccessMessage("Study saved on this host. Open saved study to load it when you reconnect.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save this study to the desktop.");
     } finally {
@@ -865,7 +877,7 @@ export default function App() {
         setStudyRevision(null);
       }
       await refreshDesktopStudies(true);
-      setMessage("Study moved to trash. You can restore it during the retention period.");
+      setSuccessMessage("Study moved to trash. You can restore it during the retention period.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not move study to trash.");
       await refreshDesktopStudies(true);
@@ -881,7 +893,7 @@ export default function App() {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error ?? "Could not restore study.");
       await refreshDesktopStudies(true);
-      setMessage("Study restored.");
+      setSuccessMessage("Study restored.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not restore study.");
       await refreshDesktopStudies(true);
@@ -902,7 +914,7 @@ export default function App() {
       }
       setPermanentDeleteId(null);
       await refreshDesktopStudies(true);
-      setMessage("Study permanently deleted.");
+      setSuccessMessage("Study permanently deleted.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not permanently delete study.");
       await refreshDesktopStudies(true);
@@ -926,7 +938,7 @@ export default function App() {
       setWorkspaceTemplate({ ...copy, id: payload.id as string, revision: payload.revision as number });
       setSaveConflict(null);
       await refreshDesktopStudies(showStorageRef.current);
-      setMessage("The local draft was saved as a separate study.");
+      setSuccessMessage("The local draft was saved as a separate study.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not save the local draft as a copy.");
     } finally {
@@ -1243,6 +1255,7 @@ export default function App() {
           </div>
 
           {message && <div className="alert-box" role="alert"><CircleAlert size={17} /><span>{message}</span><button aria-label="Dismiss message" onClick={() => setMessage("")}>×</button></div>}
+          {successMessage && <div className="status-box" role="status"><CheckCircle2 size={17} /><span>{successMessage}</span><button aria-label="Dismiss message" onClick={() => setSuccessMessage("")}>×</button></div>}
 
           {page === "overview" && (
             <OverviewPage
@@ -1325,7 +1338,7 @@ export default function App() {
                 onAttach={(id) => {
                   if (attachedFlexure.length >= 250) { setMessage("This study has 250 bending run links. Detach a run before adding another."); return; }
                   setAttachedFlexure((ids) => ids.includes(id) ? ids : [...ids, id]);
-                  setMessage("Run attached to this study. Save the study on this host to keep the link.");
+                  setSuccessMessage("Run attached to this study. Save the study on this host to keep the link.");
                 }}
                 onDetach={(id) => setAttachedFlexure((ids) => ids.filter((other) => other !== id))}
                 hash={hashBytes} base64={arrayBufferToBase64} download={downloadFile} />

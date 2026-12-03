@@ -247,7 +247,12 @@ export function parseMetadata(text: string): Draft {
   if (!isRecord(value) || value.test_type !== "flexural" || value.schema_version !== 1) {
     throw new Error("The metadata must declare a flexural test and schema version 1.");
   }
-  return value;
+  const csv = value.csv === undefined ? {} : isRecord(value.csv) ? { ...value.csv } : value.csv;
+  if (isRecord(csv)) {
+    if (csv.encoding === undefined) csv.encoding = "utf-8-sig";
+    if (csv.header_line === undefined) csv.header_line = 1;
+  }
+  return { ...value, csv };
 }
 
 export function draftValue(draft: Draft, path: string): unknown {

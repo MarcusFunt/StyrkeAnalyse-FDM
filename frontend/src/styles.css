@@ -122,6 +122,10 @@ h1 { font-size: 25px; line-height: 1.2; margin: 0 0 7px; letter-spacing: -.75px;
 .alert-box svg { flex: 0 0 auto; margin-top: 1px; }
 .alert-box span { flex: 1; }
 .alert-box button { border: 0; background: transparent; color: #8f492f; font-size: 19px; line-height: 14px; padding: 0 2px; }
+.status-box { display: flex; align-items: flex-start; gap: 9px; background: #edf7f2; border: 1px solid #c7e2d4; color: #28644e; padding: 10px 12px; border-radius: 8px; margin: -8px 0 18px; font-size: 11px; line-height: 1.5; }
+.status-box svg { flex: 0 0 auto; margin-top: 1px; }
+.status-box span { flex: 1; }
+.status-box button { border: 0; background: transparent; color: #28644e; font-size: 19px; line-height: 14px; padding: 0 2px; }
 
 .overview-intro { display: grid; grid-template-columns: 1.07fr .93fr; min-height: 253px; color: white; border-radius: 15px; overflow: hidden; background: linear-gradient(116deg, #174a50 0%, #153b44 68%, #12313a 100%); box-shadow: 0 9px 28px rgba(20,62,68,.11); }
 .intro-copy { padding: 27px 31px 25px; position: relative; z-index: 1; }

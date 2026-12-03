@@ -424,3 +424,21 @@ Use the full preserved dossier and its source register as research authority; us
 - PASS: Playwright against the deployed LAN URL loaded the three-point-bending view, selected the synthetic example, completed preflight, and measured the fixed fieldset at 1,064 px in a 1,118 px panel. No page, console, or request errors occurred. No analysis was submitted to the live data volume.
 - Rollout preserved `recon-r4-d35cdd0-data`; runner remains on the main image and healthy. The previous layout-fixed GUI image is stopped as `recon-r4fix-ae671eb-gui-layout-backup-20261203`; the previous main GUI backup remains available.
 - Scope: corrects a software capability label and verifies GUI preflight. It does not validate test-stand output, physical calibration, laboratory measurements, direct sensor acquisition, or cross-device Wi-Fi.
+
+### EVT-20261203-flexure-gui-ux-review-001 - End-to-end GUI flow review and usability corrections
+
+- Recorded: 2026-12-03 21:07:01 +01:00 (Europe/Copenhagen).
+- Scope: visually reviewed the overview, three-point-bending setup, source-file import, channel and metadata mapping, preflight, validation recovery, synthetic analysis results, loading-window and full-trace views, provenance and exports, saved runs, study attachment, comparison setup, and narrow-screen layout. Live host walkthrough used the LAN GUI; analysis and saved-run behavior used an isolated E2E stack.
+- Findings corrected:
+  - Imported metadata left encoding and header-row inputs looking unset even though the reducer applies defaults. The draft now displays the actual parser defaults (UTF-8 with BOM handling and source header row 1) when omitted, preserves explicit values and nulls, and does not invent experimental origin, orientation, or specimen profile.
+  - Successful save, restore, trash, copy, permanent-delete, and attach messages used error styling/semantics. They now use a green success status; errors remain alerts. Save text now tells the user how to reopen the host-saved study.
+  - The file picker and result export used "Native CSV" even though the accepted source includes delimited TXT/TSV. Labels now say "Raw data file" and "Download original data file".
+  - Preflight now says "File checks passed" and explains that readable-file checks do not validate the machine or its calibration.
+  - Comparison now explains the reason its action is unavailable (choose a campaign, attach eligible runs, or provide both flat and upright configurations) and gives an example of pair evidence.
+- Workflow assessment: the path from a raw file through preflight, reduction, result inspection, export, and study save is understandable with the added cues. A first real import still requires deliberate column/unit mapping, specimen geometry, test identity, and evidence for machine, displacement, sampling, and calibration. This is appropriate for traceability but remains the largest manual setup burden. The full-trace view preserves all rows; a point outside the loading window can stretch its y-axis, so the loading-window view is the clearer default for reading the active test.
+- PASS: git diff --check (only Git line-ending warnings on two files).
+- PASS: npm test --prefix frontend - 69 tests passed across 8 files.
+- PASS: npm run build --prefix frontend; Vite reports the existing two lazy chunks above 500 kB, but the build completes.
+- PASS: focused desktop Playwright run npm run test:e2e -- --project=desktop-chromium --grep 'save conflicts|trash, retention|analyze, inspect, recover|published flexure flow' - 4 tests passed, including default visibility, saved-run flow, comparison guidance, and published-reference separation. Axe reported no serious or critical violations.
+- During test authoring, two early runs exposed stale test assumptions about the newly visible default and about opening a saved study before expecting attached runs; those assertions/steps were corrected. One later run had a stale success-toast role expectation; corrected. The final focused run passed.
+- Scope limit: this verifies software behavior on synthetic/reference data only; it is not evidence of a real rig export, physical calibration, sensor acquisition, material behavior, or laboratory validity.
