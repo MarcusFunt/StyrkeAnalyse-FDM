@@ -12,6 +12,21 @@ from fdm_strength.gui_analysis import analyze_tensile_rows
 from fdm_strength.web import GuiRequestHandler, _validated_workspace, create_gui_server
 
 
+def test_gui_health_reports_flexural_analysis():
+    server = create_gui_server("127.0.0.1", 0)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with urlopen(f"http://127.0.0.1:{server.server_port}/api/health") as response:
+            health = json.load(response)
+        assert health["status"] == "ok"
+        assert "flexural" in health["available_analyses"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_analyze_tensile_rows_converts_units_and_zeros_extension_at_first_point():
     result = analyze_tensile_rows(
         rows=[
