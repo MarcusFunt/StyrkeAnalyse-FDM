@@ -57,6 +57,7 @@ export default function FlexurePage(props: Props) {
   const storageKey = "styrkeanalyse-flexure-draft:" + props.draftScope;
   const [draft, setDraft] = useState<Draft>(() => readDraft(storageKey));
   const [source, setSource] = useState<File>();
+  const [syntheticSource, setSyntheticSource] = useState(false);
   const [metadataName, setMetadataName] = useState("");
   const [metadataError, setMetadataError] = useState("");
   const [sourceError, setSourceError] = useState("");
@@ -125,10 +126,11 @@ export default function FlexurePage(props: Props) {
     setProgress("");
   }
 
-  function setNative(file?: File) {
+  function setNative(file?: File, synthetic = false) {
     invalidateDraft();
     currentSource.current = undefined;
     setSource(file);
+    setSyntheticSource(Boolean(file) && synthetic);
     setSourceError(file && (!file.size || file.size > MAX_SOURCE_BYTES)
       ? "Choose a non-empty native delimited file up to 24 MiB." : "");
   }
@@ -158,7 +160,7 @@ export default function FlexurePage(props: Props) {
 
   function loadExample() {
     const fixture = syntheticExample();
-    setNative(fixture.source);
+    setNative(fixture.source, true);
     setDraft(fixture.metadata);
     setMetadataName(fixture.metadataName);
     setMetadataError("");
@@ -283,7 +285,7 @@ export default function FlexurePage(props: Props) {
             <input id="flex-native" ref={sourceInput} type="file" accept=".csv,.tsv,.txt" disabled={busy}
               aria-invalid={Boolean(sourceError)} aria-describedby="flex-native-help"
               onChange={(event) => setNative(event.target.files?.[0])} />
-            <small id="flex-native-help">CSV, TSV or delimited text · up to 24 MiB. {source && "Selected: " + source.name}</small>
+            <small id="flex-native-help">CSV, TSV or delimited text · up to 24 MiB. {source && (syntheticSource ? "Built-in example loaded: " + source.name + " (no local file selected)." : "Selected: " + source.name)}</small>
             {sourceError && <small role="alert" className="flex-field-error">{sourceError}</small>}
           </label>
           <label className="field"><span>Flexure metadata JSON</span>

@@ -355,6 +355,7 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await page.getByRole("button", { name: "Start a bending test" }).click();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await expect(page.getByText(/original JSON bytes are not uploaded or retained/i)).toBeVisible();
+  await expect(page.getByText("Built-in example loaded: golden.csv (no local file selected).")).toBeVisible();
   await page.getByText("Map the native channels", { exact: true }).click();
   await expect(page.getByLabel("Text encoding")).toHaveValue("utf-8-sig");
   await expect(page.getByLabel("Header source row")).toHaveValue("1");
