@@ -412,3 +412,15 @@ Use the full preserved dossier and its source register as research authority; us
 - The full synthetic reduction/results screen was exercised in the isolated E2E stack: 120 N observed peak, 72 MPa synthetic rule outcome, 3,000 MPa apparent modulus, force trace, calculation details, and export controls. Axe found no serious or critical violations. Desktop/mobile workflows passed.
 - Rollout: GUI image `styrkeanalyse-fdm:gui-review-cc4aa68`, built from review commit `cc4aa68b22d5baa52458a0df299f44739d2c77c0`; runner remained on main and the existing shared data volume was preserved. The prior GUI container remains stopped as a rollback backup.
 - Scope: confirms software behavior only. It does not validate the physical stand, calibration, machine export, direct acquisition, or cross-device Wi-Fi reachability.
+
+
+
+### EVT-20261203-health-capability-fix-001 — Correct health metadata and update live GUI
+
+- Date: 2026-12-03 (Europe/Copenhagen). Review branch commit: `94ad6688cf7471f17fa81027655f3f0dfb736d11`.
+- Found that `GET /api/health` listed only `tensile-baseline`, despite the supported flexural workflow. Added `flexural` to the health capability list and a server regression test.
+- PASS: `uv run --locked ruff check src tests`; `uv run --locked ruff format --check src tests`; full `uv run --locked pytest -q`: 237 passed, 1 skipped (solver-backed isotropic FEM image unavailable).
+- PASS: rebuilt GUI image `styrkeanalyse-fdm:gui-review-94ad668`; candidate root and health both returned HTTP 200. The live GUI health payload now advertises `tensile-baseline` and `flexural`.
+- PASS: Playwright against the deployed LAN URL loaded the three-point-bending view, selected the synthetic example, completed preflight, and measured the fixed fieldset at 1,064 px in a 1,118 px panel. No page, console, or request errors occurred. No analysis was submitted to the live data volume.
+- Rollout preserved `recon-r4-d35cdd0-data`; runner remains on the main image and healthy. The previous layout-fixed GUI image is stopped as `recon-r4fix-ae671eb-gui-layout-backup-20261203`; the previous main GUI backup remains available.
+- Scope: corrects a software capability label and verifies GUI preflight. It does not validate test-stand output, physical calibration, laboratory measurements, direct sensor acquisition, or cross-device Wi-Fi.
