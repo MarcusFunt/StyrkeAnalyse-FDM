@@ -383,19 +383,32 @@ Use the full preserved dossier and its source register as research authority; us
 - Scope: confirms the published import/reduction and project-comparison separation in software. The source license remains unverified; the geometry reference was recorded but not independently audited here. This does not validate project material, machine calibration, or a physical experiment. The dataset file and test output remain outside Git.
 
 
-### EVT-20261203-gui-review-baseline-001 — Current-main review setup and runtime record
+### EVT-20261203-gui-review-baseline-001 — Initial review setup before GUI correction
 
 - Date: 2026-12-03 (Europe/Copenhagen). Review branch: `codex/flexure-gui-review-20261203`; base: `daba3de8921f2c49cabd66a7f087cfce115bf64f` (`main`). The canonical Windows checkout was clean and aligned with `origin/main` before review work.
 - Added `docs/sop/Current_Runtime_Baseline_2026-12-03.md`; updated the README and historical snapshot links, and marked the 2 December R4 baseline as historical. The dated configuration details remain intact.
 - Docker reported the GUI and runner healthy. Both image labels identify the same `daba3de` source and `fdm.git.dirty=false`; the GUI is host-LAN-bound on port 18522 and the runner is internal-only.
-- A visual audit of the live GUI is still blocked. The cloud browser navigation returned `ERR_CERT_COMMON_NAME_INVALID`; the browser security gate then refused inspection of its error page. No alternate browser surface or workaround was used. A valid browser-accessible HTTPS URL or fresh setup/results screenshots are pending from the user.
+- The cloud-hosted browser could not route to Marcus's private LAN endpoint and returned `ERR_CERT_COMMON_NAME_INVALID`. On Marcus's PC, GET requests to `http://192.168.1.29:18522/` and `/api/health` returned HTTP 200, and host-side Playwright reached the live GUI over HTTP with no browser errors. The service was healthy; the cloud browser was outside the private LAN. Cross-device Wi-Fi remains unverified.
 
 ### TEST-20261203-review-branch-001 — Current-main software checks
 
-- Revision: review branch from `daba3de8921f2c49cabd66a7f087cfce115bf64f` (documentation-only changes at log time). Commands run on Marcus's Windows PC in the isolated review worktree.
+- Revision: review branch `cc4aa68b22d5baa52458a0df299f44739d2c77c0` based on `daba3de8921f2c49cabd66a7f087cfce115bf64f`; the application change is frontend-only. Commands run on Marcus's Windows PC.
 - PASS: `uv run --locked ruff check src tests`.
 - PASS: `uv run --locked ruff format --check src tests`.
 - PASS: `uv run --locked pytest -q`; 236 passed, 1 skipped. The skip requires `FDM_ISOTROPIC_FEM_IMAGE`.
 - Initial `npm test --prefix frontend` attempt failed because the new worktree did not yet contain `node_modules` (`vitest` not recognized). After `npm ci --prefix frontend` (112 packages, zero reported vulnerabilities), PASS: `npm test --prefix frontend`; 67 passed across 8 files.
 - PASS: `npm run build --prefix frontend`. Vite reports two lazy chunks above 500 kB (`FemWebGLScene` and `ResultsChart`); build completed successfully. Treat this as a performance follow-up, not a failed build.
-- Scope: these checks verify software behavior only. No physical calibration, native test-stand export, acquisition firmware, or laboratory validation was available. Frontend end-to-end browser walkthrough remains pending the access noted above.
+- PASS: focused Playwright selection (5 desktop/mobile tests) covered synthetic reduction, published-data separation, mobile navigation/storage, and narrow-screen result inspection.
+- PASS: host-side Playwright against the deployed LAN GUI loaded the overview and flexure preflight, measured the fixed layout, and recorded no page, console, or HTTP errors. The live walkthrough stopped at preflight; analysis was performed only on the isolated E2E stack.
+- Scope: software and GUI behavior only. The visual walkthrough is complete, but physical calibration, a native test-stand export, acquisition firmware, laboratory validation, and separate Wi-Fi-client access remain unverified.
+
+### EVT-20261203-host-gui-walkthrough-001 — Host-side GUI review and live correction
+
+- Date: 2026-12-03 (Europe/Copenhagen). Reviewed the active GUI from Marcus's Windows PC with Playwright, using the exact private LAN URL and then a loopback-only candidate before rollout.
+- Access diagnosis: Docker binds the GUI to `192.168.1.29:18522`, not `127.0.0.1:18522`. GET on the host returned HTTP 200 for `/` and `/api/health`; the loopback address refused connection. The cloud browser is outside this private LAN; its certificate-name error was not an application outage. A second Wi-Fi client was not available.
+- Before the fix, the flexure setup fieldset measured 307 px in a 1,118 px panel because `.flexure-panel form` used `justify-items: start`; the channel grid overflowed and the form left most of the panel empty.
+- Fixed in `frontend/src/styles.css` by changing that grid alignment to `stretch`; added a Playwright regression check in `frontend/e2e/gui.spec.ts`. On the deployed fixed GUI, fieldset width is 1,064 px in the 1,118 px panel.
+- Playwright visited the live overview and three-point-bending screen, loaded the synthetic fixture, and completed preflight without page errors, browser console errors, or HTTP failures. The live walkthrough did not submit a run.
+- The full synthetic reduction/results screen was exercised in the isolated E2E stack: 120 N observed peak, 72 MPa synthetic rule outcome, 3,000 MPa apparent modulus, force trace, calculation details, and export controls. Axe found no serious or critical violations. Desktop/mobile workflows passed.
+- Rollout: GUI image `styrkeanalyse-fdm:gui-review-cc4aa68`, built from review commit `cc4aa68b22d5baa52458a0df299f44739d2c77c0`; runner remained on main and the existing shared data volume was preserved. The prior GUI container remains stopped as a rollback backup.
+- Scope: confirms software behavior only. It does not validate the physical stand, calibration, machine export, direct acquisition, or cross-device Wi-Fi reachability.
