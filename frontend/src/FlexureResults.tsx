@@ -167,7 +167,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
         const metric = result.metrics[key];
         if (!metric) return [];
         return [<article key={key} className="flex-metric">
-          <h3>{metricLabels[key]}</h3>
+          <h3>{key === "flexural_strength_mpa" && metadata.source_origin !== "laboratory" ? "Nominal flexural strength" : metricLabels[key]}</h3>
           <strong>{metricValue(metric)}</strong>
           <span>{sourceLabel(metadata.source_origin)}</span>
           <small>{key === "flexural_strength_mpa" && isSynthetic && metric.value !== null ? "Reducer rule outcome for the synthetic fixture." :

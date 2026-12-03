@@ -366,6 +366,7 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await expect(heading).toBeVisible({ timeout: 30_000 });
   const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
   const summary = result.locator(".flex-summary");
+  await expect(summary.getByRole("heading", { name: "Nominal flexural strength" })).toBeVisible();
   await expect(summary.getByText("120 N", { exact: true })).toBeVisible();
   await expect(summary.getByText("72 MPa", { exact: true })).toBeVisible();
   await expect(summary.getByText("3,000 MPa", { exact: true })).toBeVisible();
@@ -418,7 +419,8 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await page.goto(runUrl);
   await page.reload();
   await expect(heading).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("flexure-results.png") });
+  await expect(page.getByText("Runner online", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("flexure-results.png"), fullPage: true });
   await expectNoSeriousA11yViolations(page);
 });
 
@@ -558,7 +560,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
   await expect(result).toContainText(useActualDataset ? "Dataset license status: unverified." : "Dataset license status: unknown.");
   await expect(result).toContainText("These external measurements can exercise file mapping and reduction.");
   const strength = result.locator(".flex-summary .flex-metric")
-    .filter({ has: page.getByRole("heading", { name: "Qualified flexural strength (nominal)" }) });
+    .filter({ has: page.getByRole("heading", { name: "Nominal flexural strength" }) });
   await expect(strength).toContainText("Unavailable");
   await expect(strength).toContainText("published data not eligible for project strength.");
 
