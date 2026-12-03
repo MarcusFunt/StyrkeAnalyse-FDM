@@ -1,4 +1,6 @@
-# Current R4 baseline and live Windows setup
+# Historical R4 baseline and live Windows setup (2026-12-02)
+
+> Historical runtime snapshot. For the current source and live runtime, see [Current repository and live runtime status](Current_Runtime_Baseline_2026-12-03.md).
 
 **Recorded:** 2026-12-02 (Europe/Copenhagen)
 
