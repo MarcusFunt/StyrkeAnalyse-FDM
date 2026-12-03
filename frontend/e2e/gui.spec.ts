@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { basename } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { clearBrowserTestStudies } from "./helpers";
@@ -414,4 +416,140 @@ test("separates GUI availability from an unavailable runner and recovers", async
   await page.unroute("**/api/runner-status");
   await page.getByRole("button", { name: "Check services" }).click();
   await expect(page.getByRole("button", { name: "Review inputs" })).toBeEnabled();
+});
+
+
+test("published flexure flow records source, maps a units row, and stays out of project comparisons", async ({ page }) => {
+  const actualPath = process.env.FDM_PUBLISHED_SOURCE_FILE;
+  const actualBytes = actualPath ? await readFile(actualPath) : undefined;
+  const useActualDataset = Boolean(actualPath);
+  const filename = actualPath ? basename(actualPath) : "generated-published-ui-fixture.txt";
+  const input = actualBytes ?? Buffer.from([
+    "Machine; Generated fixture",
+    "Method; Three-point bend",
+    "Zeit\tVerformung\tStandardkraft",
+    "s\tmm\tN",
+    "0\t0\t0",
+    "0.5\t0.015\t20",
+    "1.0\t0.030\t40",
+    "1.5\t0.045\t60",
+    "2.0\t0.060\t80",
+    "2.5\t0.075\t100",
+    "3.0\t0.090\t120",
+    "3.5\t0.105\t110",
+  ].join("\r\n"), "utf8");
+  const sourceRows = useActualDataset ? { header: 9, units: 10, first: 11, last: 2283 } : {
+    header: 3, units: 4, first: 5, last: 12,
+  };
+  const expectedSamples = useActualDataset ? 2273 : 8;
+  const specimenId = useActualDataset ? "PLA_0.2_III_1" : "PUB-E2E-001";
+  const campaignId = useActualDataset ? "PUB-DVN-1ARRM2" : "E2E-PUBLISHED-FIXTURE";
+  const citation = useActualDataset
+    ? "Polymers 14(9), Article 1694 (2022), DOI 10.3390/polym14091694"
+    : "Generated GUI fixture only; not a published experiment";
+  const datasetUri = useActualDataset
+    ? "https://doi.org/10.7910/DVN/1ARRM2"
+    : "https://example.org/generated-published-origin-ui-fixture";
+  const geometryEvidence = useActualDataset
+    ? "https://doi.org/10.3390/polym14091694#sec2"
+    : "Generated fixture dimensions; not a physical measurement";
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start a bending test" }).click();
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await page.getByLabel("Native CSV").setInputFiles({
+    name: filename,
+    mimeType: "text/plain",
+    buffer: input,
+  });
+
+  await page.getByLabel("Data origin").selectOption("published");
+  await page.getByLabel("Campaign ID").fill(campaignId);
+  await page.getByLabel("Specimen ID").fill(specimenId);
+  await page.getByLabel("Configuration ID").fill("published-reference-check");
+  await page.getByLabel("Print batch ID").fill("external-batch-unknown");
+  await page.getByLabel("Build orientation").selectOption("unknown");
+  await page.getByLabel("Specimen profile").selectOption("unknown");
+
+  await page.getByText("Geometry and test rate", { exact: true }).click();
+  await page.getByLabel("Support span (mm)").fill(useActualDataset ? "68" : "64");
+  await page.getByLabel("Width (mm)").fill(useActualDataset ? "4" : "10");
+  await page.getByLabel("Depth (mm)").fill(useActualDataset ? "8" : "4");
+  await page.getByLabel("Test rate (mm/min)").fill("2");
+
+  await page.getByText("Map the native channels", { exact: true }).click();
+  await page.getByLabel("Text encoding").selectOption("cp1252");
+  await page.getByLabel("CSV delimiter").selectOption({ label: "Tab" });
+  await page.getByLabel("CSV decimal mark").selectOption(".");
+  await page.getByLabel("Header source row").fill(String(sourceRows.header));
+  await page.getByLabel("Units source row").fill(String(sourceRows.units));
+  await page.getByLabel("Time column").fill("Zeit");
+  await page.getByLabel("Time unit").selectOption("s");
+  await page.getByLabel("Force column").fill("Standardkraft");
+  await page.getByLabel("Force unit").selectOption("N");
+  await page.getByLabel("Compression sign").selectOption("positive");
+  await page.getByLabel("Direct/source displacement column").fill("Verformung");
+  await page.getByLabel("Crosshead displacement column").fill("");
+  await page.getByLabel("Displacement unit").selectOption("mm");
+  await page.getByLabel("Downward displacement sign").selectOption("positive");
+
+  await page.getByText("Declare the loading window", { exact: true }).click();
+  await page.getByLabel("Contact source row").fill(String(sourceRows.first));
+  await page.getByLabel("Origin source row").fill(String(sourceRows.first));
+  await page.getByLabel("First loading source row").fill(String(sourceRows.first));
+  await page.getByLabel("Last loading source row").fill(String(sourceRows.last));
+  await page.getByLabel("Stop reason").selectOption("acquisition_ended");
+  await page.getByLabel("Maximum sample gap (s)").fill("2");
+
+  await page.getByText("Instrument, fixture and evidence", { exact: true }).click();
+  await page.getByLabel("Instrument ID").fill(useActualDataset ? "published Zwick/Roell Z250" : "generated UI fixture");
+  await page.getByLabel("Fixture ID").fill("published three-point-bend fixture");
+  await page.getByLabel("Displacement method").selectOption("published_export");
+  await page.getByLabel("Displacement reference").fill("Published Verformung column; sensor reference unverified");
+
+  await page.getByLabel("Publication citation").fill(citation);
+  await page.getByLabel("Dataset DOI or URL").fill(datasetUri);
+  await page.getByLabel("Source file or record ID").fill(filename);
+  await page.getByLabel("Dataset license status").selectOption(useActualDataset ? "unverified" : "unknown");
+  await page.getByLabel("Geometry basis").selectOption(useActualDataset ? "publication_reported" : "inferred");
+  await page.getByLabel("Geometry evidence reference").fill(geometryEvidence);
+  await page.getByText("Documented events and exclusions", { exact: true }).click();
+  const peakToggle = page.getByLabel("Documented material peak");
+  if (await peakToggle.isChecked()) await peakToggle.uncheck();
+
+  await page.getByRole("button", { name: "Review inputs" }).click();
+  const preview = page.getByRole("region", { name: "Verified import preview" });
+  await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+  await expect(preview.locator("p").first()).toContainText(new RegExp(`^${expectedSamples.toLocaleString("en-GB")} samples`));
+  await page.getByText("Preview the first normalized rows", { exact: true }).click();
+  await expect(preview).toContainText(`Row ${sourceRows.first}`);
+
+  await page.getByRole("button", { name: "Analyze flexure" }).click();
+  const result = page.getByRole("region", { name: `Flexure results for ${specimenId}` });
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  await expect(result.locator(".origin-label").first()).toHaveText("Published reference data");
+  await expect(result.getByRole("note")).toContainText(citation);
+  await expect(result).toContainText(filename);
+  await result.getByText("Run inputs, evidence and provenance", { exact: true }).click();
+  await expect(result.getByText(geometryEvidence, { exact: true })).toBeVisible();
+  await expect(result).toContainText(useActualDataset ? "Span 68 mm · Width 4 mm · Depth 8 mm" : "Span 64 mm · Width 10 mm · Depth 4 mm");
+  await expect(result).toContainText(useActualDataset ? "Geometry basis · reported by publication" : "Geometry basis · inferred");
+  await expect(result).toContainText(useActualDataset ? "Dataset license status: unverified." : "Dataset license status: unknown.");
+  await expect(result).toContainText("These external measurements can exercise file mapping and reduction.");
+  const strength = result.locator(".flex-summary .flex-metric")
+    .filter({ has: page.getByRole("heading", { name: "Qualified flexural strength (nominal)" }) });
+  await expect(strength).toContainText("Unavailable");
+  await expect(strength).toContainText("published data not eligible for project strength.");
+
+  await result.getByRole("button", { name: "Attach run to study" }).click();
+  await page.getByRole("button", { name: "Save study on host" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Study saved on the desktop" })).toBeVisible();
+  await page.getByRole("button", { name: "Open a saved run" }).click();
+  const comparison = page.getByText("Compare flat and upright configurations", { exact: true });
+  await expect(comparison).toBeVisible();
+  await comparison.click();
+  const originOptions = await page.getByLabel("Comparison data origin").locator("option").allTextContents();
+  expect(originOptions).toEqual(["Laboratory data", "Synthetic test data"]);
+  const campaignOptions = await page.getByLabel("Comparison campaign").locator("option").allTextContents();
+  expect(campaignOptions).toEqual(["Select a campaign"]);
 });
