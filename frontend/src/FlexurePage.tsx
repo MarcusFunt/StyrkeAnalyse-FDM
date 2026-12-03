@@ -155,7 +155,12 @@ export default function FlexurePage(props: Props) {
     invalidateDraft();
     setMetadataError("");
     if (source && source.size > 0 && source.size <= MAX_SOURCE_BYTES) setSourceError("");
-    setDraft((current) => editDraft(current, path, value));
+    setDraft((current) => {
+      const updated = editDraft(current, path, value);
+      return path === "source_origin" && value !== "published"
+        ? editDraft(updated, "csv.allow_exact_time_duplicates", undefined)
+        : updated;
+    });
   }
 
   function loadExample() {
@@ -314,6 +319,9 @@ export default function FlexurePage(props: Props) {
           <p>{numberLabel(review.sample_count)} samples · {numberLabel(review.loading_samples)} loading samples · loading rows {String(range?.loading_start_row)}–{String(range?.loading_end_row)}.</p>
           <p>Preflight confirms that the file and row mapping are readable. It does not validate the machine or calibrations; missing evidence can leave results unavailable or unqualified.</p>
           {review.displacement_reason && <p>{explainReason(review.displacement_reason)}</p>}
+          {(review.exact_time_duplicate_count ?? 0) > 0 && <p role="status">
+            Exact repeated timestamp rows kept in acquisition order: {review.exact_time_duplicate_count}.
+          </p>}
           <GeometryReview draft={inputs.submission.parameters} />
           <EvidenceReview draft={inputs.submission.parameters} />
           <details><summary>Preview the first normalized rows</summary>

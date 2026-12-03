@@ -10,7 +10,7 @@ uv run --locked fdm-strength flexure-replay /tmp/flexure-bundles/PROCESSING_ID
 uv run --locked fdm-strength flexure-campaign /tmp/flexure-summary /tmp/flexure-bundles/PROCESSING_ID --depth-step-mm 0.05
 ~~~
 
-Use the actual directory printed by the first command in place of PROCESSING_ID. The bundle contains the exact CSV and sidecar, derived trace and metrics, and checksum manifest. The synthetic reference gives 120 N, 1,920 N·mm and 72 MPa. The elastic chord gives 29.296875 N/mm, 160,000 N·mm² and 3,000 MPa.
+Use the actual directory printed by the first command in place of PROCESSING_ID. The bundle contains the exact CSV and sidecar, derived trace and metrics, and checksum manifest. The synthetic reference gives 120 N, 1,920 N┬╖mm and 72 MPa. The elastic chord gives 29.296875 N/mm, 160,000 N┬╖mm┬▓ and 3,000 MPa.
 
 The processing ID depends on raw data SHA-256, reducer version and validated parameters. The bundle manifest records the reducer and analytical source fingerprints. Keep the source revision with CLI output. The formal runner records its exact Git commit and dependency lock with the stage inputs. Use the original reducer revision to replay older bundles. To apply current eligibility rules to old data, create a new bundle from the archived CSV and sidecar. Preserve both processing IDs.
 
@@ -33,6 +33,13 @@ template for the rig.
 Use source_origin="published" when checking the workflow on external experimental files. Record the paper citation, dataset DOI or URL, exact file/record ID, license status, and the basis and evidence for specimen geometry. The license belongs to the dataset file and must be checked separately from the article's license; if it is unverified, keep the source file out of public repository artifacts. Leave orientation or specimen profile as "unknown" when the source does not establish a project-compatible classification.
 
 For delimited exports with a separate units line immediately after the headings, declare csv.unit_row. The parser checks each mapped time, force and displacement unit against the sidecar, skips that line, and retains the original source row numbers. Use machine.displacement_method="published_export" for a source displacement column. This labels the channel as an external export; it does not assert a calibrated midspan sensor or project calibration.
+
+Some published instrument files repeat an otherwise identical data row with the
+same timestamp. If confirmed in the source, enable **Allow exact repeated rows
+at the same timestamp** in the channel mapping. The opt-in keeps all source rows
+and is reported in the preview and result. Differing rows that share a
+timestamp, time reversals, and repeated timestamps in laboratory or synthetic
+files still fail validation. Do not edit the source CSV to make it pass.
 
 The reducer may report observed force, nominal section calculations and chord values to exercise the software. The GUI headlines the observed peak nominal stress, if available, and shows the separate project-qualified strength as unavailable in the calculation details. Published runs carry external-reference quality flags and cannot produce a qualified project flexural-strength result. The holdout model accepts only synthetic or laboratory records. Keep published records in their own campaign and cite their source in reports. This path uses the generic delimited-file mapping; it does not restore the retired Best5-specific importer.
 

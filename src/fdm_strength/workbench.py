@@ -6,7 +6,7 @@ import hashlib
 import re
 from collections.abc import Iterator
 
-from fdm_strength.flexure import _normalise, validate_flexure_parameters
+from fdm_strength.flexure import _normalise, _repeated_time_rows, validate_flexure_parameters
 from fdm_strength.flexure_campaign import STRATUM, summarize_flexure
 from fdm_strength.runner_service import (
     RunService,
@@ -73,6 +73,9 @@ def check_flexure_upload(body: bytes) -> dict:
         "preview": trace[:5],
         "zero": zero,
         "displacement_reason": displacement_reason,
+        "exact_time_duplicate_count": (
+            len(_repeated_time_rows(trace)) if settings.csv.allow_exact_time_duplicates else 0
+        ),
     }
 
 

@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, m
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.3.0"
+REDUCER_VERSION = "1.4.0"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
 CHORD_STRAINS = (0.0005, 0.0025)
@@ -36,6 +36,7 @@ class CsvFormat(Record):
     decimal: Literal[".", ","]
     header_line: Row = 1
     unit_row: Row | None = None
+    allow_exact_time_duplicates: bool = Field(default=False, exclude_if=lambda value: not value)
     time_column: Text
     time_unit: Literal["s", "ms"]
     force_column: Text
@@ -177,6 +178,8 @@ class FlexureParameters(Record):
     @model_validator(mode="after")
     def compatible_inputs(self) -> FlexureParameters:
         method = self.machine.displacement_method
+        if self.csv.allow_exact_time_duplicates and self.source_origin != "published":
+            raise ValueError("exact duplicate time rows can only be allowed for published data")
         if method == "direct" and self.csv.direct_column is None:
             raise ValueError("direct displacement requires an explicitly mapped midspan channel")
         if method == "corrected_crosshead" and self.csv.crosshead_column is None:
@@ -266,6 +269,7 @@ def _parse_source(source: bytes, settings: CsvFormat) -> list[Sample]:
         if not headings or len(headings) != len(set(headings)):
             raise ValueError("source requires distinct column headings at the declared header")
         previous_time = None
+        previous_values: list[str] | None = None
         names = (
             settings.time_column,
             settings.force_column,
@@ -331,12 +335,28 @@ def _parse_source(source: bytes, settings: CsvFormat) -> list[Sample]:
             time_s = normalized[0]
             if time_s is not None:
                 if previous_time is not None and time_s <= previous_time:
-                    raise ValueError(f"timestamps must increase in acquisition order at row {row}")
+                    is_exact_repeat = time_s == previous_time and values == previous_values
+                    if not (settings.allow_exact_time_duplicates and is_exact_repeat):
+                        raise ValueError(
+                            f"timestamps must increase in acquisition order at row {row}"
+                        )
                 previous_time = time_s
+                previous_values = values
+            else:
+                previous_values = None
             samples.append(Sample(row, *normalized))
     except csv.Error as error:
         raise ValueError(f"invalid native CSV: {error}") from error
     raise ValueError(f"flexure source exceeds {MAX_SAMPLES} samples")
+
+
+def _repeated_time_rows(trace: list[dict]) -> list[int]:
+    """Original source rows retained after an explicitly permitted exact repeat."""
+    return [
+        right["row"]
+        for left, right in zip(trace, trace[1:])
+        if left["time_s"] is not None and left["time_s"] == right["time_s"]
+    ]
 
 
 def _result_metric(unit: str, value=None, *, rows=(), reason=None) -> dict:
@@ -847,6 +867,9 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
                 "sparse_gross_section_nominal_stress" if settings.profile == "sparse" else None,
                 "published_reference_not_project_validation"
                 if settings.source_origin == "published"
+                else None,
+                "published_exact_time_duplicates_preserved"
+                if settings.csv.allow_exact_time_duplicates and _repeated_time_rows(trace)
                 else None,
                 "published_displacement_not_project_calibrated"
                 if settings.machine.displacement_method == "published_export"

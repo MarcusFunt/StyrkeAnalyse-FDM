@@ -454,6 +454,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
     "Zeit\tVerformung\tStandardkraft",
     "s\tmm\tN",
     "0\t0\t0",
+    "0\t0\t0",
     "0.5\t0.015\t20",
     "1.0\t0.030\t40",
     "1.5\t0.045\t60",
@@ -463,9 +464,9 @@ test("published flexure flow records source, maps a units row, and stays out of 
     "3.5\t0.105\t110",
   ].join("\r\n"), "utf8");
   const sourceRows = useActualDataset ? { header: 9, units: 10, first: 11, last: 2283 } : {
-    header: 3, units: 4, first: 5, last: 12,
+    header: 3, units: 4, first: 5, last: 13,
   };
-  const expectedSamples = useActualDataset ? 2273 : 8;
+  const expectedSamples = useActualDataset ? 2273 : 9;
   const specimenId = useActualDataset ? "PLA_0.2_III_1" : "PUB-E2E-001";
   const campaignId = useActualDataset ? "PUB-DVN-1ARRM2" : "E2E-PUBLISHED-FIXTURE";
   const citation = useActualDataset
@@ -541,12 +542,20 @@ test("published flexure flow records source, maps a units row, and stays out of 
   const peakToggle = page.getByLabel("Documented material peak");
   if (await peakToggle.isChecked()) await peakToggle.uncheck();
 
+  if (!useActualDataset) {
+    await page.getByRole("button", { name: "Review inputs" }).click();
+    await expect(page.getByText("timestamps must increase in acquisition order at row 6")).toBeVisible();
+    await page.getByLabel("Allow exact repeated rows at the same timestamp").check();
+  }
   await page.getByRole("button", { name: "Review inputs" }).click();
   const preview = page.getByRole("region", { name: "Verified import preview" });
   await expect(page.getByRole("heading", { name: "File checks passed" })).toBeVisible();
   await expect(preview.locator("p").first()).toContainText(new RegExp(`^${expectedSamples.toLocaleString("en-GB")} samples`));
   await page.getByText("Preview the first normalized rows", { exact: true }).click();
   await expect(preview).toContainText(`Row ${sourceRows.first}`);
+  if (!useActualDataset) {
+    await expect(preview).toContainText("Exact repeated timestamp rows kept in acquisition order: 1.");
+  }
 
   await page.getByRole("button", { name: "Analyze flexure" }).click();
   const result = page.getByRole("region", { name: `Flexure results for ${specimenId}` });

@@ -177,3 +177,39 @@ def test_published_records_cannot_enter_project_holdout():
     }
     with pytest.raises(ValidationError):
         HoldoutPlan.model_validate(plan)
+
+
+def test_published_exact_repeated_timestamp_rows_are_opt_in_and_preserved(published):
+    source, parameters = published
+    raw = source.splitlines(keepends=True)
+    raw.insert(5, raw[4])
+    source = b"".join(raw)
+    parameters.pop("peak_event", None)
+    parameters["window"]["loading_end_row"] += 1
+    with pytest.raises(ValueError, match="timestamps must increase.*row 6"):
+        reduce_flexure(source, parameters)
+
+    parameters["csv"]["allow_exact_time_duplicates"] = True
+    result = reduce_flexure(source, parameters)
+    assert [point["row"] for point in result["trace"]] == list(range(5, 14))
+    assert result["trace"][0]["time_s"] == result["trace"][1]["time_s"] == 0
+    assert "published_exact_time_duplicates_preserved" in result["quality_flags"]
+    assert result["metrics"]["peak_force_n"]["value"] == pytest.approx(120)
+    assert result["metrics"]["flexural_strength_mpa"]["value"] is None
+
+    raw[5] = b"0\t0\t1\r\n"  # Same timestamp, conflicting force.
+    with pytest.raises(ValueError, match="timestamps must increase.*row 6"):
+        reduce_flexure(b"".join(raw), parameters)
+
+    raw[5] = b"-1\t0\t0\r\n"  # Backward time is still rejected.
+    with pytest.raises(ValueError, match="timestamps must increase.*row 6"):
+        reduce_flexure(b"".join(raw), parameters)
+
+
+@pytest.mark.parametrize("origin", ["laboratory", "synthetic"])
+def test_other_origins_cannot_opt_in_to_repeated_timestamp_rows(golden, origin):
+    source, parameters = golden
+    parameters["source_origin"] = origin
+    parameters["csv"]["allow_exact_time_duplicates"] = True
+    with pytest.raises(ValidationError, match="only be allowed for published"):
+        reduce_flexure(source, parameters)

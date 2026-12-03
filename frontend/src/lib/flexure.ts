@@ -101,6 +101,7 @@ export interface Preflight {
   preview: FlexurePoint[];
   zero: { origin_row: number; contact_row: number };
   displacement_reason: string | null;
+  exact_time_duplicate_count?: number;
 }
 
 export function isRecord(value: unknown): value is Draft {
@@ -199,6 +200,7 @@ const reasons: Record<string, string> = {
   published_reference_not_project_validation: "External data checks the import and reduction workflow. It does not validate this project's own material or machine.",
   published_displacement_not_project_calibrated: "The published displacement column has not been independently calibrated or confirmed as a support-relative midspan measurement.",
   published_license_unverified: "The dataset license has not been verified. Keep the source file out of public packages until its terms are confirmed.",
+  published_exact_time_duplicates_preserved: "Exact repeated timestamp rows were kept with their original source row numbers.",
   published_geometry_reported: "Dimensions were reported by the cited publication; they were not measured in this project.",
   published_geometry_inferred: "At least one geometry value was inferred rather than measured or explicitly reported.",
   published_orientation_unknown: "The source does not establish a project-compatible flat or upright orientation.",
