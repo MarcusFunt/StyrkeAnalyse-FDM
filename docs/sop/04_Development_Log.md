@@ -1,10 +1,10 @@
-# StyrkeAnalyse-FDM ΓÇö persistent development and decision log
+# StyrkeAnalyse-FDM — persistent development and decision log
 
 **Initialized:** 2026-11-30 (Europe/Copenhagen)  
 **Canonical copy:** proposed repository path `docs/sop/04_Development_Log.md`; integrator must confirm path and commit it once.  
 **Purpose:** Shared append-only journal for agent handoffs, decisions, checks, implementation status and unresolved work. It is not a substitute for raw logs, source control or laboratory records. This copy is pre-seeded from the existing project documents and the user's revised plan. No fresh code execution or physical measurement is represented.
 
-## Operating rules ΓÇö every agent must read before work
+## Operating rules — every agent must read before work
 
 1. Read the entire current log or its relevant decisions, open issues and evidence before editing. Compare with actual repository revision and uncommitted changes. Never revert user work simply to make the repository match an older plan. Report conflicts with evidence.
 2. Append new entries at the bottom. Do not edit or delete previous entries, not even if they are wrong. Correct by a new entry referencing the old ID and explaining why. A decision is not overwritten; a new approved decision may explicitly supersede it. A failed test stays in history even after a fix passes. An inherited result is not newly run.
@@ -15,7 +15,7 @@
 7. On handoff specify task, branch/worktree, commit(s), files changed, pending work, exact verification, issues/decisions touched, and next unambiguous action. Report unsuccessful and blocked work. State if test could not run. Do not merge unrelated work, replace the architecture without approval, or weaken regression criteria to force a pass.
 8. Check the last `EVT`/`DEC` that changes each work package before continuing. Use actual git artifacts, not just this ledger, as verification authority. Maintain a derived status summary if helpful, but never erase original entries. Every session should end with an appended record even if it made no code changes. Archive this file with the final commit and report evidence package.
 
-## Seed record ΓÇö 30 November 2026
+## Seed record — 30 November 2026
 
 ### Source evidence register
 
@@ -28,7 +28,7 @@
 | SRC-005 | School `SOP 2026-2027. Elev information og vejledning.pdf` | Formalities, individual work, methods and examination criteria |
 | SRC-006 | `01_Software_Development_Plan.md` / `02_Updated_Research_Dossier.md` / `03_SOP_Timeline_and_Milestones.pdf` | New recommendations; not evidence that implementation happened |
 
-### Decision records ΓÇö seed (not all approved)
+### Decision records — seed (not all approved)
 
 | ID | Status / source | Decision and rationale | Change trigger / owner |
 |---|---|---|---|
@@ -45,21 +45,21 @@
 | DEC-011 | Proposed | Generic polymer specimen software and civilian economic comparison; company case confined to source-critical academic discussion, no military component optimization. | Scope of supplied assignment and ethical boundaries |
 | DEC-012 | Proposed | Freeze code affecting required results Wed 9 Dec evening, freeze evidence Thu 10 Dec; late fixes require explicit review and new run IDs. | User-approved critical correction |
 
-### Verification records ΓÇö inherited, not rerun
+### Verification records — inherited, not rerun
 
 | ID | Revision / source | Evidence reported | Verdict and scope | Missing evidence / next check |
 |---|---|---|---|---|
 | TEST-001 | `512a9130e66db0d55cd6c12a38194b8b0ed1d972`, 12 Oct; SRC-002/003 | Locked Python suite: 159 passed, 1 skipped (container solver image needed) | INHERITED; software behavior on prior inputs | Actual command/raw logs not supplied here; rerun current confirmed base and record artifacts |
 | TEST-002 | same commit; SRC-002/003 | Frontend 57 passed, Vite build success; chunk warnings | INHERITED; UI/build not physical validation | Rerun on actual base |
 | TEST-003 | CI [37127467518](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/37127467518); SRC-002/003 | Manufactured solution, uniform stress patch, analytical rectangular tension, CalculiX comparison, Type V smoke and GUI/runner checks | INHERITED; numerical/functional verification at cited CI revision | Reproduce exact gate; do not treat as physical validation |
-| TEST-004 | previous audit, same pinned repo; SRC-002/003 | Positive tension trace 0/+400/ΓêÆ900 N yields 900 N peak due to abs magnitude | INHERITED FAIL at prior revision | Confirm current branch; regression expected signed peak 400 N within valid selected loading interval |
+| TEST-004 | previous audit, same pinned repo; SRC-002/003 | Positive tension trace 0/+400/−900 N yields 900 N peak due to abs magnitude | INHERITED FAIL at prior revision | Confirm current branch; regression expected signed peak 400 N within valid selected loading interval |
 | TEST-005 | previous audit; SRC-002/003 | Valid early chord followed by unload rejected by full-series monotonicity check | INHERITED FAIL at prior revision | Confirm exact current fixture and define interval; preserve raw trace |
 | TEST-006 | standalone UTM calculator, SRC-002 | Two saved TOML examples reproduced; design stiffness estimates only | INHERITED; arithmetic/model output, not instrument evidence | No real rig calibration/strength verification |
 | TEST-007 | prior review, CSL.json-to-WordSource `65b88834f753c4b9799b1e879b2ab6ae01608cf7` | 10 tests pass and build; no Word desktop import checked | INHERITED; citation tool only | Check actual Word-rendered APA bibliography |
-| TEST-008 | filaSim developer report, SRC-003 ┬º7.3 | ~1.05m cells / 3.26m DOF in 0.88 s native on developer host | INHERITED DEVELOPER BENCHMARK; not local or fracture result | Compare equivalent linear problem on user's host; license review |
+| TEST-008 | filaSim developer report, SRC-003 §7.3 | ~1.05m cells / 3.26m DOF in 0.88 s native on developer host | INHERITED DEVELOPER BENCHMARK; not local or fracture result | Compare equivalent linear problem on user's host; license review |
 | TEST-009 | physical data/acquisition | No own raw curves or calibration records supplied | NOT_RUN / BLOCKED on physical evidence | Human approval and actual measurements |
 
-### Open issue register ΓÇö initial observations, not current checkout confirmation
+### Open issue register — initial observations, not current checkout confirmation
 
 | ID | Priority | Status | Issue / next action | Owner proposed |
 |---|---|---|---|---|
@@ -81,9 +81,9 @@
 
 ### Work package initial state (derived only as of seed)
 
-WP00ΓÇôWP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIVE`. Existing implementation is inherited from the October audit, not counted as new WP completion. Actual agent owner, session and branch are unassigned. No coding task or physical rig was started through this archive. No physical or simulation result has been created. See the acceptance gates in the plan.
+WP00–WP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIVE`. Existing implementation is inherited from the October audit, not counted as new WP completion. Actual agent owner, session and branch are unassigned. No coding task or physical rig was started through this archive. No physical or simulation result has been created. See the acceptance gates in the plan.
 
-### EVT-001 ΓÇö Planning archive initialized
+### EVT-001 — Planning archive initialized
 
 - Date: 2026-11-30 (time not recorded).
 - Actor: planning assistant; no repo credentials/action assumed.
@@ -93,7 +93,7 @@ WP00ΓÇôWP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIV
 
 ## Append-only entry templates (copy below; do not fill placeholders as historical facts)
 
-### EVT-YYYYMMDD-agent-001 ΓÇö [session / handoff title]
+### EVT-YYYYMMDD-agent-001 — [session / handoff title]
 
 - Timestamp (local ISO 8601 with offset):
 - Actor / session ID / assigned WP:
@@ -107,7 +107,7 @@ WP00ΓÇôWP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIV
 - Next exact action and owner:
 - Review/merge status:
 
-### DEC-YYYYMMDD-agent-001 ΓÇö [decision title]
+### DEC-YYYYMMDD-agent-001 — [decision title]
 
 - Timestamp / proposer / reviewer:
 - Status: proposed / accepted / rejected / superseded / blocked
@@ -120,7 +120,7 @@ WP00ΓÇôWP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIV
 - Migration/revert plan and revalidation trigger:
 - Approval by owner/integrator (or pending):
 
-### TEST-YYYYMMDD-agent-001 ΓÇö [check title]
+### TEST-YYYYMMDD-agent-001 — [check title]
 
 - Timestamp / actor / WP / linked issue:
 - Revision, environment/image digest, actual host:
@@ -132,7 +132,7 @@ WP00ΓÇôWP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIV
 - Scope of claim and limitations:
 - Recheck trigger / next action:
 
-### RUN-YYYYMMDD-agent-001 ΓÇö [experiment or simulation]
+### RUN-YYYYMMDD-agent-001 — [experiment or simulation]
 
 - Timestamp / owner / data origin (`synthetic`, `replayed`, `published`, `physical-own`):
 - Immutable run ID / specimen ID / protocol / input and raw hashes:
@@ -143,7 +143,7 @@ WP00ΓÇôWP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIV
 - Results and artifact links, uncertainties, validation scope:
 - Interpretation limitations and report destination:
 
-### ISS-YYYYMMDD-agent-001 ΓÇö [issue or issue status update]
+### ISS-YYYYMMDD-agent-001 — [issue or issue status update]
 
 - Timestamp / reporter / priority / WP:
 - References prior ISS/TEST/DEC IDs (if update):
@@ -158,48 +158,48 @@ WP00ΓÇôWP11 from the software plan are `PROPOSED / NOT_STARTED_IN_THIS_ARCHIV
 <!-- First active coding agent starts here. Preserve every entry above. -->
 
 
-### EVT-20261130-review-001 ΓÇö Source archive recovered and reviewed
+### EVT-20261130-review-001 — Source archive recovered and reviewed
 
 - Date: 2026-11-30; exact time not recorded. Actor: document-review assistant.
 - Prior records: SRC-003, ISS-015, DEC-001 through DEC-012.
 - New source SRC-007: `StyrkeAnalyse_FDM_Dossier_Markdown_Parts.zip`, supplied by user; eight original parts plus index. All entries CRC-valid, UTF-8-readable. Combined original: 209,886 bytes / 2,438 lines, matching the prior indexed file's length and line count. Prior single-file bytes unavailable for comparison. SHA-256 manifest in archive.
-- Review: `Research_Dossier/09_Full_Dossier_Review.md`, all 27 sections, findings DR-01ΓÇô20, schedule overlay. No previous test record overwritten.
+- Review: `Research_Dossier/09_Full_Dossier_Review.md`, all 27 sections, findings DR-01–20, schedule overlay. No previous test record overwritten.
 - ISS-015 disposition: resolved for this archive (raw split source readable and preserved); historical blocker remains recorded above.
 - Actual code changes/tests: NONE. Physical observations: NONE. Prior test records remain INHERITED.
 - Next handoff: WP00 confirm real checkout, reproduce signed-peak and loading-window defects if present; coordinate contract freeze and isolated branches.
 
-### DEC-20261130-review-001 ΓÇö Source precedence (proposed)
+### DEC-20261130-review-001 — Source precedence (proposed)
 
 Use the full preserved dossier and its source register as research authority; use the full review as a correction and prioritization overlay. The condensed dossier is a navigation aid. The official assignment governs school requirements, and actual verified repository/test evidence governs implementation status. Do not erase the historical source or silently correct old entries. Owner/integrator to confirm in repository.
 
-### TEST-20261130-review-001 ΓÇö Document archive integrity
+### TEST-20261130-review-001 — Document archive integrity
 
 - Scope: supplied Markdown archive only, not software tests.
 - Procedure: Python zipfile.testzip(), UTF-8 decode, ordered concatenation, exact byte/line count, original section sequence, SHA-256 manifest, final archive CRC and exact original entry byte comparison.
-- Observed: eight original research files and index readable; sections 1ΓÇô27 in order; original bytes preserved in deliverable. PASS for document integrity, not scientific validity or fresh external-source verification.
+- Observed: eight original research files and index readable; sections 1–27 in order; original bytes preserved in deliverable. PASS for document integrity, not scientific validity or fresh external-source verification.
 - Evidence: `MANIFEST.sha256`; `Research_Dossier/09_Full_Dossier_Review.md`.
 
-### ISS-20261130-review-001 ΓÇö Documentation correction register
+### ISS-20261130-review-001 — Documentation correction register
 
 - Status: open for integration into future source revisions; findings DR-12, DR-13, DR-15, DR-18.
 - C01 is fenics-constitutive; C02 is dolfinx_materials. Verify actual verification module paths before citing. Do not claim cryptographic signing without evidence. Use the split index/combined file for navigation.
 - Owner: integrator. Review against original source and actual repository; close individually with evidence.
 
-### EVT-20261130-docs-001 ΓÇö Repository reconciliation and documentation revision D
+### EVT-20261130-docs-001 — Repository reconciliation and documentation revision D
 
 - Actor: documentation assistant. Date: 2026-11-30, exact time not recorded.
 - Remote main readback: `512a9130e66db0d55cd6c12a38194b8b0ed1d972`; GitHub Actions 37127467518 completed successfully at feature head `ad6e2e5fad6ed812d662f6786a14319777f82bc7`. No local checkout or new test execution.
 - DR-12: corrected C01 vs C02. DR-13: both paths verified; generator `isotropic_fem_verification.py`, gate assessment `verification.py`. DR-15: replaced unsupported signed-provenance wording; hashing alone is not a signature. DR-18: repaired split TOC, retained self-contained combined navigation. DR-05/16: explicit parallel plan and durability caveats.
 - Documentation disposition: closed as text corrections for DR-12/13/15/18; implementation and scientific issues stay open. See full review correction disposition.
-- Source inspection: `gui_analysis.py` lines 120ΓÇô128 still uses absolute magnitudes; `replicates.py` rejects non-monotonic corrected strain; `run_jobs.py` has `fail_interrupted`; stage registry still limits isotropic jobs to 600 s, 2 CPUs and 4 GiB. These are source observations, not new reproductions.
+- Source inspection: `gui_analysis.py` lines 120–128 still uses absolute magnitudes; `replicates.py` rejects non-monotonic corrected strain; `run_jobs.py` has `fail_interrupted`; stage registry still limits isotropic jobs to 600 s, 2 CPUs and 4 GiB. These are source observations, not new reproductions.
 - Next: use current actual checkout and execute recorded regression fixtures; avoid overwriting inherited FAIL entries.
 
-### DEC-20261130-docs-001 ΓÇö Corrected working edition, preserved history
+### DEC-20261130-docs-001 — Corrected working edition, preserved history
 
 - Revision D supersedes revision C for working documentation, not historical evidence. Prior archive remains unchanged. The source correction register is the explanation of edits. Dates remain targets; no new development completion claimed.
 - The user requested a separate GitHub branch; canonical active planning path is `docs/sop/` when published. Only an integrator may approve incompatible changes; agents append unique records instead of editing historical entries.
 
-### DEC-20261130-flexure-001 ΓÇö Flexure-only SOP critical path
+### DEC-20261130-flexure-001 — Flexure-only SOP critical path
 
 - User authorization: merge the reviewed Revision D documentation into main and implement the attached 52 pre-implementation findings in a fresh branch.
 - Base: PR #14 merged at 7045d1ba79d91765da277e9dc7b2f31b495454a8. Main and docs/sop-revision-d were checked at the same commit before implementation.
@@ -207,32 +207,32 @@ Use the full preserved dossier and its source register as research authority; us
 - Contract owner: implementation integrator. The neutral specimen protocol, portable CLI, browser operation and stage replay use the same versioned reduction. Separate records capture protocol and fixture approvals, evidence and per-metric eligibility.
 - Status: see the [52-item disposition](Flexure_Findings_Disposition.md), [protocol](Flexure_Protocol.md) and [pilot sheet](Flexure_Pilot.md). Native exports, verified installed sensor records and the supervised pilot remain due.
 
-### TEST-20261130-flexure-001 ΓÇö Local implementation and synthetic pipeline
+### TEST-20261130-flexure-001 — Local implementation and synthetic pipeline
 
 - Branch: feat/sop-flexure from 7045d1ba79d91765da277e9dc7b2f31b495454a8. Fixture: examples/flexure/golden.csv and golden.json. Trace includes a signed opposite-direction -900 N reading outside the loading window.
 - Commands: uv run --locked pytest -q (174 passed, 1 skipped for the container-backed isotropic solver), npm test --prefix frontend (57 passed), npm run build --prefix frontend (success), Ruff on touched Python and git diff --check.
-- Numerical evidence: 120 N, 1,920 N┬╖mm and 72 MPa; chord 29.296875 N/mm, 160,000 N┬╖mm┬▓ and 3,000 MPa. The backend integration test runs the actual experimental worker through a local harness and verifies exact source bytes and formal replay. The optional holdout and campaign tests each use marked synthetic data.
+- Numerical evidence: 120 N, 1,920 N·mm and 72 MPa; chord 29.296875 N/mm, 160,000 N·mm² and 3,000 MPa. The backend integration test runs the actual experimental worker through a local harness and verifies exact source bytes and formal replay. The optional holdout and campaign tests each use marked synthetic data.
 - Browser/container evidence: local system Chromium was missing its executable and the Playwright download was denied. The GitHub verification workflow includes the new browser and Docker smoke checks. Local results establish software behavior and numerical correctness on the tested synthetic inputs.
 
-### TEST-20261130-flexure-002 ΓÇö Browser replay and edge-case follow-up
+### TEST-20261130-flexure-002 — Browser replay and edge-case follow-up
 
 - Prior record: TEST-20261130-flexure-001. The pushed implementation parent is 92af8924f2ad59d518dea0aed70f8034ae9aab0b.
 - Locked Python suite: 176 passed, 1 skipped for the optional solver container. A 100,001-sample synthetic trace retained the last-row peak. Additional fixtures exercise reversals near seating, stable plateaus, nonlinearity and incomplete chord coverage.
 - Browser smoke: headless Chromium via Playwright, with the GUI proxy and production experimental-reduction entry point in a local stage harness. Uploaded golden.csv and golden.json, verified 72 MPa and 3,000 MPa, downloaded the original force excursion, then reopened the result by Run ID after a page reload. This supersedes the earlier browser-binary blocker. The harness replaces the Docker transport, which is checked separately in GitHub Actions.
 - CLI replay, campaign CSV/JSON/SVG export and sparse freeze commands ran on the golden fixture. The public Revision D ZIP passed ZIP integrity checks. No physical test or installed calibration data were supplied.
 
-### EVT-20261130-flexreview-001 ΓÇö Flexure eligibility and portable evidence
+### EVT-20261130-flexreview-001 — Flexure eligibility and portable evidence
 
 - Date: 2026-11-30T15:18:30+01:00. Base: `0afad123afa25649e149abb3ade76df3a44b686b`. The [Verify run on that base](https://github.com/MarcusFunt/StyrkeAnalyse-FDM/actions/runs/46433462170) completed successfully, including browser and isolated stage checks.
 - Reducer 1.2 bounds material properties at the documented break, tests sampled chord support inside calibration range, requires an independently sampled interior chord point and qualifies the actual peak only with adequate displacement and peak-capture evidence. Observed force and documented break remain distinct metrics.
 - Campaign reporting requires a declared orientation pair with a matching measurement setup and packages replayable inputs. Sparse freezes record and enforce the corresponding dense measurement setup. Protocol, pilot instructions and live planning entry points reflect these rules.
 - Pending physical evidence: native flat and upright files, installed calibration and sampling checks, lab approval, hand checks against the pilot results and any optional physical holdout. The standalone replay and CI checks are software evidence.
 
-### TEST-20261130-flexreview-001 ΓÇö Local regression and export verification
+### TEST-20261130-flexreview-001 — Local regression and export verification
 
 - Implementation verified locally at commit `a0704feef01eaaeadd1d2cc6523854f751b7c41a`, tree `7d8e3cbc772d0a9bcb18cdf1dedb5bc0ee9b485a`. The fixture `examples/flexure/golden.csv` has SHA-256 `bc16d9483d04b899c015f9f542cd82f0a0bbfba2315e97648099a0e7e64bbc5a`.
 - PASS: `uv run --frozen pytest -q` (183 passed). SKIP: one solver-backed case that requires the configured isotropic solver image. PASS: Ruff check and format check for the changed Python files, `git diff --check`, `npm test --prefix frontend` (57 passed), and `npm run build --prefix frontend`.
-- PASS: `fdm-strength flexure`, `flexure-campaign --comparisons`, `flexure-replay` and `flexure-freeze` on the golden trace and a synthetic upright copy with the peak changed from 120 to 110 N. The portable bundle replay gave 72 MPa and 3,000 MPa. The declared orientation contrast gave ΓêÆ10 N. Campaign JSON SHA-256: `45b42dd286c20c2b872b2772b823d6a2f7db08ec6493ae69407185963ad98b32`. Archived Revision D manifest passed all 19 checks.
+- PASS: `fdm-strength flexure`, `flexure-campaign --comparisons`, `flexure-replay` and `flexure-freeze` on the golden trace and a synthetic upright copy with the peak changed from 120 to 110 N. The portable bundle replay gave 72 MPa and 3,000 MPa. The declared orientation contrast gave −10 N. Campaign JSON SHA-256: `45b42dd286c20c2b872b2772b823d6a2f7db08ec6493ae69407185963ad98b32`. Archived Revision D manifest passed all 19 checks.
 
 
 ### EVT-20261202-jobstore-001 - Permanent Windows JobStore synchronization fix
@@ -280,47 +280,47 @@ Use the full preserved dossier and its source register as research authority; us
 - `docker exec` confirmed imports from `/workspace/src/fdm_strength/web.py` and `/workspace/src/fdm_strength/run_jobs.py`; inspected `JobStore.get` in the runner and confirmed it contains the shared-lock read fix. This is a runtime smoke check, not a full test suite.
 
 
-### EVT-20261202-r4-release-review-001 ΓÇö Release-readiness review and Compose lock defaults
+### EVT-20261202-r4-release-review-001 — Release-readiness review and Compose lock defaults
 
 - Actor: review/integration assistant. Date: 2026-12-02T15:05:02+01:00 (Europe/Copenhagen). Branch baseline: fad275ac8c570265df462119df74d362c1c4240c; requested reference: d45a5e7c2c305d38e3408e3f80ee548d57aa9e7b.
-- Reviewed the branch history, R4 test evidence, live-source runtime record, active flexure workflow and pilot gate, findings disposition, reducer schema, GitHub verification workflow, and the datasets available in the userΓÇÖs Drive SOP folders.
+- Reviewed the branch history, R4 test evidence, live-source runtime record, active flexure workflow and pilot gate, findings disposition, reducer schema, GitHub verification workflow, and the datasets available in the user’s Drive SOP folders.
 - Corrected the stale FDM_DEPENDENCY_LOCK_SHA256 fallback in Compose for fenicsx, exp-reduction, and isotropic-fem. The new value is the current uv.lock SHA-256: 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd.
 - Added a CI configuration check that removes the optional lock override from a temporary copy of .env.example, renders Compose with stage-build enabled, and verifies all three resolved defaults against uv.lock.
 - Added docs/sop/R4_Release_Readiness_Review_2026-12-02.md. The branch is classified as a software prehardware release candidate; supervised pilot, installed calibration, actual native export mapping, and physical validation remain open.
 - Review status is not a new test-suite result. Baseline GitHub Verify run 46893581879 passed at fad275a. New review-commit CI is pending.
 
-### TEST-20261202-compose-defaults-001 ΓÇö Compose fallback configuration render
+### TEST-20261202-compose-defaults-001 — Compose fallback configuration render
 
-- On MarcusΓÇÖs Windows host, rendered docker compose config --format json with the stage-build profile and a temporary env file derived from .env.example with FDM_DEPENDENCY_LOCK_SHA256 removed.
+- On Marcus’s Windows host, rendered docker compose config --format json with the stage-build profile and a temporary env file derived from .env.example with FDM_DEPENDENCY_LOCK_SHA256 removed.
 - PASS: fenicsx, exp-reduction, and isotropic-fem all resolved to 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd, matching the actual uv.lock SHA-256.
 - No Docker images were built and no application tests were run for this configuration check. The new GitHub workflow step repeats the default-path assertion in CI.
 
-### ISS-20261202-published-source-001 ΓÇö Published dataset provenance is not modeled
+### ISS-20261202-published-source-001 — Published dataset provenance is not modeled
 
 - Status: open. FlexureParameters.source_origin permits only synthetic or laboratory, and orientation permits only flat or upright. The Drive Best5 and Dataverse files are published measurements with inferred geometry and unresolved exact orientation; assigning either current origin would be inaccurate.
 - Before using these inputs as formal application fixtures, add a published provenance path and preserve DOI/license/source and geometry evidence. Represent unresolved orientation without allowing the records into flat-versus-upright contrasts. Keep source licensing review open before redistribution.
 
-### ISS-20261202-jobstore-scope-001 ΓÇö JobStore and concurrency-test boundary
+### ISS-20261202-jobstore-scope-001 — JobStore and concurrency-test boundary
 
-- Status: open as a documented scope and test-quality follow-up. JobStoreΓÇÖs RLock belongs to one instance; separate processes or instances that share a directory were not tested.
+- Status: open as a documented scope and test-quality follow-up. JobStore’s RLock belongs to one instance; separate processes or instances that share a directory were not tested.
 - The regression pauses a read and waits one second for replacement to remain unset, but it does not explicitly signal that the writer reached the lock attempt before the negative assertion. The 20-run clean Windows matrix is strong evidence for the tested implementation; improve the test handshake before describing the negative wait as fully scheduler-independent.
 
 
-### EVT-20261202-lockhash-eol-001 ΓÇö Correct cross-platform lockfile hash diagnosis
+### EVT-20261202-lockhash-eol-001 — Correct cross-platform lockfile hash diagnosis
 
 - Actor: review/integration assistant. Date: 2026-12-02T15:22:50+01:00 (Europe/Copenhagen). Branch baseline: 81a58979c003378e2749acd70aa1a63d1e1d48cc. CI diagnostic: Verify run 46899464345.
-- Correction to EVT-20261202-r4-release-review-001 and TEST-20261202-compose-defaults-001: the prior conclusion that the Compose fallback was stale was incorrect. SHA-256 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c is the canonical Git blob/Linux checkout hash for uv.lock; 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd was the CRLF hash in MarcusΓÇÖs Windows working tree. Verify run 46899464345 caught this mismatch on Ubuntu; both Windows line-ending suite jobs passed.
+- Correction to EVT-20261202-r4-release-review-001 and TEST-20261202-compose-defaults-001: the prior conclusion that the Compose fallback was stale was incorrect. SHA-256 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c is the canonical Git blob/Linux checkout hash for uv.lock; 08150bea268920eb1ba117d8536f5a3063bc4b52d29ad467584376eae0daa9bd was the CRLF hash in Marcus’s Windows working tree. Verify run 46899464345 caught this mismatch on Ubuntu; both Windows line-ending suite jobs passed.
 - Standardized uv.lock checkout line endings with .gitattributes (LF), aligned .env.example and all three Compose stage-build defaults to the canonical 3f0a... hash, and added a Windows verification step that checks the lockfile digest against .env.example under both autocrlf=false and autocrlf=true worktrees. The Linux Compose guard continues to compare all resolved defaults to uv.lock.
-- This supersedes the earlier log entriesΓÇÖ stale-fallback diagnosis and 0815 expected hash. The running Docker stack and dependency versions were not changed by this correction.
+- This supersedes the earlier log entries’ stale-fallback diagnosis and 0815 expected hash. The running Docker stack and dependency versions were not changed by this correction.
 
-### TEST-20261202-lockhash-windows-001 ΓÇö Windows lockfile and Compose fallback consistency
+### TEST-20261202-lockhash-windows-001 — Windows lockfile and Compose fallback consistency
 
-- On MarcusΓÇÖs Windows host, verified uv.lock is checked out as LF and hashes to 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c. Verified .env.example carries the same value and rendered stage-build Compose configuration with the optional override removed.
+- On Marcus’s Windows host, verified uv.lock is checked out as LF and hashes to 3f0a1a642abc5033dc132098cfbe78e315231b9ed0ff3a3a344cd9522ee5bf3c. Verified .env.example carries the same value and rendered stage-build Compose configuration with the optional override removed.
 - PASS: fenicsx, exp-reduction, and isotropic-fem all resolve to the canonical 3f0a... lock hash; git diff --check passes.
 - This was a static configuration check only. No image builds or application tests were run. Follow-up GitHub CI for the correction is not yet available at log-entry time.
 
 
-### TEST-20261202-lockhash-ci-001 ΓÇö Cross-platform release-candidate verification
+### TEST-20261202-lockhash-ci-001 — Cross-platform release-candidate verification
 
 - Date: 2026-12-02T15:34:45+01:00 (Europe/Copenhagen). Branch: fix/reconcile-prehardware-r4-diagnostics. Tested code/config commit: 739677f3cf32e7e00dd933573d9d90968c009e4b. GitHub Verify run: 46902123726.
 - PASS: all three workflow jobs completed successfully. Linux checks passed, including Compose lockfile defaults, Python tests, lint/format, frontend tests/build, pinned experimental-reduction/isotropic-FEM/CalculiX image builds, four-gate FEM verification, retained M4 evidence, browser/mobile/accessibility checks, runner and GUI image builds, and isolated-stage exercise.
@@ -328,7 +328,7 @@ Use the full preserved dossier and its source register as research authority; us
 - This confirms software/configuration behavior on the tested commit. It does not provide physical flexure data, installed calibration evidence, apparatus qualification, or pilot acceptance. The following commit updates only the review and evidence log to record this result.
 
 
-### EVT-20261202-lan-gui-001 ΓÇö GUI published on the Ethernet LAN
+### EVT-20261202-lan-gui-001 — GUI published on the Ethernet LAN
 
 - Date: 2026-12-02T16:24:13+01:00 (Europe/Copenhagen). Device: Marcus's Windows 11 PC. Branch: `fix/reconcile-prehardware-r4-diagnostics`; pre-change checkout HEAD: `703c29a6b2e5a138bd16f0d4cff0cf667c6e8e4c`, clean. Container image source label remains `ae671ebc6d71f9778c99bee2664eb8209dbeda3d`; no application code changed.
 - Recreated only the GUI container with host bind `192.168.1.29:18522 -> 8000/tcp`. The current checkout remains mounted read-only at `/workspace`; existing data volume `recon-r4-d35cdd0-data` and private network `recon-r4fix-ae671eb-net` are reused. The runner is unchanged and remains without a host-published port.
@@ -336,13 +336,13 @@ Use the full preserved dossier and its source register as research authority; us
 - Existing Docker Desktop Backend firewall rules allow inbound TCP/UDP on any port for Private and Public profiles; no additional firewall rule was created. GUI has no authentication route identified, so this is for a trusted private LAN only.
 - Scope note: the GUI has CSV import and analysis APIs, but no live ESP32 acquisition endpoint/firmware. Same-LAN routing is configured; direct sensor logging remains a recorder implementation task. No physical rig or samples were present.
 
-### TEST-20261202-lan-gui-001 ΓÇö LAN binding and GUI health smoke check
+### TEST-20261202-lan-gui-001 — LAN binding and GUI health smoke check
 
 - At 2026-12-02 16:24 CET, Docker reported `192.168.1.29:18522 -> 8000/tcp`; GUI container state was running/healthy; Windows-host requests to `http://192.168.1.29:18522/api/health` and `http://192.168.1.29:18522/` returned HTTP 200. The runner's host port bindings were empty. Mount inspection confirmed the data volume and read-only Windows checkout mount.
 - A disposable container first verified that Docker Desktop honors a host-IP-specific bind; it was stopped and removed. No application test suite was run. A separate Wi-Fi device was unavailable, so end-to-end client connectivity remains unverified.
 
 
-### EVT-20261202-lan-blank-fix-001 ΓÇö Corrected blank GUI on plain-HTTP LAN origin
+### EVT-20261202-lan-blank-fix-001 — Corrected blank GUI on plain-HTTP LAN origin
 
 - Date: 2026-12-02T16:42:25+01:00 (Europe/Copenhagen). Branch: `fix/reconcile-prehardware-r4-diagnostics`. Frontend fix commit: `8001477cadbc8d03402944769ac3eded15601523`.
 - Browser investigation of `http://192.168.1.29:18522/` found a blank React page and console error `TypeError: crypto.randomUUID is not a function`. The app depended on an API unavailable on this non-secure HTTP origin; the Ethernet interface and Docker port binding were functioning.
@@ -376,21 +376,21 @@ Use the full preserved dossier and its source register as research authority; us
 ### TEST-20261203-published-reference-gui-001 - Published reference-data GUI flow
 
 - Date: 2026-12-03 (Europe/Copenhagen). Feature implementation tested: `123945a956cf6ee6b8e69e5795c85fa60bd81b9e`. Marcus's Windows 11 PC; Playwright desktop Chromium. GUI and runner used the isolated loopback test stack. The reduction stage used a separately tagged PR image, `styrkeanalyse-fdm:published-pr17-exp-reduction`, so the active LAN containers and shared data volume were not changed.
-- PASS: exercised the untouched `3-Pt-Bending_PLA_02mm_(10).TXT` (SHA-256 `AB8BDD297C9BA29467D54893B0A061B87875D33BDC0CB96AAECFAEA1844C0568`). Selected Published, recorded the paper citation and dataset DOI, left license status unverified, entered geometry span 68 mm ├ù width 4 mm ├ù depth 8 mm and its publication-section reference.
-- PASS: mapped tab-separated Windows-1252 data using header row 9, units row 10, and `Zeit` (s), `Standardkraft` (N), and `Verformung` (mm). Preflight recognized 2,273 loading samples while preserving source rows 11ΓÇô2283. The published record, citation, geometry evidence, and dimensions remained visible in the reviewed result.
+- PASS: exercised the untouched `3-Pt-Bending_PLA_02mm_(10).TXT` (SHA-256 `AB8BDD297C9BA29467D54893B0A061B87875D33BDC0CB96AAECFAEA1844C0568`). Selected Published, recorded the paper citation and dataset DOI, left license status unverified, entered geometry span 68 mm × width 4 mm × depth 8 mm and its publication-section reference.
+- PASS: mapped tab-separated Windows-1252 data using header row 9, units row 10, and `Zeit` (s), `Standardkraft` (N), and `Verformung` (mm). Preflight recognized 2,273 loading samples while preserving source rows 11–2283. The published record, citation, geometry evidence, and dimensions remained visible in the reviewed result.
 - PASS: reduction completed and the result was labelled `Published reference data`; qualified project flexural strength was unavailable with the published-data eligibility reason. After attaching the run to the isolated test study, comparison origins offered only Laboratory data and Synthetic test data, with no published campaign option.
 - PASS: targeted E2E test `published flexure flow records source, maps a units row, and stays out of project comparisons` passed (1/1). A first run against the stale default local stage image rejected the new schema; rerunning the isolated runner against the separately built PR image passed. The local image override was temporary and test-only.
 - Scope: confirms the published import/reduction and project-comparison separation in software. The source license remains unverified; the geometry reference was recorded but not independently audited here. This does not validate project material, machine calibration, or a physical experiment. The dataset file and test output remain outside Git.
 
 
-### EVT-20261203-gui-review-baseline-001 ΓÇö Initial review setup before GUI correction
+### EVT-20261203-gui-review-baseline-001 — Initial review setup before GUI correction
 
 - Date: 2026-12-03 (Europe/Copenhagen). Review branch: `codex/flexure-gui-review-20261203`; base: `daba3de8921f2c49cabd66a7f087cfce115bf64f` (`main`). The canonical Windows checkout was clean and aligned with `origin/main` before review work.
 - Added `docs/sop/Current_Runtime_Baseline_2026-12-03.md`; updated the README and historical snapshot links, and marked the 2 December R4 baseline as historical. The dated configuration details remain intact.
 - Docker reported the GUI and runner healthy. Both image labels identify the same `daba3de` source and `fdm.git.dirty=false`; the GUI is host-LAN-bound on port 18522 and the runner is internal-only.
 - The cloud-hosted browser could not route to Marcus's private LAN endpoint and returned `ERR_CERT_COMMON_NAME_INVALID`. On Marcus's PC, GET requests to `http://192.168.1.29:18522/` and `/api/health` returned HTTP 200, and host-side Playwright reached the live GUI over HTTP with no browser errors. The service was healthy; the cloud browser was outside the private LAN. Cross-device Wi-Fi remains unverified.
 
-### TEST-20261203-review-branch-001 ΓÇö Current-main software checks
+### TEST-20261203-review-branch-001 — Current-main software checks
 
 - Revision: review branch `cc4aa68b22d5baa52458a0df299f44739d2c77c0` based on `daba3de8921f2c49cabd66a7f087cfce115bf64f`; the application change is frontend-only. Commands run on Marcus's Windows PC.
 - PASS: `uv run --locked ruff check src tests`.
@@ -402,7 +402,7 @@ Use the full preserved dossier and its source register as research authority; us
 - PASS: host-side Playwright against the deployed LAN GUI loaded the overview and flexure preflight, measured the fixed layout, and recorded no page, console, or HTTP errors. The live walkthrough stopped at preflight; analysis was performed only on the isolated E2E stack.
 - Scope: software and GUI behavior only. The visual walkthrough is complete, but physical calibration, a native test-stand export, acquisition firmware, laboratory validation, and separate Wi-Fi-client access remain unverified.
 
-### EVT-20261203-host-gui-walkthrough-001 ΓÇö Host-side GUI review and live correction
+### EVT-20261203-host-gui-walkthrough-001 — Host-side GUI review and live correction
 
 - Date: 2026-12-03 (Europe/Copenhagen). Reviewed the active GUI from Marcus's Windows PC with Playwright, using the exact private LAN URL and then a loopback-only candidate before rollout.
 - Access diagnosis: Docker binds the GUI to `192.168.1.29:18522`, not `127.0.0.1:18522`. GET on the host returned HTTP 200 for `/` and `/api/health`; the loopback address refused connection. The cloud browser is outside this private LAN; its certificate-name error was not an application outage. A second Wi-Fi client was not available.
@@ -415,7 +415,7 @@ Use the full preserved dossier and its source register as research authority; us
 
 
 
-### EVT-20261203-health-capability-fix-001 ΓÇö Correct health metadata and update live GUI
+### EVT-20261203-health-capability-fix-001 — Correct health metadata and update live GUI
 
 - Date: 2026-12-03 (Europe/Copenhagen). Review branch commit: `94ad6688cf7471f17fa81027655f3f0dfb736d11`.
 - Found that `GET /api/health` listed only `tensile-baseline`, despite the supported flexural workflow. Added `flexural` to the health capability list and a server regression test.
@@ -471,3 +471,10 @@ Use the full preserved dossier and its source register as research authority; us
 - All 179 Harvard and 30 DTU native records passed the reducer. Peak forces matched an independent parse; DTU group means and sample SDs matched the bundle arithmetic with per-specimen geometry and the spans in paper Table 5. Harvard geometry is not a specimen-level strength oracle. Through an explicitly labelled workbook-to-CSV adapter, all 35 kaolin peak nominal stresses matched the workbook formula fields.
 - All 419 GLARE curves passed CSV parsing. Eighteen of twenty rammed-earth files initially failed at one duplicated timestamp each. Verified all 18 repeated data rows were exact matches across every column. Added a published-only, opt-in mode that retains those rows and shows the count/data-quality notice. All 20 then passed the parser with no source edits. Conflicting repeats and backwards timestamps still fail; laboratory and synthetic files cannot opt in. Notched and CMOD channels were never treated as measured midspan deflection.
 - Full regression: 239 Python tests passed (one solver-image test skipped), Ruff clean, 67 frontend tests and Vite build passed. Two Chromium flows exercised the generated duplicate-row case and an authentic Harvard import through real local APIs and the experimental reducer. The browser test substituted a host executor for Docker; it did not test deployment, calibration, or the real rig.
+
+### EVT-20261204-so3a-live-deploy-001 - Deploy and rerun published reference
+
+- Rolled out the GUI, runner and reduction stage from clean source revision `a400d612d2e587b0d31177099cfca167b30ba226` on Marcus Computer. Existing saved data remain in the same volume; a pre-deploy data archive and the previous containers were retained for rollback. The optional isotropic FEM stage and separate Blender queue were unchanged.
+- The candidate Docker runner and reduction stage reproduced the Harvard TXT peak in isolated storage before cutover. The live GUI and runner then reported healthy.
+- PASS: Chromium submitted the original `3-Pt-Bending_PLA_02mm_(10).TXT` through the live GUI with a Windows-1252 tab-delimited mapping and explicit units row. 2,273 loading samples, observed peak **188.479 N** at source row 1968, observed peak nominal stress **75.097 MPa** with reported geometry, and qualified project strength unavailable. Source SHA-256 `AB8BDD297C9BA29467D54893B0A061B87875D33BDC0CB96AAECFAEA1844C0568`.
+- Published reference run: `122c4a5f-d8f1-5ac0-beb5-52a9d68f8f5a`. It was not attached to any study or qualified as project laboratory data. This verifies import and reduction, not specimen-level geometry, rig calibration, or material behavior.
