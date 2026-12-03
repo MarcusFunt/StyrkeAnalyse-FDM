@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import json
 import math
+import runpy
 import sys
 from pathlib import Path
 
@@ -225,6 +227,74 @@ def _stress_material(bpy, limit_mpa, timeline):
     return material
 
 
+def _switch_driver(socket, owner, prop):
+    driver = socket.driver_add("default_value").driver
+    var = driver.variables.new()
+    var.name = "enabled"
+    var.type = "SINGLE_PROP"
+    var.targets[0].id = owner
+    var.targets[0].data_path = f'["{prop}"]'
+    driver.expression = "enabled"
+
+
+def _add_display_layers(bpy, mesh, specimen, case, layer_profile, show_stress_map):
+    """Layer position follows each reference vertex, not the deformed world axes."""
+    specimen["show_stress_map"] = show_stress_map
+    specimen["show_layer_lines"] = True
+    specimen["layer_source"] = (
+        "commanded G-code layer planes"
+        if layer_profile["source"] == "gcode"
+        else "illustrative nominal layer planes"
+    )
+    material = specimen.active_material
+    tree = material.node_tree
+    ramp = next(node for node in tree.nodes if node.type == "VALTORGB")
+    stress = tree.nodes.new("ShaderNodeMixRGB")
+    stress.name = "Stress map switch"
+    stress.inputs[1].default_value = NEUTRAL
+    _switch_driver(stress.inputs[0], specimen, "show_stress_map")
+    tree.links.new(ramp.outputs["Color"], stress.inputs[2])
+    finish = tree.nodes.new("ShaderNodeMixRGB")
+    finish.name = "Layer finish"
+    finish.blend_type = "MULTIPLY"
+    finish.inputs[2].default_value = (0.13, 0.16, 0.23, 1)
+    tree.links.new(stress.outputs["Color"], finish.inputs[1])
+    tree.links.new(finish.outputs["Color"], tree.nodes["Principled BSDF"].inputs["Base Color"])
+
+    axis, extent = (layer_profile[key] for key in ("axis", "extent_mm"))
+    reference = mesh.attributes.new("layer_coordinate_ref", "FLOAT", "POINT")
+    reference.data.foreach_set("value", [point[axis] / extent for point in case["points_mm"]])
+    attr = tree.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = reference.name
+    uv = tree.nodes.new("ShaderNodeCombineXYZ")
+    uv.inputs["Y"].default_value = 0.5
+    tree.links.new(attr.outputs["Fac"], uv.inputs["X"])
+
+    planes = layer_profile["planes_mm"]
+    width = max(512, min(8192, int(math.ceil(extent / 0.01))))
+    strip = bpy.data.images.new("Build layer lines: packed reference coordinates", width, 1)
+    strip.colorspace_settings.name = "Non-Color"
+    pixels = []
+    for i in range(width):
+        pos = (i + 0.5) * extent / width
+        j = bisect.bisect_left(planes, pos)
+        candidates = planes[max(0, j - 1) : j + 1]
+        distance = min((abs(pos - layer) for layer in candidates), default=1.0)
+        stripe = 0.68 * max(0.0, 1 - distance / 0.048)
+        pixels.extend((stripe, stripe, stripe, 1))
+    strip.pixels.foreach_set(pixels)
+    strip.pack()
+    texture = tree.nodes.new("ShaderNodeTexImage")
+    texture.image = strip
+    texture.extension = "EXTEND"
+    tree.links.new(uv.outputs["Vector"], texture.inputs["Vector"])
+    gain = tree.nodes.new("ShaderNodeMath")
+    gain.operation = "MULTIPLY"
+    _switch_driver(gain.inputs[1], specimen, "show_layer_lines")
+    tree.links.new(texture.outputs["Color"], gain.inputs[0])
+    tree.links.new(gain.outputs[0], finish.inputs[0])
+
+
 def _specimen(bpy, scene, case, timeline, stress_limit):
     mesh = bpy.data.meshes.new("Reference specimen surface, metres")
     mesh.from_pydata(
@@ -347,7 +417,9 @@ def _presentation(bpy, scene, geom_m):
         obj.rotation_euler = (target - obj.location).to_track_quat("-Z", "Y").to_euler()
 
 
-def build_scene(replay, orientation, timeline, fps, output):
+def build_scene(
+    replay, orientation, timeline, fps, output, layer_profile=None, show_stress_map=True
+):
     import bpy
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -356,6 +428,12 @@ def build_scene(replay, orientation, timeline, fps, output):
     reference_mm = replay["reference_deflection_mm"]
     case = replay["cases"][orientation]
     specimen = _specimen(bpy, scene, case, timeline, replay["stress_limit_mpa"])
+    if layer_profile is None:
+        layer_helpers = runpy.run_path(str(Path(__file__).with_name("flexure_layers.py")))
+        layer_profile = layer_helpers["make_profiles"](replay["geometry"], 0.2, {})["cases"][
+            orientation
+        ]
+    _add_display_layers(bpy, specimen.data, specimen, case, layer_profile, show_stress_map)
     _rig(bpy, scene, geom_m, reference_mm * MM_TO_M, timeline)
     _presentation(bpy, scene, geom_m)
     scene.unit_settings.system = "METRIC"
@@ -386,6 +464,8 @@ def main(argv=None):
     parser.add_argument("--case", choices=ORIENTATIONS, default="flat")
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--duration-s", type=float, default=2.0)
+    parser.add_argument("--layers-json", type=Path, help="Layer profile exported from G-code")
+    parser.add_argument("--no-stress-map", action="store_true", help="Start with the map off")
     parser.add_argument("--trace-csv", type=Path, help="Optional measured midspan displacement")
     if argv is None:
         argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
@@ -402,7 +482,21 @@ def main(argv=None):
             replay["reference_deflection_mm"], args.fps, args.duration_s, args.trace_csv
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        build_scene(replay, args.case, timeline, args.fps, args.output.resolve())
+        profile = None
+        if args.layers_json:
+            layer_helpers = runpy.run_path(str(Path(__file__).with_name("flexure_layers.py")))
+            profile = layer_helpers["validate_profiles"](
+                json.loads(args.layers_json.read_bytes()), replay["geometry"]
+            )["cases"][args.case]
+        build_scene(
+            replay,
+            args.case,
+            timeline,
+            args.fps,
+            args.output.resolve(),
+            profile,
+            not args.no_stress_map,
+        )
     except (OSError, ValueError, ImportError) as error:
         parser.exit(2, f"{error}\n")
 

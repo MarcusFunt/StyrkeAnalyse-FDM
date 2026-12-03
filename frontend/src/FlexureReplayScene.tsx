@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { stressColor, type FlexureReplay, type ReplayCase } from "./lib/flexureReplay";
+import { illustrativeLayerAxis, ILLUSTRATIVE_LAYER_SPACING_MM, stressColor, type Direction, type FlexureReplay, type ReplayCase } from "./lib/flexureReplay";
 
 interface Props {
   entry: ReplayCase;
@@ -11,6 +11,9 @@ interface Props {
   limit: number;
   resetRevision: number;
   label: string;
+  direction: Direction;
+  showStress: boolean;
+  showLayers: boolean;
   onUnavailable: () => void;
 }
 
@@ -20,7 +23,7 @@ export default function FlexureReplayScene(props: Props) {
   const pose = useRef<((ratio: number) => void) | null>(null);
   const reset = useRef<(() => void) | null>(null);
   propsRef.current = props;
-  const { entry, geometry, deflection, limit } = props;
+  const { direction, entry, geometry, deflection, limit } = props;
 
   useEffect(() => {
     const canvas = ref.current;
@@ -64,7 +67,34 @@ export default function FlexureReplayScene(props: Props) {
     const bounds = surface.boundingBox!;
     const center = bounds.getCenter(new THREE.Vector3());
     const size = bounds.getSize(new THREE.Vector3()).length();
+    // Carry the undeformed axis through the deformed triangles so guides bend with the mesh.
+    const buildAxis = illustrativeLayerAxis[direction];
+    const buildOrigin = ([bounds.min.x, bounds.min.y, bounds.min.z])[buildAxis];
+    surface.setAttribute("restLayer", new THREE.BufferAttribute(
+      Float32Array.from(entry.points_mm, (point) => (point[buildAxis] - buildOrigin) / ILLUSTRATIVE_LAYER_SPACING_MM),
+      1,
+    ));
+
+    const showStress = { value: 1 };
+    const showLayers = { value: 1 };
     const surfaceMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    surfaceMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, { showStress, showLayers });
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float restLayer;\nvarying float vLayer;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLayer = restLayer;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vLayer;\nuniform float showStress;\nuniform float showLayers;")
+        .replace("#include <color_fragment>", `
+          #include <color_fragment>
+          diffuseColor.rgb = mix(vec3(0.52, 0.56, 0.58), diffuseColor.rgb, showStress);
+          float layerGradient = fwidth(vLayer);
+          float lineDistance = abs(fract(vLayer + 0.5) - 0.5);
+          float line = 1.0 - smoothstep(0.0, clamp(layerGradient, 0.025, 0.30), lineDistance);
+          float visibility = smoothstep(0.0001, 0.001, layerGradient) * (1.0 - smoothstep(0.25, 0.55, layerGradient));
+          diffuseColor.rgb *= 1.0 - 0.68 * showLayers * line * visibility;
+        `);
+    };
     const specimen = new THREE.Mesh(surface, surfaceMaterial);
     specimen.frustumCulled = false;
     scene.add(specimen);
@@ -115,6 +145,8 @@ export default function FlexureReplayScene(props: Props) {
         positions[i] = basePositions[i] + shift[i] * ratio;
         colors[i] = zeroColor[i % 3] + colorShift[i] * ratio;
       }
+      showStress.value = Number(propsRef.current.showStress);
+      showLayers.value = Number(propsRef.current.showLayers);
       position.needsUpdate = true;
       color.needsUpdate = true;
       nose.position.z = noseHeight - deflection * ratio;
@@ -142,9 +174,9 @@ export default function FlexureReplayScene(props: Props) {
       pose.current = null;
       reset.current = null;
     };
-  }, [entry, geometry, deflection, limit]);
+  }, [entry, geometry, deflection, limit, direction]);
 
-  useEffect(() => pose.current?.(props.ratio), [props.ratio]);
+  useEffect(() => pose.current?.(props.ratio), [props.ratio, props.showStress, props.showLayers]);
   useEffect(() => reset.current?.(), [props.resetRevision]);
 
   return <canvas className="flex-replay-canvas" ref={ref} aria-label={props.label + " deflected beam and placeholder fixture"} role="img" />;

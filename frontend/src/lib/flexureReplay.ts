@@ -1,5 +1,9 @@
 export type Direction = "flat" | "upright";
 export const directions = ["flat", "upright"] as const;
+export const ILLUSTRATIVE_LAYER_SPACING_MM = 1;
+// Build normal translated into fixture coordinates after turning the coupon to bend it.
+export const illustrativeLayerAxis = { flat: 2, upright: 0 } as const;
+
 type Triple = [number, number, number];
 
 export interface ReplayCase {

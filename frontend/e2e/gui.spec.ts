@@ -591,4 +591,53 @@ test("bending replay scrubs both orientations without a WebGL context", async ({
   await expect(page.getByText("7.5 N", { exact: true })).toBeVisible();
   await expect(page.getByText("50 N/mm", { exact: true })).toBeVisible();
   await expect(page.getByText("30 N/mm", { exact: true })).toBeVisible();
+
+  // The replay clock is simulated to test playback deterministically.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
+  const displacement = page.getByRole("slider", { name: "Displacement", exact: true });
+  const chartMarkerX = () => page.getByRole("img", { name: /linear predicted force/iu }).locator("circle").evaluateAll(
+    (markers) => markers.map((marker) => Number(marker.getAttribute("cx"))),
+  );
+  await expect(displacement).toHaveValue("0.25");
+  expect(await chartMarkerX()).toEqual([212, 212]);
+
+  await expect(page.getByText(/Illustrative layer lines.*not actual layer height or G-code/)).toBeVisible();
+  await page.getByLabel("Layer guides").uncheck();
+  await expect(page.getByText(/Illustrative layer lines/)).toHaveCount(0);
+  await page.getByLabel("Stress map").uncheck();
+  await expect(page.getByText(/Stress map off/)).toBeVisible();
+  await expect(page.getByText(/Signed longitudinal stress/)).toHaveCount(0);
+  await expect(page.getByText("12.5 N", { exact: true })).toBeVisible();
+  await expect(page.getByText("7.5 N", { exact: true })).toBeVisible();
+  await page.getByLabel("Stress map").check();
+  await expect(page.getByText(/Signed longitudinal stress/)).toBeVisible();
+
+  await page.getByLabel("Playback speed").selectOption("0.5");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.clock.runFor(1_200);
+  await page.getByRole("button", { name: "Pause" }).click();
+  const pausedAt = Number(await displacement.inputValue());
+  expect(pausedAt).toBeGreaterThan(0.33);
+  expect(pausedAt).toBeLessThan(0.37);
+  await page.clock.runFor(2_000);
+  expect(Number(await displacement.inputValue())).toBe(pausedAt);
+
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByLabel("Playback speed").selectOption("2");
+  await page.clock.runFor(600);
+  await expect(page.getByRole("button", { name: "Play again" })).toBeVisible();
+  await expect(displacement).toHaveValue("0.5");
+  expect(await chartMarkerX()).toEqual([368, 368]);
+  await expect(page.getByText("25 N", { exact: true })).toBeVisible();
+  await expect(page.getByText("15 N", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Play again" }).click();
+  await expect(displacement).toHaveValue("0");
+  await page.clock.runFor(160);
+  expect(Number(await displacement.inputValue())).toBeGreaterThan(0);
+  await displacement.fill("0.25");
+  await page.clock.runFor(1_800);
+  await expect(displacement).toHaveValue("0.25");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
 });

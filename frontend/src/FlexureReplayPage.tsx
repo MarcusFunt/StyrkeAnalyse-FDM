@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { MAX_REPLAY_BYTES, directions, parseFlexureReplay, replayForce, sharedStressLimit, type Direction, type FlexureReplay } from "./lib/flexureReplay";
+import { ILLUSTRATIVE_LAYER_SPACING_MM, MAX_REPLAY_BYTES, directions, parseFlexureReplay, replayForce, sharedStressLimit, type Direction, type FlexureReplay } from "./lib/flexureReplay";
 import "./flexure-replay.css";
 
 const FlexureReplayScene = lazy(() => import("./FlexureReplayScene"));
+const REPLAY_DURATION_MS = 3000;
 const labels = { flat: "Printed flat", upright: "Printed upright" };
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 3 });
 
@@ -37,10 +38,24 @@ export default function FlexureReplayPage() {
   const [error, setError] = useState("");
   const pickId = useRef(0);
   const [ratio, setRatio] = useState(0);
+  const ratioRef = useRef(0);
+  const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
+  const [showStress, setShowStress] = useState(true);
+  const [showLayers, setShowLayers] = useState(true);
   const [resetRevision, setResetRevision] = useState(0);
   const [unavailable, setUnavailable] = useState<Partial<Record<Direction, boolean>>>({});
   const limit = useMemo(() => file ? sharedStressLimit(file.replay) : 0, [file]);
+
+  function updateRatio(next: number) {
+    ratioRef.current = next;
+    setRatio(next);
+  }
+
+  function togglePlayback() {
+    if (!playing && ratioRef.current >= 1) updateRatio(0);
+    setPlaying(!playing);
+  }
 
   async function pick(input?: File) {
     if (!input) return;
@@ -52,7 +67,7 @@ export default function FlexureReplayPage() {
       const replay = parseFlexureReplay(JSON.parse(await input.text()) as unknown);
       if (id !== pickId.current) return;
       setFile({ name: input.name, replay });
-      setRatio(0);
+      updateRatio(0);
       setUnavailable({});
     } catch (reason) {
       if (id !== pickId.current) return;
@@ -62,18 +77,19 @@ export default function FlexureReplayPage() {
 
   useEffect(() => {
     if (!playing) return;
-    let initial: number | undefined;
+    let previous: number | undefined;
     let frame = 0;
     function tick(time: number) {
-      initial ??= time;
-      const next = Math.min(1, (time - initial) / 3000);
-      setRatio(next);
+      const elapsed = time - (previous ?? time);
+      previous = time;
+      const next = Math.min(1, ratioRef.current + elapsed * speed / REPLAY_DURATION_MS);
+      updateRatio(next);
       if (next < 1) frame = requestAnimationFrame(tick);
       else setPlaying(false);
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing]);
+  }, [playing, speed]);
 
   const replay = file?.replay;
   return <section className="flex-replay" aria-labelledby="flex-replay-heading">
@@ -94,14 +110,28 @@ export default function FlexureReplayPage() {
     </div>
     {replay && <>
       <div className="flex-replay-controls">
-        <button type="button" className="button button-primary" onClick={() => setPlaying(!playing)}>{playing ? "Pause" : "Play from start"}</button>
+        <button type="button" className="button button-primary" onClick={togglePlayback}>
+          {playing ? "Pause" : ratio >= 1 ? "Play again" : ratio > 0 ? "Resume" : "Play"}
+        </button>
+        <label className="flex-replay-speed">Playback speed
+          <select value={speed} onChange={(event) => setSpeed(Number(event.currentTarget.value))}>
+            <option value="0.5">0.5×</option>
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
         <label htmlFor="flex-replay-displacement">Displacement</label>
         <input id="flex-replay-displacement" type="range" min="0" max={replay.reference_deflection_mm} step={replay.reference_deflection_mm / 1000}
           value={ratio * replay.reference_deflection_mm} aria-valuetext={number.format(ratio * replay.reference_deflection_mm) + " millimetres"}
-          onChange={(event) => { setPlaying(false); setRatio(Number(event.currentTarget.value) / replay.reference_deflection_mm); }} />
+          onChange={(event) => { setPlaying(false); updateRatio(Number(event.currentTarget.value) / replay.reference_deflection_mm); }} />
         <output htmlFor="flex-replay-displacement">{number.format(ratio * replay.reference_deflection_mm)} mm</output>
         <button type="button" className="button button-secondary" onClick={() => setResetRevision((previous) => previous + 1)}>Reset cameras</button>
       </div>
+      <fieldset className="flex-replay-overlays">
+        <legend>Surface overlays</legend>
+        <label><input type="checkbox" checked={showStress} onChange={(event) => setShowStress(event.currentTarget.checked)} /> Stress map</label>
+        <label><input type="checkbox" checked={showLayers} onChange={(event) => setShowLayers(event.currentTarget.checked)} /> Layer guides</label>
+      </fieldset>
       <div className="flex-replay-pair">
         {directions.map((direction) => {
           const entry = replay.cases[direction];
@@ -111,6 +141,7 @@ export default function FlexureReplayPage() {
               <Suspense fallback={<p className="flex-replay-fallback" role="status">Preparing the model…</p>}>
                 <FlexureReplayScene entry={entry} geometry={replay.geometry} deflection={replay.reference_deflection_mm} ratio={ratio}
                   resetRevision={resetRevision} label={labels[direction]} limit={limit}
+                  direction={direction} showStress={showStress} showLayers={showLayers}
                   onUnavailable={() => setUnavailable((previous) => ({ ...previous, [direction]: true }))} />
               </Suspense>}
             <dl>
@@ -122,10 +153,11 @@ export default function FlexureReplayPage() {
       </div>
       <div className="flex-replay-details">
         <div>
-          <p>Signed longitudinal stress <strong>σₓₓ (MPa)</strong>, on one fixed scale for both specimens and all frames.</p>
+          {showStress ? <><p>Signed longitudinal stress <strong>σₓₓ (MPa)</strong>, on one fixed scale for both specimens and all frames.</p>
           <div className="flex-replay-scale" aria-hidden="true" />
-          <div className="flex-replay-scale-labels"><span>−{number.format(limit)} compression</span><span>0</span><span>+{number.format(limit)} tension</span></div>
-          <p>Support span: {number.format(replay.geometry.span_mm)} mm. Rotate and zoom each model to inspect it. The rollers are placeholders; the geometry is shown at actual displacement scale.</p>
+          <div className="flex-replay-scale-labels"><span>−{number.format(limit)} compression</span><span>0</span><span>+{number.format(limit)} tension</span></div></> : <p>Stress map off. Shape, fixture motion, and predicted reactions are unchanged.</p>}
+          {showLayers && <p>Illustrative layer lines at {number.format(ILLUSTRATIVE_LAYER_SPACING_MM)} mm spacing, not actual layer height or G-code: stacked through the thickness for flat, and along the length for upright.</p>}
+          <p>Support span: {number.format(replay.geometry.span_mm)} mm. Rotate and zoom each model to inspect it. The rollers are placeholders; the geometry is shown at actual displacement scale. Playback speed is for inspection and does not represent test speed.</p>
           <p><strong>Model boundary:</strong> This is a linear-elastic simulation, not a measurement, strength qualification, contact-stress calculation, or fracture prediction.</p>
         </div>
         <ForceChart replay={replay} ratio={ratio} />

@@ -16,8 +16,12 @@
 .flex-replay-intake input { max-width: 100%; display: block; margin: 0.35rem 0; }
 .flex-replay-error { color: #9c2c20; font-weight: 600; }
 .flex-replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.flex-replay-speed { display: inline-flex; gap: .4rem; align-items: center; }
 .flex-replay-controls input { flex: 1 1 10rem; accent-color: #076d6c; }
 .flex-replay-controls output { min-width: 4.5rem; font-variant-numeric: tabular-nums; }
+.flex-replay-overlays { display: flex; flex-wrap: wrap; gap: .75rem; border: 0; padding: 0; margin: 0; }
+.flex-replay-overlays legend { padding: 0; margin-bottom: .35rem; }
+.flex-replay-overlays label { display: flex; align-items: center; gap: .35rem; }
 .flex-replay-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
 .flex-replay-canvas, .flex-replay-fallback { width: 100%; height: clamp(12rem, 28vw, 23rem); display: block; border-radius: .45rem; }
 .flex-replay-fallback { display: grid; align-content: center; text-align: center; padding: 1rem; background: #edf2f3; }
