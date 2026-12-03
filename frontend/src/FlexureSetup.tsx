@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { draftValue, editDraft, isRecord, numberLabel, parseEntryNumber, type Draft } from "./lib/flexure";
 import type { FieldIssue } from "./lib/runnerClient";
 
@@ -191,16 +192,18 @@ export function EvidenceReview({ draft }: { draft: Draft }) {
   })}</dl>;
 }
 
-export default function FlexureSetup({ draft, issues, disabled, onEdit }: {
+export default function FlexureSetup({ draft, issues, disabled, onEdit, mappingTools }: {
   draft: Draft; issues: FieldIssue[]; disabled: boolean; onEdit: (path: string, value: unknown) => void;
+  mappingTools?: ReactNode;
 }) {
-  return <fieldset className="flex-setup-fields" disabled={disabled}>
+  return <fieldset id="flex-setup-fields" tabIndex={-1} className="flex-setup-fields" disabled={disabled}>
     <legend>Configure the test metadata</legend>
     {groups.map(({ title, fields }) => <details key={title} open={fields === identity || undefined}>
       <summary>{title}</summary>
       {fields === geometry && <GeometryReview draft={draft} />}
       {fields === mapping && <p>Use the exact headings and signs in your machine export. Source rows start at 1 and include the header and any preamble. If a separate units row follows the header, declare its source row so the importer can check and skip it.</p>}
       {fields === instrumentation && <p>Record references to existing evidence for this configuration. The reducer determines which metrics the evidence supports.</p>}
+      {fields === mapping && mappingTools}
       <FieldList specs={fields === mapping && draft.source_origin === "published" ? [
         ...fields,
         field("csv.allow_exact_time_duplicates", "Allow exact repeated rows at the same timestamp", { kind: "boolean", optional: true }),

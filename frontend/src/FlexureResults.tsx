@@ -2,10 +2,11 @@ import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type R
 import type { EChartsType } from "echarts";
 import { EvidenceReview, GeometryReview } from "./FlexureSetup";
 import {
-  csvCell, displacementNames, explainReason, formatDate, isRecord, metricLabels, numberLabel, sourceLabel, sourceTone,
+  csvCell, displacementNames, explainReason, formatDate, isRecord, numberLabel, sourceLabel, sourceTone,
   type FlexureMetric, type FlexureRun,
 } from "./lib/flexure";
-import { buildFlexurePlot, windowLabel } from "./lib/flexurePlot";
+import { buildFlexurePlot, windowLabel, type FlexurePlotAxis } from "./lib/flexurePlot";
+import { buildFlexureRunReport, flexureMetricLabel } from "./lib/flexureReport";
 
 const Chart = lazy(() => import("./ResultsChart"));
 const TRACE_PAGE = 30;
@@ -16,9 +17,11 @@ const endpointGroups = [
   { title: "Documented break", keys: ["break_force_n", "break_moment_n_mm", "break_stress_mpa"] },
   { title: "Conventional deflection", keys: ["conventional_force_n", "conventional_moment_n_mm", "conventional_stress_mpa"] },
   { title: "Strength and chord", keys: ["flexural_strength_mpa", "slope_n_per_mm", "rigidity_n_mm2", "modulus_mpa"] },
+  { title: "Work over the loading window", keys: ["loading_net_work_j"] },
 ];
 
 function metricMethod(key: string) {
+  if (key === "loading_net_work_j") return "Signed trapezoidal sum of force × change in deflection, in acquisition order. It includes reversals and is not fracture energy.";
   if (key === "slope_n_per_mm") return "Chord stiffness = change in force ÷ change in deflection.";
   if (key === "modulus_mpa") return "Apparent flexural modulus = chord stiffness × span³ ÷ (4 × width × depth³).";
   if (key === "rigidity_n_mm2") return "Apparent bending rigidity = chord stiffness × span³ ÷ 48.";
@@ -63,6 +66,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
   const publishedSource = isRecord(metadata.published_source) ? metadata.published_source : {};
   const datasetUri = typeof publishedSource.dataset_uri === "string" ? publishedSource.dataset_uri : "";
   const [fullTrace, setFullTrace] = useState(false);
+  const [axis, setAxis] = useState<FlexurePlotAxis | undefined>();
   const [tracePage, setTracePage] = useState(0);
   const [focusRow, setFocusRow] = useState("");
   const [inspectMessage, setInspectMessage] = useState("");
@@ -70,7 +74,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
   const [plotReady, setPlotReady] = useState(false);
   const traceDetails = useRef<HTMLDetailsElement>(null);
   const chartRef = useRef<EChartsType | null>(null);
-  const plot = useMemo(() => buildFlexurePlot(result, fullTrace), [result, fullTrace]);
+  const plot = useMemo(() => buildFlexurePlot(result, fullTrace, axis), [result, fullTrace, axis]);
   const pageCount = Math.max(1, Math.ceil(plot.points.length / TRACE_PAGE));
   const marksByRow = useMemo(() => {
     const groups = new Map<number, string[]>();
@@ -80,12 +84,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
   const fileStem = metadata.specimen_id.replace(/[^a-zA-Z0-9._-]+/g, "-") || "flexure";
   const nativeArtifact = "/api/artifacts/" + result.raw_sha256;
   const mainMetrics = ["peak_force_n", isPublished ? "peak_nominal_stress_mpa" : "flexural_strength_mpa", "modulus_mpa"];
-  function resultMetricLabel(key: string) {
-    if (key !== "flexural_strength_mpa") return metricLabels[key];
-    if (isSynthetic) return "Synthetic flexural strength (rule outcome)";
-    if (isPublished) return "Project-qualified flexural strength";
-    return metricLabels[key];
-  }
+  const resultMetricLabel = (key: string) => flexureMetricLabel(key, metadata.source_origin);
   const samplingNote = result.quality_flags.includes("peak_capture_unverified");
   const qualifiers = metadata.machine.sampling_evidence_id ? "Sampling reference supplied." : "Sampling reference missing.";
 
@@ -129,7 +128,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
       if (!url) throw new Error();
       const link = document.createElement("a");
       link.href = url;
-      link.download = fileStem + (fullTrace ? "-full-trace.png" : "-loading-window.png");
+      link.download = fileStem + (fullTrace ? "-full-trace" : "-loading-window") + (plot.axis === "time_s" ? "-force-time.png" : "-force-deflection.png");
       link.click();
     } catch {
       setCopyMessage("Figure export failed. Try resetting the chart or export the normalized trace CSV.");
@@ -192,10 +191,14 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
           <button className="button button-secondary" disabled={!plotReady} onClick={() => chartRef.current?.dispatchAction({ type: "dataZoom", start: 0, end: 100 })}>Reset zoom</button>
         </div>
       </div>
+      {plot.hasDeflection && <div className="flex-actions flex-plot-axis" role="group" aria-label="Force trace horizontal axis">
+        <button className="button button-secondary" aria-pressed={plot.axis === "deflection_mm"} onClick={() => setAxis("deflection_mm")}>Force vs deflection</button>
+        <button className="button button-secondary" aria-pressed={plot.axis === "time_s"} onClick={() => setAxis("time_s")}>Force vs time</button>
+      </div>}
       <p>{displacementNames[metadata.machine.displacement_method]} · {metadata.machine.displacement_reference}.
         {result.zero ? " Contact row " + result.zero.contact_row + " · displacement origin row " + result.zero.origin_row
           + " · " + (result.zero.tare_row === null ? "no electronic tare row." : "force tare row " + result.zero.tare_row + ".") : ""}
-        {plot.axis === "time_s" ? " The horizontal axis uses time because the loading window has no usable deflection." : ""}
+        {!plot.hasDeflection ? " The horizontal axis uses time because the loading window has no usable deflection." : ""}
       </p>
       <p>Loading source rows {metadata.window.loading_start_row}–{metadata.window.loading_end_row}. {fullTrace && "Dashed points are outside the declared window. "}
         The plot displays {numberLabel(plot.displayedCount)} of {numberLabel(plot.points.length)} rows in this view.
@@ -207,7 +210,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
           <i style={{ backgroundColor: mark.color }} aria-hidden="true" />{mark.label} · row {mark.row}
         </button>)}</div>}
       {plot.hasPlottablePoints && visible ? <PlotErrorBoundary><Suspense fallback={<p role="status">Loading force trace…</p>}>
-        <Chart option={plot.option} label={"Normalized flexural force trace. " +
+        <Chart option={plot.option} label={(plot.axis === "time_s" ? "Force versus time. " : "Force versus deflection. ") +
           (fullTrace ? "Full trace including outside loading rows." : "Declared loading window only.") + " Use the trace table to inspect individual rows."}
           onReady={(chart) => { chartRef.current = chart; setPlotReady(true); }} />
       </Suspense></PlotErrorBoundary> : visible && <p>No plottable force samples are available for this view. Inspect the row table.</p>}
@@ -281,6 +284,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
         <button className="button button-secondary" onClick={() => download(fileStem + "-metadata.json", JSON.stringify(metadata, null, 2), "application/json")}>Download canonical metadata</button>
         <button className="button button-secondary" onClick={() => download(fileStem + "-result.json", JSON.stringify(result, null, 2), "application/json")}>Download result and full trace</button>
         <button className="button button-secondary" onClick={downloadReducedCsv}>Download normalized CSV</button>
+        <button className="button button-secondary" onClick={() => download(fileStem + "-report.md", buildFlexureRunReport(run), "text/markdown")}>Download report summary</button>
         <button className="button button-secondary" disabled={!plotReady || !plot.hasPlottablePoints} onClick={exportFigure}>Export chart PNG</button>
       </div>
       <p role="status">{copyMessage}</p>

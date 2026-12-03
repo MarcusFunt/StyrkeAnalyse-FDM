@@ -1,7 +1,8 @@
 import type { EChartsOption } from "echarts";
 import { numberLabel, sourceLabel, type FlexurePoint, type FlexureResult } from "./flexure";
 
-type Axis = "deflection_mm" | "time_s";
+export type FlexurePlotAxis = "deflection_mm" | "time_s";
+type Axis = FlexurePlotAxis;
 type RowMark = { label: string; row: number; color: string };
 type PlotPoint = [number | null, number | null, number | null, number | null, number | null, string];
 
@@ -70,7 +71,9 @@ export function sampleTrace(points: FlexurePoint[], axis: Axis, keep: Set<number
   return sampled;
 }
 
-function segmentTrace(points: FlexurePoint[], axis: Axis, maxGapS: number): FlexurePoint[][] {
+function segmentTrace(
+  points: FlexurePoint[], axis: Axis, maxGapS: number, allowExactRepeats: boolean,
+): FlexurePoint[][] {
   const segments: FlexurePoint[][] = [];
   let current: FlexurePoint[] = [];
   let previousTime: number | null = null;
@@ -84,7 +87,10 @@ function segmentTrace(points: FlexurePoint[], axis: Axis, maxGapS: number): Flex
       previousTime = null;
       continue;
     }
-    if (previousTime !== null && (time <= previousTime || time - previousTime > maxGapS)) {
+    const previous = current[current.length - 1];
+    const isVerifiedRepeat = allowExactRepeats && previous?.time_s === time
+      && previous.force_n === force && previous.deflection_mm === point.deflection_mm;
+    if (previousTime !== null && ((time <= previousTime && !isVerifiedRepeat) || time - previousTime > maxGapS)) {
       if (current.length) segments.push(current);
       current = [];
     }
@@ -96,9 +102,9 @@ function segmentTrace(points: FlexurePoint[], axis: Axis, maxGapS: number): Flex
 }
 
 function sampleTraceSegments(
-  points: FlexurePoint[], axis: Axis, keep: Set<number>, budget: number, maxGapS: number,
+  points: FlexurePoint[], axis: Axis, keep: Set<number>, budget: number, maxGapS: number, allowExactRepeats: boolean,
 ): FlexurePoint[][] {
-  const segments = segmentTrace(points, axis, maxGapS);
+  const segments = segmentTrace(points, axis, maxGapS, allowExactRepeats);
   const total = segments.reduce((count, segment) => count + segment.length, 0);
   return segments.map((segment) => {
     const segmentBudget = Math.max(1, Math.floor(budget * segment.length / Math.max(1, total)));
@@ -106,7 +112,7 @@ function sampleTraceSegments(
   });
 }
 
-export function buildFlexurePlot(result: FlexureResult, fullTrace: boolean) {
+export function buildFlexurePlot(result: FlexureResult, fullTrace: boolean, wantedAxis?: Axis) {
   const { loading_start_row: start, loading_end_row: end } = result.metadata.window;
   const partitions = {
     before: fullTrace ? result.trace.filter((point) => point.row < start) : [],
@@ -114,7 +120,11 @@ export function buildFlexurePlot(result: FlexureResult, fullTrace: boolean) {
     after: fullTrace ? result.trace.filter((point) => point.row > end) : [],
   };
   const points = fullTrace ? result.trace : partitions.loading;
-  const axis = plotAxis(partitions.loading);
+  const automaticAxis = plotAxis(partitions.loading);
+  const hasDeflection = automaticAxis === "deflection_mm";
+  const axis = wantedAxis === "time_s" ? wantedAxis : automaticAxis;
+  const allowExactRepeats = result.metadata.source_origin === "published"
+    && result.quality_flags.includes("published_exact_time_duplicates_preserved");
   const marks = evidenceMarks(result);
   const keep = new Set(marks.map((mark) => mark.row));
   const rawMaxGapS = result.metadata.window.max_gap_s;
@@ -122,7 +132,7 @@ export function buildFlexurePlot(result: FlexureResult, fullTrace: boolean) {
   const maxGapS = continuityAvailable ? rawMaxGapS : -1;
   const sampleSection = (section: FlexurePoint[], budget: number): FlexurePoint[][] =>
     continuityAvailable
-      ? sampleTraceSegments(section, axis, keep, budget, maxGapS)
+      ? sampleTraceSegments(section, axis, keep, budget, maxGapS, allowExactRepeats)
       : [sampleTrace(section, axis, keep, budget)];
   const sampled = {
     before: sampleSection(partitions.before, 500),
@@ -198,5 +208,5 @@ export function buildFlexurePlot(result: FlexureResult, fullTrace: boolean) {
       }),
     ],
   };
-  return { option, points, axis, displayedCount, marks, hasPlottablePoints: points.some((point) => point[axis] !== null && point.force_n !== null) };
+  return { option, points, axis, hasDeflection, displayedCount, marks, hasPlottablePoints: points.some((point) => point[axis] !== null && point.force_n !== null) };
 }

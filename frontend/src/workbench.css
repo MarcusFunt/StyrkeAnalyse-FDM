@@ -132,3 +132,6 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   .flex-workbench .button, .flexure-library .button { white-space: normal; }
   .flex-trace-jump .field { min-width: min(145px, 100%); }
 }
+
+.flex-plot-axis { margin: 8px 0 2px; }
+.flex-plot-axis [aria-pressed="true"] { border-color: #3a7770; background: #e7f4ef; color: #22504a; }

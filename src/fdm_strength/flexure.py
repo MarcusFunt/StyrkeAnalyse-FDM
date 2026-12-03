@@ -9,14 +9,14 @@ import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal
-from math import isclose, isfinite
+from math import fsum, isclose, isfinite
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, model_validator
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.4.0"
+REDUCER_VERSION = "1.5.0"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
 CHORD_STRAINS = (0.0005, 0.0025)
@@ -377,6 +377,7 @@ METRIC_UNITS = {
     "slope_n_per_mm": "N/mm",
     "rigidity_n_mm2": "N·mm²",
     "modulus_mpa": "MPa",
+    "loading_net_work_j": "J",
 }
 
 
@@ -801,6 +802,40 @@ def _endpoints(
     }
 
 
+def _loading_net_work(
+    loading: list[dict], settings: FlexureParameters, displacement_status: str | None
+) -> dict:
+    """Integrate signed force–displacement work over the declared loading rows."""
+    unit = METRIC_UNITS["loading_net_work_j"]
+    if settings.source_origin == "published":
+        return _result_metric(unit, reason="loading_work_published_displacement_unverified")
+    if displacement_status is not None:
+        return _result_metric(unit, reason=displacement_status)
+    if settings.source_origin == "laboratory" and not settings.machine.endpoint_deflection_verified:
+        return _result_metric(unit, reason="endpoint_deflection_unverified")
+    if len(loading) < 2:
+        return _result_metric(unit, reason="loading_work_insufficient_samples")
+    if _gap(loading, settings.window.max_gap_s, deflection=True):
+        return _result_metric(unit, reason="loading_work_missing_or_interrupted_samples")
+    if not all(_within_force_range(point["force_n"], settings) for point in loading):
+        return _result_metric(unit, reason="loading_work_force_outside_verified_range")
+
+    # Work contributions on reversals are negative for positive compression.
+    # Do not sort by displacement, ignore reversals, or truncate at break/peak.
+    try:
+        work_j = fsum(
+            (left["force_n"] / 2 + right["force_n"] / 2)
+            * (right["deflection_mm"] - left["deflection_mm"])
+            / 1000
+            for left, right in zip(loading, loading[1:])
+        )
+    except (OverflowError, ValueError):
+        return _result_metric(unit, reason="loading_work_nonfinite")
+    if not isfinite(work_j):
+        return _result_metric(unit, reason="loading_work_nonfinite")
+    return _result_metric(unit, work_j, rows=(loading[0]["row"], loading[-1]["row"]))
+
+
 def reduce_flexure(source: bytes, parameters: dict) -> dict:
     """Reduce a sealed native CSV and declared metadata into independent flexure metrics."""
     settings = validate_flexure_parameters(parameters)
@@ -842,6 +877,7 @@ def reduce_flexure(source: bytes, parameters: dict) -> dict:
             displacement_status,
         )
         _chord(material_loading, settings, chord_targets, displacement_status, metrics)
+        metrics["loading_net_work_j"] = _loading_net_work(loading, settings, displacement_status)
     metadata = settings.model_dump(mode="json")
     raw_sha256 = hashlib.sha256(source).hexdigest()
     identity = canonical_json([REDUCER_VERSION, raw_sha256, metadata])

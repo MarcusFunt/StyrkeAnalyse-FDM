@@ -6,6 +6,9 @@ import {
   decodeRun, editDraft, explainReason, MAX_METADATA_BYTES, MAX_SOURCE_BYTES, newMetadata, numberLabel,
   parseMetadata, sourceLabel, sourceTone, syntheticExample, type Draft, type FlexureRun, type Preflight,
 } from "./lib/flexure";
+import {
+  exportFlexureMapping, flexureHasAcquisitionEvidence, MAX_MAPPING_BYTES, parseFlexureMapping, withFreshFlexureEvidence,
+} from "./lib/flexureMapping";
 import { AttemptCancelled, fetchJson, postJson, RequestError, submitRunAndWait, waitForRun, type FieldIssue, type RunnerJobEnvelope, type RunJob } from "./lib/runnerClient";
 
 type Submission = {
@@ -61,6 +64,9 @@ export default function FlexurePage(props: Props) {
   const [metadataName, setMetadataName] = useState("");
   const [metadataError, setMetadataError] = useState("");
   const [sourceError, setSourceError] = useState("");
+  const [mappingNotice, setMappingNotice] = useState("");
+  const [mappingError, setMappingError] = useState("");
+  const [checkEvidence, setCheckEvidence] = useState(false);
   const [run, setRun] = useState<FlexureRun>();
   const [stale, setStale] = useState(false);
   const [inputs, setInputs] = useState<{ submission: Submission; review: Preflight }>();
@@ -73,6 +79,8 @@ export default function FlexurePage(props: Props) {
   const [focusResult, setFocusResult] = useState(false);
   const sourceInput = useRef<HTMLInputElement>(null);
   const metadataInput = useRef<HTMLInputElement>(null);
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const issueNotice = useRef<HTMLDivElement>(null);
   const currentSource = useRef<{ file: File; input: Submission["input_file"] }>();
   const inFlight = useRef(false);
   const visible = useRef(props.visible);
@@ -118,6 +126,12 @@ export default function FlexurePage(props: Props) {
     setFocusResult(false);
   }, [props.visible, props.library, focusResult, run]);
 
+  useEffect(() => {
+    if (!props.visible || props.library) return;
+    if (inputs) reviewTitle.current?.focus();
+    else if (issues.length) issueNotice.current?.focus();
+  }, [inputs, issues, props.visible, props.library]);
+
   function invalidateDraft() {
     setInputs(undefined);
     setStale(true);
@@ -130,6 +144,7 @@ export default function FlexurePage(props: Props) {
     invalidateDraft();
     currentSource.current = undefined;
     setSource(file);
+    setCheckEvidence(Boolean(file) && !synthetic && (Boolean(source) || flexureHasAcquisitionEvidence(draft)));
     setSyntheticSource(Boolean(file) && synthetic);
     setSourceError(file && (!file.size || file.size > MAX_SOURCE_BYTES)
       ? "Choose a non-empty delimited source file up to 24 MiB." : "");
@@ -146,9 +161,49 @@ export default function FlexurePage(props: Props) {
     try {
       if (file.size > MAX_METADATA_BYTES) throw new Error("Choose metadata JSON up to 128 KiB.");
       setDraft(parseMetadata(await file.text()));
+      setCheckEvidence(false);
     } catch (cause) {
       setMetadataError(cause instanceof Error ? cause.message : "Could not read the metadata file.");
     } finally { setBusy(false); setProgress(""); }
+  }
+
+  function freshEvidence() {
+    invalidateDraft();
+    setDraft(withFreshFlexureEvidence);
+    setMetadataName("");
+    setMetadataError("");
+    setCheckEvidence(false);
+    if (source && source.size > 0 && source.size <= MAX_SOURCE_BYTES) setSourceError("");
+    if (metadataInput.current) metadataInput.current.value = "";
+  }
+
+  function downloadMapping() {
+    setMappingError("");
+    setMappingNotice("");
+    try {
+      props.download("flexure-csv-mapping-v1.json", exportFlexureMapping(draft), "application/json");
+      setMappingNotice("CSV mapping preset downloaded.");
+    } catch (cause) {
+      setMappingError(cause instanceof Error ? cause.message : "Could not download the CSV mapping.");
+    }
+  }
+
+  async function importMapping(file?: File) {
+    if (!file) return;
+    setMappingError("");
+    setMappingNotice("");
+    setBusy(true);
+    try {
+      if (!file.size || file.size > MAX_MAPPING_BYTES) throw new Error("Choose a non-empty CSV mapping preset up to 16 KiB.");
+      const csv = parseFlexureMapping(await file.text());
+      invalidateDraft();
+      setDraft((current) => ({ ...current, csv }));
+      if (flexureHasAcquisitionEvidence(draft)) setCheckEvidence(true);
+      if (source && source.size > 0 && source.size <= MAX_SOURCE_BYTES) setSourceError("");
+      setMappingNotice("CSV mapping applied. Review the channels against the selected file.");
+    } catch (cause) {
+      setMappingError(cause instanceof Error ? cause.message : "Could not read the CSV mapping preset.");
+    } finally { setBusy(false); }
   }
 
   function editMetadata(path: string, value: unknown) {
@@ -169,6 +224,8 @@ export default function FlexurePage(props: Props) {
     setDraft(fixture.metadata);
     setMetadataName(fixture.metadataName);
     setMetadataError("");
+    setMappingError("");
+    setMappingNotice("");
     if (sourceInput.current) sourceInput.current.value = "";
     if (metadataInput.current) metadataInput.current.value = "";
   }
@@ -187,7 +244,7 @@ export default function FlexurePage(props: Props) {
   }
 
   async function reviewInputs() {
-    if (!source || inFlight.current || metadataError || sourceError || !props.apiReady) return;
+    if (!source || inFlight.current || metadataError || sourceError || checkEvidence || !props.apiReady) return;
     const canonical = canonicalizeDraft(draft);
     setError("");
     setIssues(canonical.issues);
@@ -237,6 +294,7 @@ export default function FlexurePage(props: Props) {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (checkEvidence) return;
     if (!inputs) { void reviewInputs(); return; }
     if (!props.apiReady) return;
     void resolveAttempt(() => submitRunAndWait(inputs.submission, "Flexure analysis failed.", setProgress, trackJob), true);
@@ -301,22 +359,48 @@ export default function FlexurePage(props: Props) {
             {metadataError && <small role="alert" className="flex-field-error">{metadataError}</small>}
           </label>
         </div>
-        {issues.length > 0 && <div role="alert" className="flex-notice flex-validation">
+        {checkEvidence && <section className="flex-notice" aria-label="Confirm evidence for this file">
+          <h3>Check that the metadata still applies</h3>
+          <p>The source file or CSV mapping changed. Start fresh for a new test, or review the existing identifiers, geometry, calibration and source rows before using them again.</p>
+          <div className="flex-actions">
+            <button type="button" className="button button-secondary" disabled={busy} onClick={freshEvidence}>Keep mapping and start fresh</button>
+            <button type="button" className="text-button" disabled={busy} onClick={() => setCheckEvidence(false)}>Use current metadata for this file</button>
+          </div>
+        </section>}
+        {issues.length > 0 && <div ref={issueNotice} tabIndex={-1} role="alert" className="flex-notice flex-validation">
           <strong>Review these inputs</strong>
           <ul>{issues.map((issue, index) => <li key={issue.field + index}>
             <a href={"#" + fieldId(issue.field)} onClick={(event) => {
               event.preventDefault();
               const target = document.getElementById(fieldId(issue.field));
-              const details = target?.closest("details");
-              if (details) details.open = true;
-              (target ?? metadataInput.current)?.focus();
+              for (let details = target?.closest("details"); details; details = details.parentElement?.closest("details")) {
+                details.open = true;
+              }
+              if (target) target.focus();
+              else document.getElementById("flex-setup-fields")?.focus();
             }}>{issue.message}</a>
           </li>)}</ul>
         </div>}
-        <FlexureSetup draft={draft} issues={issues} disabled={busy} onEdit={editMetadata} />
+        <FlexureSetup draft={draft} issues={issues} disabled={busy} onEdit={editMetadata} mappingTools={<div>
+          <p>Save the format and channel names for the next export from the same instrument. This does not save raw data, test or specimen details, evidence, or loading rows.</p>
+          <div className="flex-actions">
+            <button type="button" className="button button-secondary" disabled={busy} onClick={downloadMapping}>Download CSV mapping preset</button>
+            <label className="field"><span>Import CSV mapping preset</span>
+              <input type="file" accept=".json,application/json" disabled={busy} aria-invalid={Boolean(mappingError)}
+                onChange={(event) => {
+                  const input = event.currentTarget;
+                  void importMapping(input.files?.[0]);
+                  input.value = "";
+                }} />
+            </label>
+          </div>
+          {mappingNotice && <p role="status">{mappingNotice}</p>}
+          {mappingError && <p role="alert" className="flex-field-error">{mappingError}</p>}
+        </div>} />
         {review && <section className="flex-notice flex-preflight" aria-label="Verified import preview">
-          <h3>File checks passed</h3>
+          <h3 ref={reviewTitle} tabIndex={-1}>File checks passed</h3>
           <p>{numberLabel(review.sample_count)} samples · {numberLabel(review.loading_samples)} loading samples · loading rows {String(range?.loading_start_row)}–{String(range?.loading_end_row)}.</p>
+          <p>File: <strong>{inputs.submission.input_file.filename}</strong> · Contact row {numberLabel(review.zero.contact_row)} · Origin row {numberLabel(review.zero.origin_row)}.</p>
           <p>Preflight confirms that the file and row mapping are readable. It does not validate the machine or calibrations; missing evidence can leave results unavailable or unqualified.</p>
           {review.displacement_reason && <p>{explainReason(review.displacement_reason)}</p>}
           {(review.exact_time_duplicate_count ?? 0) > 0 && <p role="status">
@@ -329,7 +413,7 @@ export default function FlexurePage(props: Props) {
           </details>
         </section>}
         <div className="flex-actions flex-section">
-          <button className="button button-primary" disabled={busy || !props.apiReady || !source || Boolean(sourceError || metadataError)}>
+          <button className="button button-primary" disabled={busy || !props.apiReady || !source || checkEvidence || Boolean(sourceError || metadataError)}>
             {inputs ? "Analyze flexure" : "Review inputs"}
           </button>
           {!source && <span>Choose a source data file or load the synthetic example to begin.</span>}

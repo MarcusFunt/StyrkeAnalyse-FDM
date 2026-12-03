@@ -168,9 +168,15 @@ export const metricLabels: Record<string, string> = {
   slope_n_per_mm: "Chord stiffness",
   rigidity_n_mm2: "Apparent bending rigidity",
   modulus_mpa: "Apparent flexural modulus",
+  loading_net_work_j: "Net work over loading window",
 };
 
 const reasons: Record<string, string> = {
+  loading_work_published_displacement_unverified: "Net work is withheld for an externally reported displacement channel that is not validated for this use.",
+  loading_work_insufficient_samples: "At least two readings are required to integrate work.",
+  loading_work_missing_or_interrupted_samples: "Missing force or displacement, or a gap in the loading window, prevents an uninterrupted work integral.",
+  loading_work_force_outside_verified_range: "One or more loads are outside the verified force interval.",
+  loading_work_nonfinite: "Work accumulation exceeded the numerical range.",
   endpoint_not_observed: "This endpoint was unavailable in the declared loading window.",
   peak_capture_unverified: "Sampling evidence for capture of the force peak is missing. Add the applicable sampling record before qualifying a laboratory peak.",
   material_peak_not_confirmed: "The peak lacks the documented break or force-drop evidence required by the protocol.",

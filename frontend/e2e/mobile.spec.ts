@@ -68,3 +68,20 @@ test("narrow flexure results expose trace rows and metric evidence", async ({ pa
   await expect(result.getByRole("region", { name: /Normalized trace rows/ })).toHaveAttribute("tabindex", "0");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("bending results switch axes and download an evidence summary", async ({ page }) => {
+  await page.goto("/#/flexure");
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await page.getByRole("button", { name: "Review inputs" }).click();
+  await page.getByRole("button", { name: "Analyze flexure" }).click();
+  const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
+  await expect(result.getByRole("img", { name: /^Force versus deflection/ })).toBeVisible();
+  await result.getByRole("button", { name: "Force vs time" }).click();
+  await expect(result.getByRole("img", { name: /^Force versus time/ })).toBeVisible();
+  await result.getByText("Work over the loading window", { exact: false }).click();
+  const work = result.getByText("Net work over loading window", { exact: false }).first();
+  await expect(work).toContainText(/0\.26/);
+  const event = page.waitForEvent("download");
+  await result.getByRole("button", { name: "Download report summary" }).click();
+  expect((await event).suggestedFilename()).toBe("SYN-001-report.md");
+});

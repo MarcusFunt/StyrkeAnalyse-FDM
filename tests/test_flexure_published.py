@@ -123,6 +123,9 @@ def test_published_source_is_cited_and_never_qualified_as_project_strength(publi
     assert result["trace"][0]["deflection_mm"] == 0
     assert result["metrics"]["modulus_mpa"]["value"] == pytest.approx(3000)
     assert result["metrics"]["flexural_strength_mpa"]["value"] is None
+    work = result["metrics"]["loading_net_work_j"]
+    assert work["value"] is None
+    assert work["reason"] == "loading_work_published_displacement_unverified"
     assert (
         result["metrics"]["flexural_strength_mpa"]["reason"]
         == "published_data_not_eligible_for_project_strength"

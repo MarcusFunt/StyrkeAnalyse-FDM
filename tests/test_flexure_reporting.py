@@ -4,8 +4,14 @@ from xml.etree import ElementTree
 
 import pytest
 
+from fdm_strength.flexure import reduce_flexure
 from fdm_strength.flexure_bundle import create_bundle, replay_bundle
-from fdm_strength.flexure_campaign import _draw_trace, campaign_report, write_campaign
+from fdm_strength.flexure_campaign import (
+    _draw_trace,
+    campaign_report,
+    summarize_flexure,
+    write_campaign,
+)
 from fdm_strength.flexure_prediction import (
     Section,
     beam_at,
@@ -415,3 +421,26 @@ def test_campaign_blocks_strength_contrast_when_one_orientation_is_unqualified(
     assert upright_strength["n_valid"] == 0
     assert not any(row["metric"] == "flexural_strength_mpa" for row in report["contrasts"])
     assert any(row["metric"] == "peak_force_n" for row in report["contrasts"])
+
+
+def test_campaign_does_not_pool_different_reducer_versions(setup_bundles):
+    source, parameters, _ = setup_bundles
+    flat = reduce_flexure(source, parameters)
+    up = reduce_flexure(
+        source.replace(b"4,120", b"4,110"),
+        {
+            **parameters,
+            "specimen_id": "SYN-UP",
+            "raw_run_id": "SYN-UP-RAW",
+            "orientation": "upright",
+            "configuration_id": "SYN-DENSE-UP",
+        },
+    )
+    up["reducer_version"] = "previous reducer"
+    result = summarize_flexure([flat, up], COMPARISONS)
+    assert not result["contrasts"]
+    assert result["unmatched_comparisons"]
+    assert {g["reducer_version"] for g in result["groups"]} == {
+        flat["reducer_version"],
+        up["reducer_version"],
+    }

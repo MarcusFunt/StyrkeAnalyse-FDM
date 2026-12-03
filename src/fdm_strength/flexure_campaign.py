@@ -32,6 +32,7 @@ STRATUM = (
     "span_mm",
     "instrument_id",
     "fixture_id",
+    "reducer_version",
 )
 GROUP = (*STRATUM, "orientation", "configuration_id")
 

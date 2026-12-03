@@ -34,6 +34,9 @@ def test_golden_three_point_bend_and_signed_trace(golden):
     assert actual["peak_moment_n_mm"] == 1920
     assert actual["peak_nominal_stress_mpa"] == actual["flexural_strength_mpa"] == 72
     assert actual["break_stress_mpa"] is actual["conventional_stress_mpa"] is None
+    work = result["metrics"]["loading_net_work_j"]
+    assert work["value"] == pytest.approx(0.26675)
+    assert (work["unit"], work["rows"]) == ("J", [2, 8])
 
 
 def test_early_stop_is_an_observed_peak_only(golden):
@@ -478,6 +481,69 @@ def _reduce_synthetic_points(golden, points, *, loading_start_row=3, peak_event=
     return reduce_flexure(("\n".join(lines) + "\n").encode(), params)
 
 
+def test_loading_work_uses_signed_displacement_in_acquisition_order(golden):
+    result = _reduce_synthetic_points(
+        golden, [(0, 0, 0), (1, 10, 2), (2, 6, 1), (3, 6, 1)], loading_start_row=2
+    )
+    work = result["metrics"]["loading_net_work_j"]
+    # +10 N·mm, -8 N·mm, 0 N·mm. Sorting or using absolute changes is wrong.
+    assert work == {"value": pytest.approx(0.002), "rows": [2, 5], "unit": "J", "reason": None}
+
+
+@pytest.mark.parametrize(
+    ("points", "reason"),
+    [
+        ([(0, 0, 0)], "loading_work_insufficient_samples"),
+        ([(0, 0, 0), (1, 10, None), (2, 15, 2)], "loading_work_missing_or_interrupted_samples"),
+        ([(0, 0, 0), (1, None, 1), (2, 15, 2)], "loading_work_missing_or_interrupted_samples"),
+        ([(0, 0, 0), (None, 10, 1), (2, 15, 2)], "loading_work_missing_or_interrupted_samples"),
+        ([(0, 0, 0), (2, 10, 1)], "loading_work_missing_or_interrupted_samples"),
+    ],
+)
+def test_incomplete_windows_do_not_bridge_missing_mechanical_work(golden, points, reason):
+    work = _reduce_synthetic_points(golden, points, loading_start_row=2)["metrics"][
+        "loading_net_work_j"
+    ]
+    assert work["value"] is None and work["reason"] == reason
+
+
+def test_loading_work_requires_verified_laboratory_force_and_displacement(golden):
+    source, params = golden
+    params["source_origin"] = "laboratory"
+    params["machine"].update(
+        displacement_calibration_id="traceable displacement",
+        force_calibration_id="traceable force",
+        force_min_n=0.0,
+        force_max_n=200.0,
+    )
+    work = reduce_flexure(source, params)["metrics"]["loading_net_work_j"]
+    assert work["value"] is None and work["reason"] == "endpoint_deflection_unverified"
+
+    params["machine"]["endpoint_deflection_verified"] = True
+    work = reduce_flexure(source, params)["metrics"]["loading_net_work_j"]
+    assert work["value"] == pytest.approx(0.26675)
+
+    params["machine"]["force_max_n"] = 100.0
+    work = reduce_flexure(source, params)["metrics"]["loading_net_work_j"]
+    assert work["value"] is None and work["reason"] == "loading_work_force_outside_verified_range"
+
+    params["machine"]["displacement_method"] = "force_only"
+    work = reduce_flexure(source, params)["metrics"]["loading_net_work_j"]
+    assert work["value"] is None and work["reason"] == "force_only"
+
+
+def test_loading_work_uses_normalized_force_and_displacement_units(golden):
+    _, params = golden
+    params.pop("peak_event")
+    params["window"]["loading_end_row"] = 4
+    params["csv"].update(force_unit="kN", displacement_unit="um", downward="negative")
+    source = (
+        b"time_s,force_N,midspan_mm,crosshead_mm\n0,0,0,0\n1,.01,-2000,-2000\n2,.006,-1000,-1000\n"
+    )
+    work = reduce_flexure(source, params)["metrics"]["loading_net_work_j"]
+    assert work["value"] == pytest.approx(0.002)
+
+
 @pytest.mark.parametrize(
     "name,points,loading_start,reason",
     [
@@ -585,7 +651,7 @@ def _reduce_synthetic_points(golden, points, *, loading_start_row=3, peak_event=
 )
 def test_strength_uses_complete_first_limit_history(golden, name, points, loading_start, reason):
     result = _reduce_synthetic_points(golden, points, loading_start_row=loading_start)
-    assert result["reducer_version"] == "1.4.0"
+    assert result["reducer_version"] == "1.5.0"
     assert result["metrics"]["peak_force_n"]["value"] == 120
     assert result["metrics"]["peak_force_n"]["rows"][-1] == (
         2 + max(range(len(points)), key=lambda index: points[index][1] or -1)

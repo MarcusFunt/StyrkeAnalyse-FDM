@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { explainReason, formatDate, metricLabels, numberLabel, sourceLabel, RUN_ID, type FlexureRunSummary, type Origin } from "./lib/flexure";
 import { fetchJson, postJson } from "./lib/runnerClient";
 import RunHistory from "./RunHistory";
+import { defaultComparisonMetric, duplicateSpecimenIds } from "./lib/flexureComparison";
 
 type RunList = { runs: FlexureRunSummary[]; next_offset: number | null; missing?: string[] };
 
@@ -80,6 +81,7 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
   const candidateRuns = comparable.filter((run) => run.campaign_id === campaign &&
     (run.orientation === "flat" && run.configuration_id === flat || run.orientation === "upright" && run.configuration_id === upright));
   const selected = candidateRuns.filter((run) => !excluded.includes(run.id));
+  const duplicates = duplicateSpecimenIds(selected);
   const activeGroups = report?.groups.filter((group) => group.metric === metric) ?? [];
   const differences = report?.setup_fields.filter((field) => new Set(activeGroups.map((group) => group[field])).size > 1) ?? [];
   const metrics = report ? [...new Set(report.groups.map((group) => group.metric))] : [];
@@ -89,21 +91,43 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
   async function compare(event: FormEvent) {
     event.preventDefault();
     resetResults();
+    if (busy || duplicates.length || !flat || !upright || flat === upright || !evidence.trim()
+      || !selected.some((run) => run.orientation === "flat") || !selected.some((run) => run.orientation === "upright")) return;
     setBusy(true);
     try {
-      setReport(await postJson<Comparison>("/api/flexure/compare", {
+      const result = await postJson<Comparison>("/api/flexure/compare", {
         run_ids: selected.map((run) => run.id),
         comparison: { campaign_id: campaign, flat_configuration_id: flat, upright_configuration_id: upright, evidence_id: evidence.trim() },
-      }, "Could not compare the selected bending runs."));
+      }, "Could not compare the selected bending runs.");
+      setMetric(defaultComparisonMetric(result));
+      setReport(result);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not compare the selected bending runs.");
     } finally { setBusy(false); }
+  }
+
+  function downloadComparison() {
+    if (!report) return;
+    const blob = new Blob([JSON.stringify({
+      export_schema: 1, data_origin: origin, campaign_id: campaign,
+      flat_configuration_id: flat, upright_configuration_id: upright, pair_evidence_id: evidence.trim(),
+      selected_run_ids: selected.map((run) => run.id), report,
+    }, null, 2) + "\n"], { type: "application/json" });
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = "flexure-" + (campaign.replace(/[^a-zA-Z0-9._-]+/g, "-") || "campaign") + "-comparison.json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(href), 1000);
   }
 
   return <details className="flex-section">
     <summary>Compare flat and upright configurations</summary>
     <p>Declare a pair from one campaign and choose one primary run per physical specimen. The reducer's campaign rules require matching test conditions before a contrast can be calculated.</p>
     {compareHint && <p role="status">{compareHint}</p>}
+    {duplicates.length > 0 && <p className="flex-notice" role="status">
+      Choose one run for each specimen before comparing. Selected twice: {duplicates.join(", ")}.
+    </p>}
     <form onSubmit={compare} onChange={resetResults}>
       <fieldset disabled={busy} className="flex-field-grid">
         <label className="field"><span>Comparison data origin</span><select value={origin} onChange={(event) => {
@@ -126,14 +150,17 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
           {run.specimen_id} · {run.orientation} · {formatDate(run.created_at)}
         </label>)}
       </fieldset>}
-      <button className="button button-primary" disabled={busy || !flat || !upright || flat === upright || !evidence.trim() ||
+      <button className="button button-primary" disabled={busy || duplicates.length > 0 || !flat || !upright || flat === upright || !evidence.trim() ||
         !selected.some((run) => run.orientation === "flat") || !selected.some((run) => run.orientation === "upright")}>
         {busy ? "Comparing…" : "Compare declared pair"}
       </button>
     </form>
     {error && <p role="alert">{error}</p>}
     {report && <div className="flex-section">
-      <p className="origin-label">{sourceLabel(origin)}</p>
+      <div className="flex-inline-heading">
+        <p className="origin-label">{sourceLabel(origin)}</p>
+        <button className="button button-secondary" onClick={downloadComparison}>Download comparison JSON</button>
+      </div>
       <label className="field"><span>Comparison metric</span><select value={metric} onChange={(event) => setMetric(event.target.value)}>
         {metrics.map((key) => <option key={key} value={key}>{metricLabels[key] ?? key}</option>)}
       </select></label>
@@ -146,7 +173,7 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
         </article>)}
       </div>
       {differences.length > 0 && <p>Different recorded conditions are listed with each group. Contrasts apply within matched conditions only.</p>}
-      {report.unmatched_comparisons.length > 0 && <p role="status">The declared pair has different measurement conditions or is missing a matching group. The comparison has no eligible matched contrast.</p>}
+      {report.unmatched_comparisons.length > 0 && <p role="status">The declared pair has different measurement conditions, different reducer versions, or is missing a matching group. There is no eligible matched contrast.</p>}
       {currentContrast.map((item, index) => <p key={index}><strong>Upright minus flat</strong> {numberLabel(item.upright_minus_flat)} {item.unit}</p>)}
       {!currentContrast.length && !report.unmatched_comparisons.length && <p>No contrast is available for this metric. Review the specimen eligibility below.</p>}
       <div className="table-scroll flex-scroller" tabIndex={0} role="region" aria-label="Individual specimen comparison values">

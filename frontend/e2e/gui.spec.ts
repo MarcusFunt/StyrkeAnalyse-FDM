@@ -390,7 +390,7 @@ test("shows scalar results and exact downloads when the field preview is corrupt
 });
 
 test("analyze, inspect, recover, and attach a three-point bending run", async ({ page, request }, testInfo) => {
-  await page.goto("/");
+  await page.goto("/#/overview");
   await page.getByRole("button", { name: "Start a bending test" }).click();
   await expect(page.getByText("Choose a source data file or load the synthetic example to begin.")).toBeVisible();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
@@ -469,7 +469,7 @@ test("separates GUI availability from an unavailable runner and recovers", async
     status: 503,
     json: { error: "The scientific runner is unavailable" },
   }));
-  await page.goto("/");
+  await page.goto("/#/overview");
   await page.getByRole("button", { name: "Start a bending test", exact: true }).click();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await expect(page.getByText("The scientific runner is unavailable.", { exact: false })).toBeVisible();
@@ -479,6 +479,41 @@ test("separates GUI availability from an unavailable runner and recovers", async
   await page.unroute("**/api/runner-status");
   await page.getByRole("button", { name: "Check services" }).click();
   await expect(page.getByRole("button", { name: "Review inputs" })).toBeEnabled();
+});
+
+
+test("reuses CSV format without carrying specimen or calibration evidence to a new file", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await page.getByText("Map the native channels", { exact: true }).click();
+  const oldTimeColumn = await page.getByLabel("Time column", { exact: true }).inputValue();
+  const pendingDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download CSV mapping preset" }).click();
+  const downloaded = await pendingDownload;
+  const file = await readFile(await downloaded.path());
+  const preset = JSON.parse(file.toString("utf8"));
+  expect(Object.keys(preset).sort()).toEqual(["csv", "format", "version"]);
+  expect(preset.csv.time_column).toBe(oldTimeColumn);
+  expect(preset.csv).not.toHaveProperty("allow_exact_time_duplicates");
+
+  await page.getByLabel("Raw data file").setInputFiles({
+    name: "new-run.csv", mimeType: "text/csv", buffer: Buffer.from("t,F,d\n0,0,0\n1,2,0.1\n"),
+  });
+  const review = page.getByRole("button", { name: "Review inputs" });
+  await expect(review).toBeDisabled();
+  await page.getByRole("button", { name: "Keep mapping and start fresh" }).click();
+  await expect(page.getByLabel("Specimen ID", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("combobox", { name: "Data origin", exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Time column", { exact: true })).toHaveValue(oldTimeColumn);
+  await page.getByText("Declare the loading window", { exact: true }).click();
+  await expect(page.getByLabel("Contact source row", { exact: true })).toHaveValue("");
+  await page.getByLabel("Time column", { exact: true }).fill("t");
+  await page.getByLabel("Import CSV mapping preset").setInputFiles({
+    name: downloaded.suggestedFilename(), mimeType: "application/json", buffer: file,
+  });
+  await expect(page.getByLabel("Time column", { exact: true })).toHaveValue(oldTimeColumn);
+  await expect(page.getByLabel("Specimen ID", { exact: true })).toHaveValue("");
+  await expect(page.getByText("CSV mapping applied.", { exact: false })).toBeVisible();
 });
 
 
@@ -518,7 +553,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
     ? "https://doi.org/10.3390/polym14091694#sec2"
     : "Generated fixture dimensions; not a physical measurement";
 
-  await page.goto("/");
+  await page.goto("/#/overview");
   await page.getByRole("button", { name: "Start a bending test" }).click();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await page.getByLabel("Raw data file").setInputFiles({
@@ -580,6 +615,8 @@ test("published flexure flow records source, maps a units row, and stays out of 
   await page.getByText("Documented events and exclusions", { exact: true }).click();
   const peakToggle = page.getByLabel("Documented material peak");
   if (await peakToggle.isChecked()) await peakToggle.uncheck();
+  await expect(page.getByRole("button", { name: "Review inputs" })).toBeDisabled();
+  await page.getByRole("button", { name: "Use current metadata for this file" }).click();
 
   if (!useActualDataset) {
     await page.getByRole("button", { name: "Review inputs" }).click();
