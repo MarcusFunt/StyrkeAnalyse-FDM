@@ -1431,7 +1431,7 @@ function OverviewPage(props: OverviewPageProps) {
         <div className="intro-copy">
           <label className="study-title-label" htmlFor="study-name">Study name</label>
           <input id="study-name" className="study-title-input" value={props.studyName} onChange={(event) => props.setStudyName(event.target.value)} />
-          <p>Review a three-point bending test from the native export to a traceable result.</p>
+          <p>Analyze three-point bending data from a source file and produce traceable results.</p>
           <div className="intro-actions">
             <button className="button button-light" onClick={props.onFlexure}>
               <Activity size={16} /> Start a bending test <ArrowRight size={15} />

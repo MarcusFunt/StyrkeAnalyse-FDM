@@ -353,6 +353,7 @@ test("shows scalar results and exact downloads when the field preview is corrupt
 test("analyze, inspect, recover, and attach a three-point bending run", async ({ page, request }, testInfo) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Start a bending test" }).click();
+  await expect(page.getByText("Choose a source data file or load the synthetic example to begin.")).toBeVisible();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await expect(page.getByText(/original JSON bytes are not uploaded or retained/i)).toBeVisible();
   await expect(page.getByText("Built-in example loaded: golden.csv (no local file selected).")).toBeVisible();

@@ -132,7 +132,7 @@ export default function FlexurePage(props: Props) {
     setSource(file);
     setSyntheticSource(Boolean(file) && synthetic);
     setSourceError(file && (!file.size || file.size > MAX_SOURCE_BYTES)
-      ? "Choose a non-empty native delimited file up to 24 MiB." : "");
+      ? "Choose a non-empty delimited source file up to 24 MiB." : "");
   }
 
   async function pickMetadata(file?: File) {
@@ -324,7 +324,7 @@ export default function FlexurePage(props: Props) {
           <button className="button button-primary" disabled={busy || !props.apiReady || !source || Boolean(sourceError || metadataError)}>
             {inputs ? "Analyze flexure" : "Review inputs"}
           </button>
-          {!source && <span>Choose a native data file or load the synthetic example to begin.</span>}
+          {!source && <span>Choose a source data file or load the synthetic example to begin.</span>}
         </div>
       </form>
     </section>

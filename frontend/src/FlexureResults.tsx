@@ -149,7 +149,7 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
         <button className="button button-secondary" onClick={() => provenanceCopy(window.location.origin + window.location.pathname + "#/flexure/run/" + run.id, setCopyMessage)}>Copy run link</button>
       </div>
     </header>
-    {previous && <div className="flex-notice" role="status"><strong>Previous run</strong><p>The draft has changed. These values still belong to {run.sourceName || "the original native CSV"} and its sealed metadata.</p></div>}
+    {previous && <div className="flex-notice" role="status"><strong>Previous run</strong><p>The draft has changed. These values still belong to {run.sourceName || "the original source data file"} and its sealed metadata.</p></div>}
     {isSynthetic && <p className="flex-notice">Synthetic example for software verification. A computed strength here exercises the reducer rule. It has no laboratory qualification.</p>}
     {isPublished && <div className="flex-notice" role="note">
       <strong>Published reference data</strong>
