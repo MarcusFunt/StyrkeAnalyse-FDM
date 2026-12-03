@@ -225,13 +225,19 @@ that CI run. The GUI itself does not use the GPU, and the existing Compose
 configuration does not pass a GPU through to the FEM container.
 
 The runner uses one local asynchronous worker and a server-controlled stage
-registry. Job status is persisted; the complete runnable request is not yet a
-durable queue contract. Queued/running jobs fail closed if the runner restarts,
-rather than being presented as resumed. The current isotropic stage is limited
-to 600 seconds, 2 CPUs and 4 GiB; the proposed long-run queue and checkpoint
-recovery are separate, unimplemented work. Formal stage images must record
-a clean 40-character Git commit, a dependency-lock hash, and their resolved image
-identity; builds with unknown or dirty source revisions are rejected.
+registry. New jobs seal the inputs and save the submission before acknowledging
+the job. On restart, queued work is picked up under the same job ID, and a
+finished Run already saved to disk is linked without running it again. If a
+stage was still running, the runner records the interruption instead of
+automatically launching another copy. Use **Run attempts → Retry saved inputs** to
+start a new attempt once the previous stage has stopped; it does not resume a
+solver checkpoint. Older jobs without saved inputs cannot be recovered this way.
+
+The current isotropic stage is limited to 600 seconds, 2 CPUs and 4 GiB.
+Checkpoint recovery and a multi-runner queue are not implemented. Formal stage
+images must record a clean 40-character Git commit, a dependency-lock hash, and
+their resolved image identity; builds with unknown or dirty source revisions
+are rejected.
 
 ## Reproducibility rule
 
@@ -306,8 +312,9 @@ Immediate priorities:
    regression tests, then establish acquisition and calibration records and
    the stable CSV import path. Physical instrument checks and measurements are
    still needed; use an appropriate supervised fallback machine if necessary.
-3. Independently develop the durable queue and restart-recovery path, with
-   bounded stateless jobs as fallback.
+3. Keep bounded jobs restart-recoverable and validate the queue on the deployed
+   runner before relying on it for unattended work. Solver checkpoints remain
+   a separate extension.
 4. Work on optional directional elasticity and independent reference examples
    in isolated branches. Cohesive fracture, creep, phase-field and G-code
    microstructure are research extensions, not mandatory prerequisites.

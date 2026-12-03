@@ -467,7 +467,7 @@ def test_runner_http_api_submits_reads_and_replays_an_immutable_run(tmp_path):
         server.server_close()
 
 
-def test_persistent_job_store_fails_interrupted_work_closed(tmp_path):
+def test_persistent_job_store_enumerates_unresolved_handles(tmp_path):
     store = JobStore(tmp_path)
     now = datetime.now(timezone.utc)
     job = RunJob(
@@ -479,10 +479,8 @@ def test_persistent_job_store_fails_interrupted_work_closed(tmp_path):
     )
     store.put(job)
 
-    assert store.fail_interrupted(now=now) == 1
-    restored = store.get(job.id)
-    assert restored.status == "failed"
-    assert restored.error == "runner restarted before this job completed"
+    assert store.interrupted() == [job]
+    assert store.get(job.id).status == "queued"
 
 
 def test_job_store_get_serializes_with_atomic_replace(tmp_path, monkeypatch):
@@ -636,6 +634,113 @@ def test_run_service_restart_fails_queued_and_running_attempts_closed(tmp_path):
             assert payload[1:] == (None, None)
     finally:
         service.job_pool.shutdown(wait=True)
+
+
+def _restartable_submission():
+    source = b"force_N,travel_mm\n0,0\n"
+    return RunSubmission(
+        operation="tensile",
+        input_file={
+            "filename": "coupon-data.csv",
+            "media_type": "text/csv",
+            "sha256": hashlib.sha256(source).hexdigest(),
+            "content_base64": base64.b64encode(source).decode(),
+        },
+        parameters={"force_column": "force_N"},
+    )
+
+
+def test_restart_resumes_durable_queued_submission_and_replay(tmp_path, monkeypatch):
+    session = RunService(tmp_path, executor=_FakeStageExecutor())
+    original, _ = session.submit(_restartable_submission())
+    monkeypatch.setattr(session.job_pool, "submit", lambda *args: None)
+    initial = session.enqueue(_restartable_submission())
+    replay = session.enqueue_replay(original.id)
+    session.job_pool.shutdown(wait=True)
+    assert session.jobs.get_intent(initial.id)
+    assert session.jobs.get_intent(replay.id)
+    assert not ({"input_file", "parameters", "submission"} & initial.model_dump().keys())
+
+    resumed = RunService(tmp_path, executor=_FakeStageExecutor())
+    resumed.job_pool.shutdown(wait=True)
+
+    for job in (initial, replay):
+        completed, run, result = resumed.read_job_payload(job.id)
+        assert completed.id == job.id and completed.status == "succeeded"
+        assert completed.replay_of_run_id == job.replay_of_run_id
+        assert run.id != job.id and run.status == "succeeded"
+        assert run.input_artifacts == original.input_artifacts
+        assert result is not None
+        with pytest.raises(FileNotFoundError):
+            resumed.jobs.get_intent(job.id)
+
+
+def test_running_job_can_retry_from_sealed_inputs_after_restart(tmp_path, monkeypatch):
+    class StageCannotStart(_FakeStageExecutor):
+        def inspect_image(self, image_reference=None):
+            pytest.fail("startup recovery must not start a second stage")
+
+    original = RunService(tmp_path, executor=_FakeStageExecutor())
+    monkeypatch.setattr(original.job_pool, "submit", lambda *args: None)
+    submission = _restartable_submission()
+    attempt = original.enqueue(submission)
+    assert original._start_job(attempt.id)
+    original.job_pool.shutdown(wait=True)
+
+    restarted = RunService(tmp_path, executor=StageCannotStart())
+    interrupted, failed, result = restarted.read_job_payload(attempt.id)
+    assert interrupted.status == "failed"
+    assert "retry from the preserved inputs" in interrupted.error
+    assert failed is not None and failed.status == "failed" and failed.stages == ()
+    assert failed.input_artifacts[0].sha256 == submission.input_file.sha256
+    assert result is None
+
+    restarted.executor = _FakeStageExecutor()
+    retry = restarted.enqueue_retry(failed.id)
+    restarted.job_pool.shutdown(wait=True)
+    completed = restarted.read_job(retry.id)
+    assert completed.status == "succeeded" and completed.retry_of_run_id == failed.id
+    assert restarted.read_run(completed.run_id).input_artifacts == failed.input_artifacts
+
+
+def test_restart_reconciles_committed_run_without_duplicate_execution(tmp_path, monkeypatch):
+    class StageCannotStart(_FakeStageExecutor):
+        def inspect_image(self, image_reference=None):
+            pytest.fail("a committed outcome must not start another stage")
+
+    session = RunService(tmp_path, executor=_FakeStageExecutor())
+    monkeypatch.setattr(session.job_pool, "submit", lambda *args: None)
+    submission = _restartable_submission()
+    attempt = session.enqueue(submission)
+    assert session._start_job(attempt.id)
+    completed, _ = session.submit(submission, _run_id=session._planned_run_id(attempt.id))
+    session.job_pool.shutdown(wait=True)
+
+    restarted = RunService(tmp_path, executor=StageCannotStart())
+    restarted.job_pool.shutdown(wait=True)
+    status, recovered, _ = restarted.read_job_payload(attempt.id)
+    assert status.status == "succeeded" and status.run_id == completed.id
+    assert recovered == completed
+    assert list(restarted.runs.root.glob("*.json")) == [restarted.runs.path_for(completed.id)]
+
+
+def test_restart_refuses_persisted_source_with_invalid_digest(tmp_path, monkeypatch):
+    class StageCannotStart(_FakeStageExecutor):
+        def inspect_image(self, image_reference=None):
+            pytest.fail("an invalid source must not start a stage")
+
+    session = RunService(tmp_path, executor=_FakeStageExecutor())
+    monkeypatch.setattr(session.job_pool, "submit", lambda *args: None)
+    submission = _restartable_submission()
+    attempt = session.enqueue(submission)
+    session.job_pool.shutdown(wait=True)
+    session.artifacts.path_for(submission.input_file.sha256).write_bytes(b"tampered")
+
+    restarted = RunService(tmp_path, executor=StageCannotStart())
+    restarted.job_pool.shutdown(wait=True)
+    status, run, result = restarted.read_job_payload(attempt.id)
+    assert status.status == "failed" and "digest mismatch" in status.error
+    assert run is None and result is None
 
 
 def test_running_attempt_cannot_be_cancelled_and_finishes_normally(tmp_path):

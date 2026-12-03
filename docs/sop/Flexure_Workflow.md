@@ -16,13 +16,25 @@ The processing ID depends on raw data SHA-256, reducer version and validated par
 
 Open **Three-point bending** in the GUI, choose the same native CSV and sidecar, and reopen finished analyses by Run ID. Download the original CSV and the full result trace with its evidence rows. Use the [pilot mapping procedure](Flexure_Pilot.md#map-the-native-export) to prepare a real sidecar. Each acquisition has its own raw-run ID, repeat analyses keep the same physical specimen ID, and the print batch has its own ID.
 
+### Reuse a checked laboratory mapping
+
+Once the first real test-stand export passes preflight and its units and channels
+are checked, save a copy of the canonical metadata as the starting point for the
+next import from the same machine and export format. Reuse the encoding,
+delimiter, header/units rows, channel names and units only while the export format
+is unchanged. For each new CSV, update specimen/run IDs, measured dimensions,
+tare/loading/break rows, and any evidence or settings that changed. Run preflight
+again and verify the loading window against the trace. Keep the original file and
+the sidecar for each test. A published or synthetic mapping is not a validated
+template for the rig.
+
 ## Published reference data
 
 Use source_origin="published" when checking the workflow on external experimental files. Record the paper citation, dataset DOI or URL, exact file/record ID, license status, and the basis and evidence for specimen geometry. The license belongs to the dataset file and must be checked separately from the article's license; if it is unverified, keep the source file out of public repository artifacts. Leave orientation or specimen profile as "unknown" when the source does not establish a project-compatible classification.
 
 For delimited exports with a separate units line immediately after the headings, declare csv.unit_row. The parser checks each mapped time, force and displacement unit against the sidecar, skips that line, and retains the original source row numbers. Use machine.displacement_method="published_export" for a source displacement column. This labels the channel as an external export; it does not assert a calibrated midspan sensor or project calibration.
 
-The reducer may report observed force, nominal section calculations and chord values to exercise the software. Published runs carry external-reference quality flags and cannot produce a qualified project flexural-strength result. The holdout model accepts only synthetic or laboratory records. Keep published records in their own campaign and cite their source in reports. This path uses the generic delimited-file mapping; it does not restore the retired Best5-specific importer.
+The reducer may report observed force, nominal section calculations and chord values to exercise the software. The GUI headlines the observed peak nominal stress, if available, and shows the separate project-qualified strength as unavailable in the calculation details. Published runs carry external-reference quality flags and cannot produce a qualified project flexural-strength result. The holdout model accepts only synthetic or laboratory records. Keep published records in their own campaign and cite their source in reports. This path uses the generic delimited-file mapping; it does not restore the retired Best5-specific importer.
 
 ## Campaign reporting
 

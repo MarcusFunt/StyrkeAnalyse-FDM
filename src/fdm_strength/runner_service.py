@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from fdm_strength.fem_models import (
     AnyIsotropicTensileRequest,
@@ -54,13 +54,12 @@ _ISOTROPIC_FEM_MEDIA_TYPES = {
 }
 
 
-class RunInputFile(BaseModel):
+class SealedRunInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     filename: str = Field(min_length=1, max_length=255)
     media_type: str = Field(min_length=1, max_length=255)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    content_base64: str = Field(min_length=1)
 
     @field_validator("filename")
     @classmethod
@@ -68,6 +67,10 @@ class RunInputFile(BaseModel):
         if "\x00" in value:
             raise ValueError("filename cannot contain a NUL character")
         return value
+
+
+class RunInputFile(SealedRunInput):
+    content_base64: str = Field(min_length=1)
 
 
 class RunSubmission(BaseModel):
@@ -88,6 +91,26 @@ class RunSubmission(BaseModel):
         if canonical != values or len(set(values)) != len(values):
             raise ValueError("upstream run IDs must be unique canonical UUIDs")
         return values
+
+
+class _JobIntent(BaseModel):
+    """Private, restart-safe metadata; source bytes live in the artifact store."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    submission: SealedRunInput | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    upstream_run_ids: tuple[str, ...] = ()
+    replay_of_run_id: str | None = None
+    operation: str
+
+    @model_validator(mode="after")
+    def has_one_action(self) -> _JobIntent:
+        if (self.submission is None) == (self.replay_of_run_id is None):
+            raise ValueError("job intent must describe exactly one action")
+        if self.replay_of_run_id is not None and (self.parameters or self.upstream_run_ids):
+            raise ValueError("a replay intent must use the original Run inputs")
+        return self
 
 
 @dataclass(frozen=True)
@@ -295,15 +318,24 @@ class RunService:
         self.artifacts = ArtifactStore(data_root)
         self.runs = RunStore(data_root)
         self.jobs = JobStore(data_root)
-        self.jobs.fail_interrupted(now=datetime.now(timezone.utc))
         self.executor = executor or DockerStageExecutor()
         self.job_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fdm-runner")
         self._job_start_lock = threading.Lock()
+        self._recover_jobs()
 
     def enqueue(self, submission: RunSubmission, *, retry_of_run_id: str | None = None) -> RunJob:
         """Queue a formal calculation and return immediately with a persistent job handle."""
-        # Resolve the stage before accepting work so unsupported operations fail synchronously.
-        stage_for_operation(submission.operation)
+        # Seal validated bytes and intent before accepting the asynchronous work.
+        input_bytes, parameters, _, _ = self._validate_submission(submission)
+        self.artifacts.put_bytes(input_bytes, media_type=submission.input_file.media_type)
+        intent = _JobIntent(
+            operation=submission.operation,
+            submission=SealedRunInput.model_validate(
+                submission.input_file.model_dump(exclude={"content_base64"})
+            ),
+            parameters=parameters,
+            upstream_run_ids=submission.upstream_run_ids,
+        )
         now = datetime.now(timezone.utc)
         job = RunJob(
             id=str(uuid.uuid4()),
@@ -313,9 +345,7 @@ class RunService:
             updated_at=now,
             retry_of_run_id=retry_of_run_id,
         )
-        self.jobs.put(job)
-        self.job_pool.submit(self._execute_submission_job, job.id, submission)
-        return job
+        return self._accept_job(job, intent)
 
     def enqueue_replay(self, run_id: str) -> RunJob:
         original = self.runs.get(run_id)
@@ -330,8 +360,17 @@ class RunService:
             updated_at=now,
             replay_of_run_id=run_id,
         )
-        self.jobs.put(job)
-        self.job_pool.submit(self._execute_replay_job, job.id, run_id)
+        return self._accept_job(job, _JobIntent(operation=job.operation, replay_of_run_id=run_id))
+
+    def _accept_job(self, job: RunJob, intent: _JobIntent) -> RunJob:
+        # Keep the intent private, outside the mutable record returned by HTTP.
+        self.jobs.put_intent(job.id, intent.model_dump_json().encode("utf-8"))
+        try:
+            self.jobs.put(job)
+        except Exception:
+            self.jobs.discard_intent(job.id)
+            raise
+        self.job_pool.submit(self._execute_job, job.id)
         return job
 
     def enqueue_retry(self, run_id: str) -> RunJob:
@@ -347,7 +386,9 @@ class RunService:
         with self._job_start_lock:
             if self.jobs.get(job_id).status != "queued":
                 raise ValueError("only a queued attempt can be cancelled")
-            return self._update_job(job_id, status="cancelled")
+            job = self._update_job(job_id, status="cancelled")
+            self.jobs.discard_intent(job_id)
+            return job
 
     def _start_job(self, job_id: str) -> bool:
         with self._job_start_lock:
@@ -388,41 +429,100 @@ class RunService:
             raise ValueError(f"Run {run.id} result artifact has an invalid envelope")
         return envelope["result"]
 
-    def _execute_submission_job(self, job_id: str, submission: RunSubmission) -> None:
-        if not self._start_job(job_id):
-            return
-        try:
-            run, _ = self.submit(submission)
-        except Exception as error:
-            self._update_job(job_id, status="failed", error=str(error)[:4000])
-            return
-        if run.status == "succeeded":
-            self._update_job(job_id, status="succeeded", run_id=run.id)
-        else:
-            self._update_job(
-                job_id,
-                status="failed",
-                run_id=run.id,
-                error=run.error or "formal Run failed",
-            )
+    @staticmethod
+    def _planned_run_id(job_id: str) -> str:
+        # Fixed across new attempts to reconcile the crash window between committing
+        # an immutable Run and recording the outcome on its asynchronous handle.
+        return str(uuid.uuid5(uuid.UUID(job_id), "styrkeanalyse-formal-run-v1"))
 
-    def _execute_replay_job(self, job_id: str, run_id: str) -> None:
+    def _job_intent(self, job: RunJob) -> _JobIntent:
+        intent = _JobIntent.model_validate_json(self.jobs.get_intent(job.id))
+        if intent.operation != job.operation or intent.replay_of_run_id != job.replay_of_run_id:
+            raise ValueError("saved intent does not match the job")
+        return intent
+
+    def _intent_submission(self, intent: _JobIntent) -> RunSubmission:
+        assert intent.submission is not None
+        source = self.artifacts.get_bytes(intent.submission.sha256)
+        return RunSubmission(
+            operation=intent.operation,
+            input_file=RunInputFile(
+                **intent.submission.model_dump(),
+                content_base64=base64.b64encode(source).decode("ascii"),
+            ),
+            parameters=intent.parameters,
+            upstream_run_ids=intent.upstream_run_ids,
+        )
+
+    def _recover_jobs(self) -> None:
+        for job in self.jobs.interrupted():
+            try:
+                try:
+                    run = self.runs.get(self._planned_run_id(job.id))
+                except FileNotFoundError:
+                    run = None
+                if run is not None:
+                    if run.operation != job.operation:
+                        raise ValueError("saved outcome does not match the job's operation")
+                    if run.status == "succeeded" and self._read_result_value(run) is None:
+                        raise ValueError("saved outcome is missing its successful result")
+                    self._complete_job(job.id, run)
+                    continue
+                try:
+                    intent = self._job_intent(job)
+                except FileNotFoundError:
+                    self._fail_job(job.id, "runner restarted before this job completed")
+                    continue
+                if job.status == "queued":
+                    self.job_pool.submit(self._execute_job, job.id)
+                    continue
+                # The old Docker stage could still be alive. Do not silently run
+                # another stage or claim to resume a solver checkpoint. Preserve
+                # the source as an immutable failed Run usable by the Retry API.
+                reason = "runner restarted during execution; retry from the preserved inputs"
+                if intent.replay_of_run_id:
+                    original = self.runs.get(intent.replay_of_run_id)
+                    submission = self._source_submission(original, self._saved_contract(original))
+                    reason += f" or replay the original Run {original.id} with its pinned image"
+                else:
+                    submission = self._intent_submission(intent)
+                run, _ = self.submit(
+                    submission,
+                    _run_id=self._planned_run_id(job.id),
+                    _interrupted_reason=reason,
+                )
+                self._complete_job(job.id, run)
+            except (OSError, ValueError) as error:
+                self._fail_job(job.id, f"could not recover saved job: {error}")
+
+    def _execute_job(self, job_id: str) -> None:
         if not self._start_job(job_id):
             return
         try:
-            run, _ = self.replay(run_id)
+            job = self.jobs.get(job_id)
+            intent = self._job_intent(job)
+            planned = self._planned_run_id(job_id)
+            if intent.replay_of_run_id:
+                run, _ = self.replay(intent.replay_of_run_id, _run_id=planned)
+            else:
+                run, _ = self.submit(self._intent_submission(intent), _run_id=planned)
         except Exception as error:
-            self._update_job(job_id, status="failed", error=str(error)[:4000])
+            self._fail_job(job_id, str(error) or type(error).__name__)
             return
+        self._complete_job(job_id, run)
+
+    def _complete_job(self, job_id: str, run: Run) -> None:
         if run.status == "succeeded":
             self._update_job(job_id, status="succeeded", run_id=run.id)
         else:
             self._update_job(
-                job_id,
-                status="failed",
-                run_id=run.id,
-                error=run.error or "formal replay failed",
+                job_id, status="failed", run_id=run.id, error=run.error or "Run failed"
             )
+        self.jobs.discard_intent(job_id)
+
+    def _fail_job(self, job_id: str, error: str) -> None:
+        self._update_job(job_id, status="failed", error=error[:4000])
+        self.jobs.discard_intent(job_id)
 
     def _update_job(
         self,
@@ -433,7 +533,7 @@ class RunService:
         error: str | None = None,
     ) -> RunJob:
         job = self.jobs.get(job_id)
-        now = datetime.now(timezone.utc)
+        now = max(datetime.now(timezone.utc), job.updated_at)
         updated = job.model_copy(
             update={
                 "status": status,
@@ -449,29 +549,15 @@ class RunService:
         self.jobs.put(updated)
         return updated
 
-    def submit(
-        self,
-        submission: RunSubmission,
-        *,
-        image_reference: str | None = None,
-        replay_expected_outputs: tuple[str, ...] | None = None,
-    ) -> tuple[Run, dict[str, Any] | None]:
+    def _validate_submission(
+        self, submission: RunSubmission
+    ) -> tuple[bytes, dict[str, Any], AnyIsotropicTensileRequest | None, tuple[Run, ...]]:
         input_bytes = _decode_input(submission.input_file)
-        computed_digest = hashlib.sha256(input_bytes).hexdigest()
-        if computed_digest != submission.input_file.sha256:
+        if hashlib.sha256(input_bytes).hexdigest() != submission.input_file.sha256:
             raise ValueError("uploaded file SHA-256 does not match its provenance")
         if len(input_bytes) > MAX_INPUT_BYTES:
             raise ValueError(f"input file exceeds {MAX_INPUT_BYTES // (1024 * 1024)} MB")
-        definition = stage_for_operation(submission.operation)
-        expected_outputs = definition.expected_outputs
-        if replay_expected_outputs is not None:
-            accepted_replay_outputs = {
-                definition.expected_outputs,
-                *definition.replay_output_contracts,
-            }
-            if replay_expected_outputs not in accepted_replay_outputs:
-                raise ValueError("saved Run uses an unsupported stage output contract")
-            expected_outputs = replay_expected_outputs
+        stage_for_operation(submission.operation)
         _validate_input_media_type(submission.operation, submission.input_file.media_type)
         parameters = _json_object(submission.parameters, "parameters")
         if submission.operation == "flexural":
@@ -488,9 +574,34 @@ class RunService:
                 raise ValueError(f"invalid isotropic FEM request: {error}") from error
             if canonical_json_bytes(fem_request) != input_bytes:
                 raise ValueError("isotropic FEM request.json must use canonical JSON encoding")
-        upstream_runs = self._resolve_upstream_runs(submission, input_bytes)
+        return (
+            input_bytes,
+            parameters,
+            fem_request,
+            self._resolve_upstream_runs(submission, input_bytes),
+        )
 
-        run_id = str(uuid.uuid4())
+    def submit(
+        self,
+        submission: RunSubmission,
+        *,
+        image_reference: str | None = None,
+        replay_expected_outputs: tuple[str, ...] | None = None,
+        _run_id: str | None = None,
+        _interrupted_reason: str | None = None,
+    ) -> tuple[Run, dict[str, Any] | None]:
+        input_bytes, parameters, fem_request, upstream_runs = self._validate_submission(submission)
+        definition = stage_for_operation(submission.operation)
+        expected_outputs = definition.expected_outputs
+        if replay_expected_outputs is not None:
+            accepted_replay_outputs = {
+                definition.expected_outputs,
+                *definition.replay_output_contracts,
+            }
+            if replay_expected_outputs not in accepted_replay_outputs:
+                raise ValueError("saved Run uses an unsupported stage output contract")
+            expected_outputs = replay_expected_outputs
+        run_id = _run_id or str(uuid.uuid4())
         source_artifact = self.artifacts.put_bytes(
             input_bytes,
             media_type=submission.input_file.media_type,
@@ -542,6 +653,9 @@ class RunService:
         )
         started_before_inspect = datetime.now(timezone.utc)
         try:
+            if _interrupted_reason is not None:
+                # Record recovery from sealed inputs, without claiming an image ran.
+                raise ValueError(_interrupted_reason)
             image = self.executor.inspect_image(image_reference or definition.image_reference)
             _validate_formal_image(image)
         except Exception as error:
@@ -642,7 +756,7 @@ class RunService:
                         if (
                             scientific.get("schema_version") != 1
                             or scientific.get("operation") != "flexural"
-                            or scientific.get("raw_sha256") != computed_digest
+                            or scientific.get("raw_sha256") != source_artifact.sha256
                             or scientific.get("metadata") != parameters
                         ):
                             raise ValueError("flexural stage result does not match its inputs")
@@ -814,7 +928,9 @@ class RunService:
         self.runs.create(run)
         return run, result_value
 
-    def replay(self, run_id: str) -> tuple[Run, dict[str, Any] | None]:
+    def replay(
+        self, run_id: str, *, _run_id: str | None = None
+    ) -> tuple[Run, dict[str, Any] | None]:
         original = self.runs.get(run_id)
         if original.status != "succeeded" or not original.stages:
             raise ValueError("only successful Runs can be replayed")
@@ -838,6 +954,7 @@ class RunService:
             self._source_submission(original, contract),
             image_reference=original.stages[0].image_reference or original.stages[0].image_digest,
             replay_expected_outputs=contract.expected_outputs,
+            _run_id=_run_id,
         )
 
     def _saved_contract(self, original: Run) -> StageContract:

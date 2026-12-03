@@ -94,12 +94,32 @@ class JobStore:
             ).encode("utf-8")
             + b"\n"
         )
+        self._atomic_write(target, payload)
+
+    def put_intent(self, job_id: str, payload: bytes) -> None:
+        """Save private execution intent before acknowledging the queued job."""
+        self._atomic_write(self.path_for(job_id).with_suffix(".intent"), payload)
+
+    def get_intent(self, job_id: str) -> bytes:
+        with self._lock:
+            return self.path_for(job_id).with_suffix(".intent").read_bytes()
+
+    def discard_intent(self, job_id: str) -> None:
+        with self._lock:
+            try:
+                self.path_for(job_id).with_suffix(".intent").unlink(missing_ok=True)
+            except OSError:
+                # The job is already terminal; inability to remove a redundant intent
+                # does not change its status or prevent the next queued job running.
+                pass
+
+    def _atomic_write(self, target: Path, payload: bytes) -> None:
         with self._lock:
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary_path: Path | None = None
             try:
                 with tempfile.NamedTemporaryFile(
-                    dir=target.parent, prefix=f".{job.id}.", delete=False
+                    dir=target.parent, prefix=f".{target.stem}.", delete=False
                 ) as temporary:
                     temporary_path = Path(temporary.name)
                     temporary.write(payload)
@@ -122,28 +142,15 @@ class JobStore:
         except (OSError, ValidationError, ValueError) as error:
             raise ValueError(f"invalid job record {job_id}") from error
 
-    def fail_interrupted(self, *, now: datetime) -> int:
-        """Fail queued/running jobs after process restart instead of pretending they resumed."""
-        count = 0
+    def interrupted(self) -> list[RunJob]:
+        """Get unresolved handles in FIFO order after a single-runner restart."""
+        jobs = []
         with self._lock:
-            if not self.root.exists():
-                return 0
             for path in self.root.glob("*.json"):
                 try:
-                    job = RunJob.model_validate_json(path.read_bytes())
-                except (OSError, ValidationError, ValueError):
+                    job = self.get(path.stem)
+                except (OSError, ValueError):
                     continue
-                if job.status not in {"queued", "running"}:
-                    continue
-                self.put(
-                    job.model_copy(
-                        update={
-                            "status": "failed",
-                            "updated_at": now,
-                            "completed_at": now,
-                            "error": "runner restarted before this job completed",
-                        }
-                    )
-                )
-                count += 1
-        return count
+                if job.id == path.stem and job.status in {"queued", "running"}:
+                    jobs.append(job)
+        return sorted(jobs, key=lambda job: (job.created_at, job.id))
