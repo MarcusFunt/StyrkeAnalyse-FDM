@@ -9,7 +9,7 @@ The GUI has no application sign-in. Bind it to loopback by default; expose it
 only on a trusted LAN until access controls are reviewed. The development
 runner may have Docker socket access. See the [operating and verification limits](docs/sop/R4_PR_Readiness_Notes.md).
 
-[Current R4 baseline and live Windows setup](docs/sop/R4_Current_Baseline_2026-12-02.md)
+[Current repository and live runtime status](docs/sop/Current_Runtime_Baseline_2026-12-03.md)
 
 ## SO3A three-point bending
 
