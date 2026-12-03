@@ -58,10 +58,14 @@ const FlexurePage = lazy(() => import("./FlexurePage"));
 type Page = "overview" | "data" | "results" | "fem" | "flexure";
 type Route = { page: Page; library?: boolean; runId?: string };
 
+function isTensilePage(page: string | undefined): page is "data" | "results" | "fem" {
+  return page === "data" || page === "results" || page === "fem";
+}
+
 function readRoute(): Route {
   const [, page, section, id] = window.location.hash.split("/");
   if (page === "flexure") return { page, library: section === "library", runId: section === "run" && RUN_ID.test(id ?? "") ? id : undefined };
-  return { page: page === "data" || page === "results" || page === "fem" ? page : "overview" };
+  return { page: page === "overview" || isTensilePage(page) ? page : "flexure" };
 }
 type ApiState = "checking" | "ready" | "offline";
 type ForceUnit = "N" | "kN";
@@ -156,6 +160,7 @@ function asUnit<T extends string>(value: unknown, allowed: readonly T[], fallbac
 export default function App() {
   const [route, setRoute] = useState(readRoute);
   const { page } = route;
+  const [otherToolsOpen, setOtherToolsOpen] = useState(() => isTensilePage(page));
   const [hasOpenedFlexure, setHasOpenedFlexure] = useState(page === "flexure");
   const [draftScope, setDraftScope] = useState("unsaved");
   const [attachedFlexure, setAttachedFlexure] = useState<string[]>([]);
@@ -228,6 +233,10 @@ export default function App() {
       window.scrollTo(0, 0);
     });
   }
+
+  useEffect(() => {
+    if (isTensilePage(page)) setOtherToolsOpen(true);
+  }, [page]);
 
   function setPage(next: Page) { navigate({ page: next }); }
 
@@ -1132,21 +1141,28 @@ export default function App() {
         </div>
         <nav className="side-nav" aria-label="Study navigation">
           <span className="eyebrow">WORKSPACE</span>
-          <button aria-label="Overview" aria-current={page === "overview" ? "page" : undefined} className={page === "overview" ? "nav-item active" : "nav-item"} onClick={() => setPage("overview")}>
-            <Gauge size={17} /><span>Overview</span>
-          </button>
           <button aria-label="Three-point bending" aria-current={page === "flexure" ? "page" : undefined} className={page === "flexure" ? "nav-item active" : "nav-item"} onClick={() => setPage("flexure")}>
             <Activity size={18} /><span>Three-point bending</span>
           </button>
-          <button aria-label="Tensile data and setup" aria-current={page === "data" ? "page" : undefined} className={page === "data" ? "nav-item active" : "nav-item"} onClick={() => setPage("data")}>
-            <Database size={17} /><span>Tensile setup</span>{rows.length > 0 && <span className="nav-count">{rows.length}</span>}
+          <button aria-label="Overview" aria-current={page === "overview" ? "page" : undefined} className={page === "overview" ? "nav-item active" : "nav-item"} onClick={() => setPage("overview")}>
+            <Gauge size={17} /><span>Overview</span>
           </button>
-          <button aria-label="Tensile results" aria-current={page === "results" ? "page" : undefined} className={page === "results" ? "nav-item active" : "nav-item"} onClick={() => setPage("results")}>
-            <BarChart3 size={17} /><span>Tensile results</span>
+          <button type="button" className="nav-item" aria-label="Other tools" title="Other tools"
+            aria-expanded={otherToolsOpen} aria-controls="other-tools-links"
+            onClick={() => setOtherToolsOpen((open) => !open)}>
+            <Settings2 size={17} aria-hidden="true" /><span>Other tools</span>
           </button>
-          <button aria-label="Isotropic tensile FEM" aria-current={page === "fem" ? "page" : undefined} className={page === "fem" ? "nav-item active" : "nav-item"} onClick={() => setPage("fem")}>
-            <Box size={17} /><span>Isotropic tensile FEM</span>
-          </button>
+          <div id="other-tools-links" className="other-tools-links" hidden={!otherToolsOpen}>
+            <button aria-label="Tensile data and setup" aria-current={page === "data" ? "page" : undefined} className={page === "data" ? "nav-item active" : "nav-item"} onClick={() => setPage("data")}>
+              <Database size={17} /><span>Tensile setup</span>{rows.length > 0 && <span className="nav-count">{rows.length}</span>}
+            </button>
+            <button aria-label="Tensile results" aria-current={page === "results" ? "page" : undefined} className={page === "results" ? "nav-item active" : "nav-item"} onClick={() => setPage("results")}>
+              <BarChart3 size={17} /><span>Tensile results</span>
+            </button>
+            <button aria-label="Isotropic tensile FEM" aria-current={page === "fem" ? "page" : undefined} className={page === "fem" ? "nav-item active" : "nav-item"} onClick={() => setPage("fem")}>
+              <Box size={17} /><span>Isotropic tensile FEM</span>
+            </button>
+          </div>
         </nav>
         <div className="sidebar-bottom">
           <div className="local-card">
@@ -1248,14 +1264,8 @@ export default function App() {
             <OverviewPage
               studyName={studyName}
               setStudyName={setStudyName}
-              sourceFileName={sourceFileName}
-              rowCount={rows.length}
-              hasAnalysis={Boolean(analysis)}
               onFlexure={() => setPage("flexure")}
               onFlexureLibrary={() => navigate({ page: "flexure", library: true })}
-              onData={() => setPage("data")}
-              onResults={() => setPage("results")}
-              onFem={() => setPage("fem")}
             />
           )}
 
@@ -1400,18 +1410,11 @@ export default function App() {
 interface OverviewPageProps {
   studyName: string;
   setStudyName: (name: string) => void;
-  sourceFileName: string;
-  rowCount: number;
-  hasAnalysis: boolean;
   onFlexure: () => void;
   onFlexureLibrary: () => void;
-  onData: () => void;
-  onResults: () => void;
-  onFem: () => void;
 }
 
 function OverviewPage(props: OverviewPageProps) {
-  const hasData = props.rowCount > 0;
   return (
     <>
       <section className="overview-intro">
@@ -1428,23 +1431,7 @@ function OverviewPage(props: OverviewPageProps) {
         </div>
       </section>
 
-      <div className="section-title-row"><div><h2>Tensile analysis and modeling</h2></div></div>
-      <section className="workflow-cards">
-      <WorkflowCard icon={<Database size={18} />} title="Tensile data and setup" status={hasData ? "complete" : "current"} description={hasData ? `${props.sourceFileName} · ${props.rowCount.toLocaleString()} rows` : "Import the native file, map the channels and enter measured specimen dimensions."} action={hasData ? "Review data" : "Open tensile setup"} onClick={props.onData} />
-      <WorkflowCard icon={<BarChart3 size={18} />} title="Tensile results" status={props.hasAnalysis ? "complete" : "locked"} description="Review force–extension and stress–strain curves and campaign summaries." action="Open results" onClick={props.onResults} />
-      <WorkflowCard icon={<Box size={18} />} title="Isotropic tensile FEM" status="current" description="Configure a rectangular or ASTM D638 tensile specimen and inspect the solver result." action="Open FEM" onClick={props.onFem} />
-      </section>
     </>
-  );
-}
-
-function WorkflowCard(props: { icon: ReactNode; title: string; description: string; action: string; status: "complete" | "current" | "locked"; onClick: () => void }) {
-  return (
-    <button className={`workflow-card ${props.status}`} onClick={props.onClick}>
-      <div className="workflow-top"><span className="workflow-icon">{props.icon}</span>{props.status === "complete" && <CheckCircle2 className="workflow-complete" size={17} />}</div>
-      <strong>{props.title}</strong><p>{props.description}</p>
-      <span className="workflow-action">{props.action}<ArrowRight size={14} /></span>
-    </button>
   );
 }
 
