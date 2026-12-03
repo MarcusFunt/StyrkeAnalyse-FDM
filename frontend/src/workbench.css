@@ -69,6 +69,7 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   font-size: 12px !important; font-weight: 700; white-space: normal;
 }
 .origin-synthetic { background: #fff2d6; color: #734803 !important; }
+.origin-published { background: #eee8ff; color: #503c83 !important; }
 .flexure-result { scroll-margin-block-start: 14px; }
 .flex-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 11px; margin: 15px 0; }
 .flex-metric { border: 1px solid var(--line); border-radius: 10px; background: #f7fafb; padding: 12px; min-width: 0; }

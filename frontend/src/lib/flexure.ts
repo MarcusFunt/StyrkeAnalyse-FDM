@@ -9,12 +9,13 @@ export const RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{
 const SHA256 = /^[0-9a-f]{64}$/;
 
 export type Draft = Record<string, unknown>;
-export type Origin = "synthetic" | "laboratory";
-export type Orientation = "flat" | "upright";
+export type Origin = "synthetic" | "laboratory" | "published";
+export type Orientation = "flat" | "upright" | "unknown";
 export const displacementNames = {
   direct: "Direct midspan displacement",
   corrected_crosshead: "Compliance-corrected crosshead displacement",
   force_only: "Force only",
+  published_export: "Published source export displacement",
 };
 
 export interface FlexurePoint {
@@ -107,7 +108,14 @@ export function isRecord(value: unknown): value is Draft {
 }
 
 export function sourceLabel(origin?: Origin | null): string {
-  return origin === "synthetic" ? "Synthetic test data" : origin === "laboratory" ? "Laboratory data" : "Origin unavailable";
+  return origin === "synthetic" ? "Synthetic test data"
+    : origin === "laboratory" ? "Laboratory data"
+      : origin === "published" ? "Published reference data" : "Origin unavailable";
+}
+
+export function sourceTone(origin?: Origin | null): string {
+  return origin === "synthetic" ? "origin-synthetic"
+    : origin === "published" ? "origin-published" : "origin-laboratory";
 }
 
 export function numberLabel(value: number | null | undefined): string {
@@ -188,6 +196,13 @@ const reasons: Record<string, string> = {
   missing_or_interrupted_conventional_samples: "The conventional deflection crossing is missing a continuous force and deflection bracket.",
   force_only: "The declared measurement method supports force and time only.",
   sparse_gross_section_nominal_stress: "Stress uses the gross specimen section and is a nominal response for this sparse print.",
+  published_reference_not_project_validation: "External data checks the import and reduction workflow. It does not validate this project's own material or machine.",
+  published_displacement_not_project_calibrated: "The published displacement column has not been independently calibrated or confirmed as a support-relative midspan measurement.",
+  published_license_unverified: "The dataset license has not been verified. Keep the source file out of public packages until its terms are confirmed.",
+  published_geometry_reported: "Dimensions were reported by the cited publication; they were not measured in this project.",
+  published_geometry_inferred: "At least one geometry value was inferred rather than measured or explicitly reported.",
+  published_orientation_unknown: "The source does not establish a project-compatible flat or upright orientation.",
+  published_profile_unknown: "The source does not establish a project-compatible specimen profile.",
   rig_fault: "The run was excluded because of a rig fault.",
   excluded: "The run was excluded by its metadata.",
 };
