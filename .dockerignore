@@ -28,3 +28,7 @@ project_sources
 frontend/node_modules
 frontend/dist
 frontend/*.tsbuildinfo
+
+frontend/test-results
+frontend/.playwright-data
+frontend/gui-audit-temp
