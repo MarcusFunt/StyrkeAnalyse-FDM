@@ -557,3 +557,67 @@ axes displayed as 3.5 GPa. Observed the correct sources and discretization
 controls and re-opened the saved attempt after a browser reload. This reproduces
 the previous geometry-only same-material check, not an experiment. 89 frontend
 tests, production build and 18 focused Python checks passed.
+
+### TEST-20261204-overnight-004 — Add a data-independent container canary
+
+The simulated straight-road fixtures were run with the pinned VOLCO and actual
+CalculiX through the native solver CLI: at 0.35 mm, flat 11.07546 N and upright
+4.999225 N. This only tests synthetic plumbing. The opt-in automated check
+submits the same generated pair via the real Docker stage, verifies each G-code
+digest, verifies the replay artifact, and asserts the run has no fracture result.
+Cloud Docker was not available locally; exercise the container in hosted CI.
+
+### TEST-20261204-overnight-006 — Integrate the paired-solver canary and record Windows Docker evidence
+
+Integrated the separate Docker canary from `679d1500ccb172f32eed37a68c6728a921d9f59f`
+into the material-evidence checkpoint `e94746b443140b93857b7440f78f51073aada44e`.
+The historical development log and the material-card, grid and provenance
+documentation are retained. The canary tests the production Docker executor
+with temporary test storage and two generated straight-road coupons. It checks
+the paired G-code digests, the returned replay and its provenance, and that the
+result does not claim a fracture prediction.
+
+- **Windows Docker, passed 1/1 in 39.19 s** on Marcus Computer at the separate
+  canary checkpoint `73afe60`.
+- **Windows Docker, passed 1/1 in 36.51 s** on Marcus Computer for the
+  material-evidence source (`e94746b`, published as `fe45ba6`) plus the same
+  separate test. Both runs used `DockerStageExecutor` and isolated storage.
+- **Cloud focused check, passed:** Ruff lint and format checks on
+  `tests/test_{toolpath_flexure_container,toolpath_job,toolpath_flexure,calculix_flexure}.py`;
+  pytest on those four files passed 18 tests with the available CalculiX binary.
+  The opt-in Docker canary was skipped on cloud because no test image was specified.
+
+These are isolated test results, not a hosted CI result and not a test of the
+live GUI, a real rig, measured material constants or fracture. Record the
+separate Windows GUI acceptance results against the exact tested source and
+container revisions, exercised browser flows, and their evidence location when
+verified. Do not infer the browser results from this container canary.
+
+### TEST-20261204-overnight-007 — Windows Docker browser acceptance
+
+On Marcus Computer, built the GUI, runner and experimental reduction images from
+the exact published source revision `fe45ba6`. The candidate used a test-only
+Docker network and an independent data volume. The old live GUI and its storage
+were never targeted. This integrated checkpoint has the same application source;
+only the build workflow, canary test and documentation differ.
+
+- **10/10 Chromium desktop/mobile candidate regressions passed**, including the
+  Danish-locale CSV workflow and both matched-report exports (Markdown and JSON).
+- **1/1 additional genuine Harvard browser rerun passed.** The result kept its
+  published-reference origin and was excluded from project comparisons.
+
+This is isolated browser acceptance, not live deployment or physical-rig
+validation. The native browser-to-CalculiX test with the actual Orca pair and
+the synthetic Docker executor canary remain separate evidence.
+
+### TEST-20261204-overnight-007 — Windows browser to Docker solver and verified download
+
+In a fresh test-only study volume on Marcus Computer, Chrome submitted two
+generated G-codes through the containerized GUI and runner at fe45ba6. A separate
+Docker stage reconstructed and solved the pair; both WebGL views displayed
+11.075 N flat and 4.999 N upright at 0.35 mm with the illustrative card
+(0.10 mm voxel pitch; 0.50 mm FE cell edges). The downloaded replay retained both
+original digests and the research-only material evidence. Reloading the browser
+and following the saved attempt worked. Visually inspected the completed view.
+This verifies installed software on synthetic inputs, not measured PLA or
+fracture. The live GUI, existing study data and Blender queue were not changed.
