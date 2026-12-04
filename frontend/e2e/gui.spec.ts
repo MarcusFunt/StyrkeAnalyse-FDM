@@ -727,3 +727,91 @@ test("compare a sealed flat/upright pair and export the matched evidence", async
   expect(exported.pair_evidence_id).toBe("E2E synthetic matched pair");
   expect(exported.report.contrasts).toContainEqual(expect.objectContaining({ metric: "peak_force_n", upright_minus_flat: -10 }));
 });
+
+test("bending replay scrubs both orientations without a WebGL context", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+      if (type.startsWith("webgl")) return null;
+      return Reflect.apply(original, this, [type, ...args]);
+    } as typeof original;
+  });
+  const points_mm = [[0, 0, 0], [80, 0, 0], [40, 10, 4]];
+  const beam = {
+    points_mm,
+    surface_triangles: [[0, 1, 2]],
+    displacement_mm: [[0, 0, 0], [0, 0, 0], [0, 0, -0.5]],
+    axial_stress_mpa: [-3, 0, 6],
+    reference_force_n: 25,
+  };
+  await page.goto("/");
+  await page.getByRole("button", { name: "Bending FEM replay", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Bending FEM replay", exact: true })).toBeVisible();
+  await page.getByLabel("Replay JSON").setInputFiles({
+    name: "replay.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      schema_version: 1,
+      geometry: {
+        length_mm: 80, width_mm: 10, depth_mm: 4, span_mm: 64,
+        left_support_x_mm: 8, right_support_x_mm: 72, nose_x_mm: 40,
+      },
+      reference_deflection_mm: 0.5,
+      cases: { flat: beam, upright: { ...beam, reference_force_n: 15 } },
+    })),
+  });
+  await expect(page.getByText("WebGL2 is unavailable.", { exact: false })).toHaveCount(2);
+  await page.getByRole("slider", { name: "Displacement", exact: true }).fill("0.25");
+  await expect(page.getByText("12.5 N", { exact: true })).toBeVisible();
+  await expect(page.getByText("7.5 N", { exact: true })).toBeVisible();
+  await expect(page.getByText("50 N/mm", { exact: true })).toBeVisible();
+  await expect(page.getByText("30 N/mm", { exact: true })).toBeVisible();
+
+  // The replay clock is simulated to test playback deterministically.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
+  const displacement = page.getByRole("slider", { name: "Displacement", exact: true });
+  const chartMarkerX = () => page.getByRole("img", { name: /linear predicted force/iu }).locator("circle").evaluateAll(
+    (markers) => markers.map((marker) => Number(marker.getAttribute("cx"))),
+  );
+  await expect(displacement).toHaveValue("0.25");
+  expect(await chartMarkerX()).toEqual([212, 212]);
+
+  await expect(page.getByText(/Illustrative layer lines.*not actual layer height or G-code/)).toBeVisible();
+  await page.getByLabel("Layer guides").uncheck();
+  await expect(page.getByText(/Illustrative layer lines/)).toHaveCount(0);
+  await page.getByLabel("Stress map").uncheck();
+  await expect(page.getByText(/Stress map off/)).toBeVisible();
+  await expect(page.getByText(/Signed longitudinal stress/)).toHaveCount(0);
+  await expect(page.getByText("12.5 N", { exact: true })).toBeVisible();
+  await expect(page.getByText("7.5 N", { exact: true })).toBeVisible();
+  await page.getByLabel("Stress map").check();
+  await expect(page.getByText(/Signed longitudinal stress/)).toBeVisible();
+
+  await page.getByLabel("Playback speed").selectOption("0.5");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.clock.runFor(1_200);
+  await page.getByRole("button", { name: "Pause" }).click();
+  const pausedAt = Number(await displacement.inputValue());
+  expect(pausedAt).toBeGreaterThan(0.33);
+  expect(pausedAt).toBeLessThan(0.37);
+  await page.clock.runFor(2_000);
+  expect(Number(await displacement.inputValue())).toBe(pausedAt);
+
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByLabel("Playback speed").selectOption("2");
+  await page.clock.runFor(600);
+  await expect(page.getByRole("button", { name: "Play again" })).toBeVisible();
+  await expect(displacement).toHaveValue("0.5");
+  expect(await chartMarkerX()).toEqual([368, 368]);
+  await expect(page.getByText("25 N", { exact: true })).toBeVisible();
+  await expect(page.getByText("15 N", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Play again" }).click();
+  await expect(displacement).toHaveValue("0");
+  await page.clock.runFor(160);
+  expect(Number(await displacement.inputValue())).toBeGreaterThan(0);
+  await displacement.fill("0.25");
+  await page.clock.runFor(1_800);
+  await expect(displacement).toHaveValue("0.25");
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+});

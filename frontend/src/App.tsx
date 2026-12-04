@@ -54,8 +54,9 @@ import { useRunnerReadiness } from "./lib/runnerReadiness";
 const ResultsChart = lazy(() => import("./ResultsChart"));
 
 const FlexurePage = lazy(() => import("./FlexurePage"));
+const FlexureReplayPage = lazy(() => import("./FlexureReplayPage"));
 
-type Page = "overview" | "data" | "results" | "fem" | "flexure";
+type Page = "overview" | "data" | "results" | "fem" | "flexure" | "flexure-replay";
 type Route = { page: Page; library?: boolean; runId?: string };
 
 function isTensilePage(page: string | undefined): page is "data" | "results" | "fem" {
@@ -65,7 +66,7 @@ function isTensilePage(page: string | undefined): page is "data" | "results" | "
 function readRoute(): Route {
   const [, page, section, id] = window.location.hash.split("/");
   if (page === "flexure") return { page, library: section === "library", runId: section === "run" && RUN_ID.test(id ?? "") ? id : undefined };
-  return { page: page === "overview" || isTensilePage(page) ? page : "flexure" };
+  return { page: page === "overview" || page === "flexure-replay" || isTensilePage(page) ? page : "flexure" };
 }
 type ApiState = "checking" | "ready" | "offline";
 type ForceUnit = "N" | "kN";
@@ -1132,7 +1133,7 @@ export default function App() {
     ? "Study overview"
     : page === "data"
       ? "Data & setup"
-      : page === "fem" ? "Isotropic tensile FEM" : page === "flexure" ? "Three-point bending" : "Results explorer";
+      : page === "fem" ? "Isotropic tensile FEM" : page === "flexure" ? "Three-point bending" : page === "flexure-replay" ? "Bending FEM replay" : "Results explorer";
   const campaignSpecimens = createWorkspace().specimens;
   const canSaveStudy = Boolean(rows.length || attachedFlexure.length || serverStudyId);
 
@@ -1155,6 +1156,9 @@ export default function App() {
           <span className="eyebrow">WORKSPACE</span>
           <button aria-label="Three-point bending" aria-current={page === "flexure" ? "page" : undefined} className={page === "flexure" ? "nav-item active" : "nav-item"} onClick={() => setPage("flexure")}>
             <Activity size={18} /><span>Three-point bending</span>
+          </button>
+          <button aria-label="Bending FEM replay" aria-current={page === "flexure-replay" ? "page" : undefined} className={page === "flexure-replay" ? "nav-item active" : "nav-item"} onClick={() => setPage("flexure-replay")}>
+            <Box size={17} /><span>Bending FEM replay</span>
           </button>
           <button aria-label="Overview" aria-current={page === "overview" ? "page" : undefined} className={page === "overview" ? "nav-item active" : "nav-item"} onClick={() => setPage("overview")}>
             <Gauge size={17} /><span>Overview</span>
@@ -1265,7 +1269,7 @@ export default function App() {
             <div>
               <div className="page-kicker">FDM STRENGTH ANALYSIS</div>
               <h1 id="workspace-page-title" tabIndex={-1}>{pageTitle}</h1>
-              <p>{page === "overview" ? "A clear path from test data to traceable results." : page === "data" ? "Bring in a tensile test, confirm the columns and specimen dimensions." : page === "fem" ? "Configure an isotropic solve and inspect its immutable results." : page === "flexure" ? "Reduce and reopen flexural test runs." : "Inspect the measured curve and the calculation behind it."}</p>
+              <p>{page === "overview" ? "A clear path from test data to traceable results." : page === "data" ? "Bring in a tensile test, confirm the columns and specimen dimensions." : page === "fem" ? "Configure an isotropic solve and inspect its immutable results." : page === "flexure" ? "Reduce and reopen flexural test runs." : page === "flexure-replay" ? "Replay a paired flat and upright elastic simulation." : "Inspect the measured curve and the calculation behind it."}</p>
             </div>
             {(page === "data" || page === "results") && <div className="heading-state"><span className={rows.length ? "state-check complete" : "state-check"}>{rows.length ? <Check size={13} /> : "1"}</span><span>Data</span><span className="state-line" /><span className={analysis ? "state-check complete" : "state-check"}>{analysis ? <Check size={13} /> : "2"}</span><span>Results</span></div>}
           </div>
@@ -1354,6 +1358,12 @@ export default function App() {
                 hash={hashBytes} base64={arrayBufferToBase64} download={downloadFile} />
             </Suspense>
           </div>}
+
+          {page === "flexure-replay" && (
+            <Suspense fallback={<p role="status">Loading bending replay…</p>}>
+              <FlexureReplayPage />
+            </Suspense>
+          )}
 
           {page === "fem" && (
             <FemPage

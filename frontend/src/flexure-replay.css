@@ -1,0 +1,39 @@
+.flex-replay { display: grid; gap: 1.15rem; }
+.flex-replay-intake, .flex-replay-card, .flex-replay-details {
+  border: 1px solid #d5e0e1;
+  border-radius: 0.75rem;
+  padding: clamp(0.75rem, 2vw, 1.3rem);
+  background: #fff;
+  color: #233944;
+}
+.flex-replay-intake, .flex-replay-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+.flex-replay-intake h2, .flex-replay-card h3 { margin: 0 0 0.5rem; }
+.flex-replay-intake p, .flex-replay-details p { margin: 0.35rem 0 0.75rem; }
+.flex-replay-intake input { max-width: 100%; display: block; margin: 0.35rem 0; }
+.flex-replay-error { color: #9c2c20; font-weight: 600; }
+.flex-replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.flex-replay-speed { display: inline-flex; gap: .4rem; align-items: center; }
+.flex-replay-controls input { flex: 1 1 10rem; accent-color: #076d6c; }
+.flex-replay-controls output { min-width: 4.5rem; font-variant-numeric: tabular-nums; }
+.flex-replay-overlays { display: flex; flex-wrap: wrap; gap: .75rem; border: 0; padding: 0; margin: 0; }
+.flex-replay-overlays legend { padding: 0; margin-bottom: .35rem; }
+.flex-replay-overlays label { display: flex; align-items: center; gap: .35rem; }
+.flex-replay-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .9rem; }
+.flex-replay-canvas, .flex-replay-fallback { width: 100%; height: clamp(12rem, 28vw, 23rem); display: block; border-radius: .45rem; }
+.flex-replay-fallback { display: grid; align-content: center; text-align: center; padding: 1rem; background: #edf2f3; }
+.flex-replay-card dl { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: .85rem 0 0; }
+.flex-replay-card dt { font-size: .85rem; }
+.flex-replay-card dd { margin: .3rem 0 0; font-size: 1.08rem; font-weight: 700; }
+.flex-replay-scale { height: .7rem; border-radius: .4rem; background: linear-gradient(90deg, #237fdf, #ebeff0, #e83c38); }
+.flex-replay-scale-labels, .flex-replay-series { display: flex; justify-content: space-between; gap: .6rem; font-size: .8rem; }
+.flex-replay-force { margin: 0; width: 100%; }
+.flex-replay-force svg { font: 12px system-ui, sans-serif; fill: currentColor; width: 100%; max-height: 16rem; }
+.flex-replay-series span:first-child { color: #076d6c; }
+.flex-replay-series span:last-child { color: #8a4823; }
+@media (max-width: 720px) {
+  .flex-replay-intake, .flex-replay-details, .flex-replay-pair { grid-template-columns: minmax(0, 1fr); }
+}

@@ -52,6 +52,37 @@ def flexure(source: Path, parameters: Path, output_directory: Path) -> None:
     typer.echo(bundle.resolve())
 
 
+@app.command("flexure-calculix")
+def flexure_calculix(
+    request: Path,
+    output_directory: Path,
+    ccx: str = typer.Option("ccx", help="CalculiX executable name or path."),
+) -> None:
+    """Solve a generic flat/upright elastic pair and export its visualization fields."""
+    from subprocess import TimeoutExpired
+
+    from fdm_strength.calculix_flexure import BendingRequest, solve_pair
+
+    try:
+        specification = BendingRequest.model_validate_json(request.read_bytes())
+        result = solve_pair(specification, output_directory, executable=ccx)
+    except (OSError, ValueError, TimeoutExpired) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(result)
+
+
+@app.command("flexure-calculix-trace")
+def flexure_calculix_trace(bundle: Path, replay: Path, orientation: str, output_csv: Path) -> None:
+    """Export a verified, bounded measurement chord for the cached Blender replay."""
+    from fdm_strength.calculix_flexure import write_measurement_trace
+
+    try:
+        info = write_measurement_trace(bundle, replay, orientation, output_csv)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(json.dumps(info, indent=2))
+
+
 @app.command("flexure-replay")
 def flexure_replay(bundle: Path) -> None:
     """Verify bundle hashes and repeat the sealed flexural reduction."""

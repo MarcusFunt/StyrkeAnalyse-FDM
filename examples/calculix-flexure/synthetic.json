@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "geometry": {"length_mm": 80, "width_mm": 10, "depth_mm": 4, "span_mm": 64},
+  "material": {
+    "e1_mpa": 3500,
+    "e2_mpa": 3500,
+    "e3_mpa": 1750,
+    "nu12": 0.3,
+    "nu13": 0.3,
+    "nu23": 0.3,
+    "g12_mpa": 1346.1538461538462,
+    "g13_mpa": 1346.1538461538462,
+    "g23_mpa": 1346.1538461538462
+  },
+  "material_source": "Illustrative verification constants only, not a measured or recommended PLA card",
+  "reference_deflection_mm": 0.35,
+  "mesh": {"span_cells": 32, "width_cells": 4, "depth_cells": 4}
+}

@@ -17,6 +17,9 @@ runner may have Docker socket access. See the [operating and verification limits
 bending** in the browser with the same native CSV and metadata sidecar. The
 [protocol](docs/sop/Flexure_Protocol.md) and [pilot sheet](docs/sop/Flexure_Pilot.md)
 describe the experimental profile and the evidence needed for laboratory results.
+
+For the optional, separate flat/upright elastic simulation and the in-app and
+Blender replay, see [CalculiX orientation flexure](docs/sop/CalculiX_Orientation_Flexure.md).
 The [findings ledger](docs/sop/Flexure_Findings_Disposition.md) tracks all 52
 readiness findings.
 
