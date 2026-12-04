@@ -2,6 +2,9 @@
 
 **Status** · Lab access, installed calibration and physical measurements pending.
 
+Use the [one-page lab-day quickstart](Flexure_Lab_Day_Quickstart.md) at the instrument;
+this document defines the full evidence and acceptance requirements.
+
 Target a supervised pilot or confirm fallback access by Friday 4 December. Review two pilot files before Monday 7 December where feasible. Freeze experimental evidence Thursday 10 December. The school deadline is Sunday 13 December at 14:30 Copenhagen. The laboratory owns supervision, load and travel limits and stop controls.
 
 | Evidence | Record with the original files |

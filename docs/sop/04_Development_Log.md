@@ -704,3 +704,22 @@ The metric table continues to carry the canonical values and qualification.
   published-reference segregation, storage navigation and fallback replay.
 - Test data and figures are software evidence only. No live deployment,
   fixture measurements or PLA calibration.
+
+### TEST-20261204-overnight-013 — Rehearse CLI fallback for the lab day
+
+On the isolated worked-report source checkout (remote 38a1c2b, local db516de),
+used the installed locked Python environment with this checkout's `src` on
+`PYTHONPATH` to invoke `python -m fdm_strength.cli`: `inspect` on
+`examples/flexure/golden.csv`; `flexure` with its corresponding JSON sidecar;
+`flexure-replay` on the generated bundle; and `flexure-campaign` on that
+bundle with `--depth-step-mm 0.05`. The golden source digest was
+`bc16d9483d04b899c015f9f542cd82f0a0bbfba2315e97648099a0e7e64bbc5a`.
+All four commands succeeded; replay reported 120 N, 1,920 N·mm, 72 MPa,
+29.296875 N/mm and 3,000 MPa, with no observed break endpoint. The campaign
+produced specimen/group CSVs, a trace SVG and its copied evidence bundle.
+An appended newline in a separate copy of the source caused replay to
+reject the bundle (nonzero exit, SHA-256 or size mismatch), as intended.
+
+The lab-day quickstart links the physically supervised pilot, GUI report
+outputs and the CLI rescue route. Documentation only; no new application
+code, physical validation, or changes to the live service.
