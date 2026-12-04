@@ -144,3 +144,21 @@ Supply `--flat-gcode` and `--upright-gcode` on the film command to show commande
 layer planes rather than illustrative ones. The renderer does not overwrite an
 existing video. The plotted loading and unloading are a synthetic elastic cycle,
 not measured machine timing or post-failure behavior.
+
+## Background variants for the studio comparison scene
+
+For a comparison scene containing the "Continuous studio sweep" mesh, render a
+single matched preview or write a new scene with a different studio sweep.
+The original file and sequences are not overwritten. Use a fresh output directory
+for subsequent animation renders; never mix different backgrounds in one sequence.
+
+```sh
+blender -b comparison.blend -t 4 --python-exit-code 1 \
+  --python scripts/preview_flexure_backdrops.py -- preview-directory 85
+blender -b comparison.blend --python-exit-code 1 \
+  --python scripts/apply_flexure_backdrop.py -- porcelain comparison-porcelain.blend
+```
+
+Porcelain gives the fixture more separation on a light report page; graphite
+keeps a subdued dark theme. The material changes the indirect light, not the
+camera, fixture, sample deformation, stress field or simulation inputs.

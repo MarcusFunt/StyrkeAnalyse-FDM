@@ -77,17 +77,18 @@ export default function FlexureReplayScene(props: Props) {
 
     const showStress = { value: 1 };
     const showLayers = { value: 1 };
+    const orientationTint = { value: new THREE.Color(direction === "flat" ? "#42a9aa" : "#df955c") };
     const surfaceMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
     surfaceMaterial.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, { showStress, showLayers });
+      Object.assign(shader.uniforms, { showStress, showLayers, orientationTint });
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nattribute float restLayer;\nvarying float vLayer;")
         .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLayer = restLayer;");
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", "#include <common>\nvarying float vLayer;\nuniform float showStress;\nuniform float showLayers;")
+        .replace("#include <common>", "#include <common>\nvarying float vLayer;\nuniform float showStress;\nuniform float showLayers;\nuniform vec3 orientationTint;")
         .replace("#include <color_fragment>", `
           #include <color_fragment>
-          diffuseColor.rgb = mix(vec3(0.52, 0.56, 0.58), diffuseColor.rgb, showStress);
+          diffuseColor.rgb = mix(orientationTint, diffuseColor.rgb, showStress);
           float layerGradient = fwidth(vLayer);
           float lineDistance = abs(fract(vLayer + 0.5) - 0.5);
           float line = 1.0 - smoothstep(0.0, clamp(layerGradient, 0.025, 0.30), lineDistance);

@@ -71,3 +71,27 @@ It does not demonstrate superior experimental accuracy. The meaningful next
 check is to compare the solid, isotropic toolpath and calibrated orthotropic
 predictions against the same fitting interval on held-out flat/upright rig curves.
 Only then evaluate whether separate interface or fracture data justify a failure model.
+
+### Geometry versus material: matched control checks
+
+All results below use the same nominal span (64 mm) and imposed nose displacement
+(0.35 mm). The solid control uses the same 0.4 mm FE grid and fixture constraints.
+
+| Modeling input | FE edge length | Flat (N/mm) | Upright (N/mm) |
+| --- | ---: | ---: | ---: |
+| Fully solid, isotropic 3.5 GPa control | 0.40 mm | 33.95 | Same geometry and isotropic material |
+| 0.05 mm occupancy, same isotropic 3.5 GPa material | 0.40 mm | 33.23 | 31.02 |
+| 0.05 mm occupancy, illustrative orthotropic card | 0.40 mm | 33.14 | 15.56 |
+| 0.05 mm occupancy, illustrative orthotropic card | 0.50 mm | 33.12 | 15.73 |
+
+With the isotropic card, the two reconstructions differ by **6.7%** in stiffness
+relative to flat. With the illustrative orthotropic card the difference is
+**53.0%**: most of that larger gap comes from the material assumption, not the
+toolpaths alone. The 0.4/0.5 mm FE comparison changes predicted stiffness by
+about 0.04% flat and 1.11% upright. This is a grid-sensitivity check for stiffness,
+not convergence of peak stress, an experimental accuracy claim, or failure validation.
+
+In the replay, **Compare at → Equal load** moves both virtual loading noses
+independently at the same reaction. The largest common load is the smaller
+reference load (5.446 N for this example); the display never extrapolates either
+case. The comparison still allows **Equal displacement**.

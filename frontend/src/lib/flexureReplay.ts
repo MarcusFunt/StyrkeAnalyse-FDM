@@ -132,6 +132,20 @@ export function deformedPoint(entry: ReplayCase, index: number, ratio: number): 
   return [x + ratio * dx, y + ratio * dy, z + ratio * dz];
 }
 
+export type ReplayControl = "displacement" | "force";
+
+export function sharedForceLimit(replay: FlexureReplay): number {
+  return Math.min(...directions.map((direction) => replay.cases[direction].reference_force_n));
+}
+
+export function deformationRatio(
+  replay: FlexureReplay, direction: Direction, position: number, control: ReplayControl,
+): number {
+  const ratio = Math.min(1, Math.max(0, position));
+  return control === "displacement" ? ratio :
+    ratio * sharedForceLimit(replay) / replay.cases[direction].reference_force_n;
+}
+
 export function replayForce(entry: ReplayCase, ratio: number): number {
   return entry.reference_force_n * ratio;
 }

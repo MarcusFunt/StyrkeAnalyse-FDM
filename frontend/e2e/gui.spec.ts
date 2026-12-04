@@ -814,4 +814,16 @@ test("bending replay scrubs both orientations without a WebGL context", async ({
   await page.clock.runFor(1_800);
   await expect(displacement).toHaveValue("0.25");
   await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+
+  await page.getByLabel("Compare at").selectOption("force");
+  const load = page.getByRole("slider", { name: "Shared load", exact: true });
+  await load.press("End");
+  await expect(load).toHaveAttribute("aria-valuetext", "15 N");
+  const flat = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Printed flat" }) });
+  const upright = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Printed upright" }) });
+  await expect(flat).toContainText("15 N");
+  await expect(flat).toContainText("0.3 mm");
+  await expect(upright).toContainText("15 N");
+  await expect(upright).toContainText("0.5 mm");
+  expect(await chartMarkerX()).toEqual([243.2, 368]);
 });

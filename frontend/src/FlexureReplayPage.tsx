@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ILLUSTRATIVE_LAYER_SPACING_MM, MAX_REPLAY_BYTES, directions, parseFlexureReplay, replayForce, sharedStressLimit, type Direction, type FlexureReplay } from "./lib/flexureReplay";
+import { ILLUSTRATIVE_LAYER_SPACING_MM, MAX_REPLAY_BYTES, deformationRatio, directions, parseFlexureReplay, replayForce, sharedForceLimit, sharedStressLimit, type Direction, type FlexureReplay, type ReplayControl } from "./lib/flexureReplay";
 import "./flexure-replay.css";
 
 const FlexureReplayScene = lazy(() => import("./FlexureReplayScene"));
@@ -7,7 +7,7 @@ const REPLAY_DURATION_MS = 3000;
 const labels = { flat: "Printed flat", upright: "Printed upright" };
 const number = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 3 });
 
-function ForceChart({ replay, ratio }: { replay: FlexureReplay; ratio: number }) {
+function ForceChart({ replay, ratio, control }: { replay: FlexureReplay; ratio: number; control: ReplayControl }) {
   const max = Math.max(replay.cases.flat.reference_force_n, replay.cases.upright.reference_force_n);
   const limitN = max * 1.1;
   const y = (force: number) => 169 - force / limitN * 134;
@@ -22,10 +22,11 @@ function ForceChart({ replay, ratio }: { replay: FlexureReplay; ratio: number })
       <text x="212" y="208" textAnchor="middle">Nose displacement (mm)</text>
       {[...directions].map((dir) => {
         const force = replay.cases[dir].reference_force_n;
+        const frame = deformationRatio(replay, dir, ratio, control);
         const color = dir === "flat" ? "#076d6c" : "#8a4823";
         return <g key={dir}>
           <line x1="56" y1="169" x2="368" y2={y(force)} stroke={color} strokeWidth="2.5" strokeDasharray={dir === "upright" ? "6 5" : undefined} />
-          <circle cx={56 + 312 * ratio} cy={y(force * ratio)} r="4" fill="white" stroke={color} strokeWidth="2" />
+          <circle cx={56 + 312 * frame} cy={y(force * frame)} r="4" fill="white" stroke={color} strokeWidth="2" />
         </g>;
       })}
     </svg>
@@ -38,6 +39,7 @@ export default function FlexureReplayPage() {
   const [error, setError] = useState("");
   const pickId = useRef(0);
   const [ratio, setRatio] = useState(0);
+  const [control, setControl] = useState<ReplayControl>("displacement");
   const ratioRef = useRef(0);
   const [speed, setSpeed] = useState(1);
   const [playing, setPlaying] = useState(false);
@@ -92,11 +94,14 @@ export default function FlexureReplayPage() {
   }, [playing, speed]);
 
   const replay = file?.replay;
+  const range = replay ? (control === "force" ? sharedForceLimit(replay) : replay.reference_deflection_mm) : 0;
+  const unit = control === "force" ? "N" : "mm";
+  const label = control === "force" ? "Shared load" : "Displacement";
   return <section className="flex-replay" aria-labelledby="flex-replay-heading">
     <div className="flex-replay-intake">
       <div>
         <h2 id="flex-replay-heading">Open a CalculiX bending replay</h2>
-        <p>Compare the two print orientations at the same displacement. Use the <code>replay.json</code> from the CalculiX orientation-flexure export. This opens a local file; there is no upload or solver job.</p>
+        <p>Compare the two print orientations at equal displacement or equal load. Use the <code>replay.json</code> from the CalculiX orientation-flexure export. This opens a local file; there is no upload or solver job.</p>
       </div>
       <div>
         <label htmlFor="flex-replay-file">Replay JSON</label>
@@ -125,11 +130,25 @@ export default function FlexureReplayPage() {
             <option value="2">2×</option>
           </select>
         </label>
-        <label htmlFor="flex-replay-displacement">Displacement</label>
-        <input id="flex-replay-displacement" type="range" min="0" max={replay.reference_deflection_mm} step={replay.reference_deflection_mm / 1000}
-          value={ratio * replay.reference_deflection_mm} aria-valuetext={number.format(ratio * replay.reference_deflection_mm) + " millimetres"}
-          onChange={(event) => { setPlaying(false); updateRatio(Number(event.currentTarget.value) / replay.reference_deflection_mm); }} />
-        <output htmlFor="flex-replay-displacement">{number.format(ratio * replay.reference_deflection_mm)} mm</output>
+        <label className="flex-replay-speed">Compare at
+          <select value={control} onChange={(event) => {
+            setPlaying(false);
+            setControl(event.currentTarget.value === "force" ? "force" : "displacement");
+            updateRatio(0);
+          }}>
+            <option value="displacement">Equal displacement</option>
+            <option value="force">Equal load</option>
+          </select>
+        </label>
+        <label htmlFor="flex-replay-displacement">{label}</label>
+        <input id="flex-replay-displacement" type="range" min="0" max={control === "force" ? 1000 : range} step={control === "force" ? 1 : range / 1000}
+          value={control === "force" ? Math.round(ratio * 1000) : ratio * range}
+          aria-valuetext={number.format(ratio * range) + " " + unit}
+          onChange={(event) => {
+            setPlaying(false);
+            updateRatio(Number(event.currentTarget.value) / (control === "force" ? 1000 : range));
+          }} />
+        <output htmlFor="flex-replay-displacement">{number.format(ratio * range)} {unit}</output>
         <button type="button" className="button button-secondary" onClick={() => setResetRevision((previous) => previous + 1)}>Reset cameras</button>
       </div>
       <fieldset className="flex-replay-overlays">
@@ -140,17 +159,19 @@ export default function FlexureReplayPage() {
       <div className="flex-replay-pair">
         {directions.map((direction) => {
           const entry = replay.cases[direction];
+          const frame = deformationRatio(replay, direction, ratio, control);
           return <article className="flex-replay-card" key={direction}>
             <h3>{labels[direction]}</h3>
             {unavailable[direction] ? <p className="flex-replay-fallback" role="status">WebGL2 is unavailable. The predicted force and stiffness are still shown.</p> :
               <Suspense fallback={<p className="flex-replay-fallback" role="status">Preparing the model…</p>}>
-                <FlexureReplayScene entry={entry} geometry={replay.geometry} deflection={replay.reference_deflection_mm} ratio={ratio}
+                <FlexureReplayScene entry={entry} geometry={replay.geometry} deflection={replay.reference_deflection_mm} ratio={frame}
                   resetRevision={resetRevision} label={labels[direction]} limit={limit}
                   direction={direction} showStress={showStress} showLayers={showLayers}
                   onUnavailable={() => setUnavailable((previous) => ({ ...previous, [direction]: true }))} />
               </Suspense>}
             <dl>
-              <div><dt>Predicted reaction</dt><dd>{number.format(replayForce(entry, ratio))} N</dd></div>
+              <div><dt>Predicted reaction</dt><dd>{number.format(replayForce(entry, frame))} N</dd></div>
+              <div><dt>Nose deflection</dt><dd>{number.format(frame * replay.reference_deflection_mm)} mm</dd></div>
               <div><dt>Elastic stiffness</dt><dd>{number.format(entry.reference_force_n / replay.reference_deflection_mm)} N/mm</dd></div>
             </dl>
           </article>;
@@ -160,12 +181,13 @@ export default function FlexureReplayPage() {
         <div>
           {showStress ? <><p>Signed longitudinal stress <strong>σₓₓ (MPa)</strong>, on one fixed scale for both specimens and all frames.</p>
           <div className="flex-replay-scale" aria-hidden="true" />
-          <div className="flex-replay-scale-labels"><span>−{number.format(limit)} compression</span><span>0</span><span>+{number.format(limit)} tension</span></div></> : <p>Stress map off. Shape, fixture motion, and predicted reactions are unchanged.</p>}
+          <div className="flex-replay-scale-labels"><span>−{number.format(limit)} compression</span><span>0</span><span>+{number.format(limit)} tension</span></div></> : <p>Stress map off. Teal is flat; amber is upright. Motion and predicted reactions are unchanged.</p>}
           {showLayers && <p>Illustrative layer lines at {number.format(ILLUSTRATIVE_LAYER_SPACING_MM)} mm spacing, not actual layer height or G-code: stacked through the thickness for flat, and along the length for upright.</p>}
           <p>Support span: {number.format(replay.geometry.span_mm)} mm. Rotate and zoom each model to inspect it. The rollers are placeholders; the geometry is shown at actual displacement scale. Playback speed is for inspection and does not represent test speed.</p>
+          {control === "force" && <p>Shared load stops at the smaller of the two modeled loads. Neither specimen is extrapolated.</p>}
           <p><strong>Model boundary:</strong> This is a linear-elastic simulation, not a measurement, strength qualification, contact-stress calculation, or fracture prediction.</p>
         </div>
-        <ForceChart replay={replay} ratio={ratio} />
+        <ForceChart replay={replay} ratio={ratio} control={control} />
       </div>
     </>}
   </section>;
