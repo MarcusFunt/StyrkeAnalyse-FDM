@@ -65,11 +65,33 @@ def check_flexure_upload(body: bytes) -> dict:
                     raise ValueError(f"{path}: source row {row} is missing") from error
         raise
     window = settings.window
+    loading = [
+        point
+        for point in trace
+        if window.loading_start_row <= point["row"] <= window.loading_end_row
+    ]
+    peak = max(
+        (point for point in loading if point["force_n"] is not None),
+        key=lambda point: point["force_n"],
+        default=None,
+    )
+    time_gaps = sum(
+        left["time_s"] is not None
+        and right["time_s"] is not None
+        and right["time_s"] - left["time_s"] > window.max_gap_s
+        for left, right in zip(loading, loading[1:])
+    )
     return {
         "sample_count": len(trace),
-        "loading_samples": sum(
-            window.loading_start_row <= point["row"] <= window.loading_end_row for point in trace
-        ),
+        "loading_samples": len(loading),
+        "loading_review": {
+            "first": loading[0] if loading else None,
+            "last": loading[-1] if loading else None,
+            "largest_mapped_force": peak,
+            "rows_without_force": sum(point["force_n"] is None for point in loading),
+            "rows_without_time": sum(point["time_s"] is None for point in loading),
+            "time_gaps_above_limit": time_gaps,
+        },
         "preview": trace[:5],
         "zero": zero,
         "displacement_reason": displacement_reason,

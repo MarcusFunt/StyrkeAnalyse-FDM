@@ -102,6 +102,14 @@ export interface Preflight {
   zero: { origin_row: number; contact_row: number };
   displacement_reason: string | null;
   exact_time_duplicate_count?: number;
+  loading_review?: {
+    first: FlexurePoint | null;
+    last: FlexurePoint | null;
+    largest_mapped_force: FlexurePoint | null;
+    rows_without_force: number;
+    rows_without_time: number;
+    time_gaps_above_limit: number;
+  };
 }
 
 export function isRecord(value: unknown): value is Draft {

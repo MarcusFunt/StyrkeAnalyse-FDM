@@ -114,8 +114,13 @@ test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page
   expect(await page.evaluate(() => [typeof window.crypto.randomUUID, typeof window.crypto.subtle])).toEqual(["undefined", "undefined"]);
   await expect(page.getByRole("heading", { name: "Three-point bending", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
+  await page.getByText("Inspect original file lines", { exact: true }).click();
+  const raw = page.getByRole("region", { name: "Original source file lines" });
+  await expect(raw.getByText(/time_s,force_N,midspan_mm/)).toBeVisible();
   await page.getByRole("button", { name: "Review inputs" }).click();
   await expect(page.getByRole("heading", { name: "File checks passed" })).toBeVisible();
+  await page.getByText("Check the mapped loading window", { exact: true }).click();
+  await expect(page.getByText(/Largest mapped load.*row 6.*120 N/)).toBeVisible();
   const setupWidth = await page.locator(".flex-setup-fields").evaluate((element) => ({
     setup: element.getBoundingClientRect().width,
     panel: element.closest(".panel")?.getBoundingClientRect().width ?? 0,
@@ -668,4 +673,50 @@ test("published flexure flow records source, maps a units row, and stays out of 
   expect(originOptions).toEqual(["Laboratory data", "Synthetic test data"]);
   const campaignOptions = await page.getByLabel("Comparison campaign").locator("option").allTextContents();
   expect(campaignOptions).toEqual(["Select a campaign"]);
+});
+
+test("compare a sealed flat/upright pair and export the matched evidence", async ({ page, request }) => {
+  const csv = await readFile("../examples/flexure/golden.csv", "utf8");
+  const metadata = JSON.parse(await readFile("../examples/flexure/golden.json", "utf8"));
+  for (const [orientation, force] of [["flat", 120], ["upright", 110]] as const) {
+    const source = Buffer.from(csv.replace("4,120", "4," + force));
+    const data = {
+      operation: "flexural",
+      input_file: {
+        filename: orientation + "-synthetic.csv",
+        media_type: "text/csv", sha256: createHash("sha256").update(source).digest("hex"),
+        content_base64: source.toString("base64"),
+      },
+      parameters: {
+        ...metadata, orientation, specimen_id: "COMPARE-" + orientation, raw_run_id: "COMPARE-RAW-" + orientation,
+        configuration_id: "COMPARE-" + orientation, campaign_id: "COMPARE-ISOLATED-CAMPAIGN",
+      },
+    };
+    const accepted = await request.post("/api/runs", { data });
+    expect(accepted.status()).toBe(202);
+    await waitForJob(request, (await accepted.json()).job.id);
+  }
+  await page.goto("/#/flexure/library");
+  for (const orientation of ["flat", "upright"]) {
+    await page.getByRole("button", { name: "Open COMPARE-" + orientation, exact: true }).click();
+    await page.getByRole("button", { name: "Attach run to study" }).click();
+    await page.getByRole("button", { name: "Open a saved run", exact: true }).click();
+  }
+  await page.getByText("Compare flat and upright configurations", { exact: true }).click();
+  await page.getByLabel("Comparison data origin").selectOption("synthetic");
+  await page.getByLabel("Comparison campaign").selectOption("COMPARE-ISOLATED-CAMPAIGN");
+  await page.getByLabel("Flat configuration").selectOption("COMPARE-flat");
+  await page.getByLabel("Upright configuration").selectOption("COMPARE-upright");
+  await page.getByLabel("Declared-pair evidence reference").fill("E2E synthetic matched pair");
+  await page.getByRole("button", { name: "Compare declared pair" }).click();
+  await page.getByLabel("Comparison metric").selectOption("peak_force_n");
+  await expect(page.getByText("Upright minus flat", { exact: true }).locator("..")).toContainText("-10 N");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download comparison JSON" }).click();
+  const file = await (await download).path();
+  expect(file).toBeTruthy();
+  const exported = JSON.parse(await readFile(file!, "utf8"));
+  expect(exported.selected_run_ids).toHaveLength(2);
+  expect(exported.pair_evidence_id).toBe("E2E synthetic matched pair");
+  expect(exported.report.contrasts).toContainEqual(expect.objectContaining({ metric: "peak_force_n", upright_minus_flat: -10 }));
 });

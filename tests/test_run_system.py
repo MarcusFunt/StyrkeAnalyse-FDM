@@ -1380,6 +1380,12 @@ def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_pa
     preview = check_flexure_upload(request.model_dump_json().encode())
     assert preview["sample_count"] == 8
     assert preview["loading_samples"] == 7
+    review = preview["loading_review"]
+    assert review["first"]["row"] == 2 and review["last"]["row"] == 8
+    assert review["largest_mapped_force"]["force_n"] == 120
+    assert review["largest_mapped_force"]["row"] == 6
+    assert review["rows_without_force"] == review["rows_without_time"] == 0
+    assert review["time_gaps_above_limit"] == 0
     malformed = {**settings, "csv": {**settings["csv"], "force_column": "bad-force-column"}}
     with pytest.raises(ValueError, match="csv.force_column"):
         check_flexure_upload(

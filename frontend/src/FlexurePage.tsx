@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import FlexureLibrary from "./FlexureLibrary";
 import FlexureResults from "./FlexureResults";
+import FlexureSourcePreview from "./FlexureSourcePreview";
 import FlexureSetup, { canonicalizeDraft, EvidenceReview, fieldId, GeometryReview } from "./FlexureSetup";
 import {
-  decodeRun, editDraft, explainReason, MAX_METADATA_BYTES, MAX_SOURCE_BYTES, newMetadata, numberLabel,
+  decodeRun, draftValue, editDraft, explainReason, MAX_METADATA_BYTES, MAX_SOURCE_BYTES, newMetadata, numberLabel,
   parseMetadata, sourceLabel, sourceTone, syntheticExample, type Draft, type FlexureRun, type Preflight,
 } from "./lib/flexure";
 import {
@@ -359,6 +360,7 @@ export default function FlexurePage(props: Props) {
             {metadataError && <small role="alert" className="flex-field-error">{metadataError}</small>}
           </label>
         </div>
+        {source && <FlexureSourcePreview source={source} encoding={String(draftValue(draft, "csv.encoding") ?? "utf-8-sig")} />}
         {checkEvidence && <section className="flex-notice" aria-label="Confirm evidence for this file">
           <h3>Check that the metadata still applies</h3>
           <p>The source file or CSV mapping changed. Start fresh for a new test, or review the existing identifiers, geometry, calibration and source rows before using them again.</p>
@@ -406,6 +408,17 @@ export default function FlexurePage(props: Props) {
           {(review.exact_time_duplicate_count ?? 0) > 0 && <p role="status">
             Exact repeated timestamp rows kept in acquisition order: {review.exact_time_duplicate_count}.
           </p>}
+          {review.loading_review && <details>
+            <summary>Check the mapped loading window</summary>
+            <ul>{([
+              ["First", review.loading_review.first],
+              ["Last", review.loading_review.last],
+              ["Largest mapped load (before eligibility checks)", review.loading_review.largest_mapped_force],
+            ] as const).map(([label, point]) => <li key={label}>{label}: {point
+              ? "row " + point.row + " · " + numberLabel(point.time_s) + " s · " + numberLabel(point.force_n) + " N"
+              : "Unavailable"}</li>)}</ul>
+            <p>{numberLabel(review.loading_review.rows_without_force)} rows missing force · {numberLabel(review.loading_review.rows_without_time)} missing time · {numberLabel(review.loading_review.time_gaps_above_limit)} gaps above the declared limit.</p>
+          </details>}
           <GeometryReview draft={inputs.submission.parameters} />
           <EvidenceReview draft={inputs.submission.parameters} />
           <details><summary>Preview the first normalized rows</summary>
