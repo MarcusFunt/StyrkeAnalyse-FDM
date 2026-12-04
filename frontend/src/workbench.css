@@ -135,3 +135,16 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
 
 .flex-plot-axis { margin: 8px 0 2px; }
 .flex-plot-axis [aria-pressed="true"] { border-color: #3a7770; background: #e7f4ef; color: #22504a; }
+.flex-comparison-figure {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #d4dfe2;
+  border-radius: 8px;
+  background: #fff;
+}
+.flex-comparison-figure svg {
+  display: block;
+  width: 100%;
+  min-width: 620px;
+  height: auto;
+}

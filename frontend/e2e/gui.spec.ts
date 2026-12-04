@@ -730,7 +730,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
   expect(campaignOptions).toEqual(["Select a campaign"]);
 });
 
-test("compare a sealed flat/upright pair and export the matched evidence", async ({ page, request }) => {
+test("compare a sealed flat/upright pair and export the matched evidence", async ({ page, request }, testInfo) => {
   const csv = await readFile("../examples/flexure/golden.csv", "utf8");
   const metadata = JSON.parse(await readFile("../examples/flexure/golden.json", "utf8"));
   for (const [orientation, force] of [["flat", 120], ["upright", 110]] as const) {
@@ -766,6 +766,25 @@ test("compare a sealed flat/upright pair and export the matched evidence", async
   await page.getByRole("button", { name: "Compare declared pair" }).click();
   await page.getByLabel("Comparison metric").selectOption("peak_force_n");
   await expect(page.getByText("Upright minus flat", { exact: true }).locator("..")).toContainText("-10 N");
+  const graph = page.getByRole("img", { name: /Observed peak force: flat and upright specimens/ });
+  await expect(graph).toBeVisible();
+  await expect(graph.locator("circle > title")).toHaveText(["COMPARE-flat: 120 N", "COMPARE-upright: 110 N"]);
+  const svgDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download matched figure (SVG)" }).click();
+  const figure = await svgDownload;
+  expect(figure.suggestedFilename()).toBe("flexure-COMPARE-ISOLATED-CAMPAIGN-peak_force_n-S1.svg");
+  const svg = await readFile((await figure.path())!, "utf8");
+  const validSvg = await page.evaluate((source) => {
+    const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+    return !doc.querySelector("parsererror") && doc.documentElement.tagName === "svg";
+  }, svg);
+  expect(validSvg).toBe(true);
+  expect(svg).toContain("Synthetic test data");
+  expect(svg).toContain("E2E synthetic matched pair");
+  await testInfo.attach("matched-specimen-figure", {body: svg, contentType: "image/svg+xml"});
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 900 });
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download comparison JSON" }).click();
   const file = await (await download).path();
@@ -797,6 +816,7 @@ test("compare a sealed flat/upright pair and export the matched evidence", async
   await page.getByLabel("Declared-pair evidence reference").fill("Revised evidence");
   await expect(page.getByRole("button", { name: "Download comparison report" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download comparison JSON" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download matched figure (SVG)" })).toHaveCount(0);
 });
 
 test("bending replay scrubs both orientations without a WebGL context", async ({ page }) => {

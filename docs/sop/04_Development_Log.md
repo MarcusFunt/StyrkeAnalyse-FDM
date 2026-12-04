@@ -639,3 +639,20 @@ metadata downloads remain unchanged. No reducer or solver changes.
   key, labels and provenance; the full-trace branch correctly shows the
   deliberately large synthetic outside-window outlier. These are synthetic
   software checks, not a physical test-stand result.
+
+### UI-20261204-overnight-009 — Plot specimen spread within matched setups
+
+The campaign results now plot eligible individual values by orientation, their
+recorded means, counts and the signed descriptive contrast. Each plot and SVG
+shows one setup, with the same setup ID as the Markdown report. No averaging
+across test setups, no mixing reference or withheld rows, and no implication of
+uncertainty or significance from the mean marker. The specimen table remains
+available as the exact-value view. No reducer or solver changes.
+
+- 92/92 frontend tests and the production TypeScript/Vite build passed.
+- Isolated native reduction plus two Chromium scenarios passed: synthetic
+  120 N / 110 N pair, both specimen markers, −10 N contrast, valid SVG and
+  390-pixel no-page-overflow check; published-reference flow still cannot enter
+  the matched comparison. Selection edits removed the previous figure/export.
+- Manually inspected the exported synthetic SVG. No live deployment,
+  field measurements or material validation.

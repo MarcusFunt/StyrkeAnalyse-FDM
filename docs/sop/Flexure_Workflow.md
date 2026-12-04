@@ -70,6 +70,15 @@ JSON alongside the Markdown to keep the exact returned values. Compare again
 after changing the selection. Synthetic exports are labelled as software checks,
 not laboratory results.
 
+When a metric has an eligible matched contrast, the **Matched specimen plot**
+shows the individual flat and upright values and their group means on the same
+axis. Each plot covers exactly one recorded setup (the **S** number in the
+report). Switch setups when more than one has a matched contrast. Withheld
+values stay in the individual specimen table but not in the plot. A diamond
+shows a mean, not uncertainty; nearby specimen dots may overlap. Download the
+matched figure as SVG and keep its corresponding Markdown or JSON report for
+the full setup and specimen provenance.
+
 The report produces orientation contrasts only for declared pairs within the same campaign, acquisition origin, protocol, profile, rate and measurement setup. Span, instrument, fixture, displacement method and displacement reference must match. Record recipe comparability and deviations in the evidence record. For example, save this list as `comparisons.json` with the actual IDs:
 
 ```json

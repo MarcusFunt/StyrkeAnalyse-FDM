@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { explainReason, formatDate, metricLabels, numberLabel, sourceLabel, RUN_ID, type FlexureRunSummary, type Origin } from "./lib/flexure";
 import { fetchJson, postJson } from "./lib/runnerClient";
 import RunHistory from "./RunHistory";
+import FlexureComparisonFigure from "./FlexureComparisonFigure";
 import { defaultComparisonMetric, duplicateSpecimenIds } from "./lib/flexureComparison";
 
 import { asComparisonJson, asComparisonMarkdown, type Comparison, type ComparisonSelection, type ComparisonSnapshot } from "./lib/flexureComparisonReport";
@@ -193,6 +194,7 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
       {report.unmatched_comparisons.length > 0 && <p role="status">The declared pair has different measurement conditions, different reducer versions, or is missing a matching group. There is no eligible matched contrast.</p>}
       {currentContrast.map((item, index) => <p key={index}><strong>Upright minus flat</strong> {numberLabel(item.upright_minus_flat)} {item.unit}</p>)}
       {!currentContrast.length && !report.unmatched_comparisons.length && <p>No contrast is available for this metric. Review the specimen eligibility below.</p>}
+      <FlexureComparisonFigure key={metric} snapshot={snapshot} metric={metric} />
       <div className="table-scroll flex-scroller" tabIndex={0} role="region" aria-label="Individual specimen comparison values">
         <table><thead><tr>{["Specimen", "Configuration", "Value", "Eligibility"].map((cell) => <th scope="col" key={cell}>{cell}</th>)}</tr></thead>
           <tbody>{report.specimen_metrics.filter((row) => row.metric === metric).map((row) => <tr key={row.processing_id}>
