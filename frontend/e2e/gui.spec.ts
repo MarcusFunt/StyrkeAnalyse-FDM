@@ -851,6 +851,8 @@ test("bending replay scrubs both orientations without a WebGL context", async ({
     })),
   });
   await expect(page.getByText("WebGL2 is unavailable.", { exact: false })).toHaveCount(2);
+  await expect(page.locator("p").filter({ hasText: "Nominal SOP chord" })).toContainText("0.085 to 0.427 mm");
+  await expect(page.getByText(/The solved displacement covers that window/)).toBeVisible();
   await page.getByRole("slider", { name: "Displacement", exact: true }).fill("0.25");
   await expect(page.getByText("12.5 N", { exact: true })).toBeVisible();
   await expect(page.getByText("7.5 N", { exact: true })).toBeVisible();

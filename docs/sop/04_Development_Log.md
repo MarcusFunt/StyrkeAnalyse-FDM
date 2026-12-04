@@ -656,3 +656,20 @@ available as the exact-value view. No reducer or solver changes.
   the matched comparison. Selection edits removed the previous figure/export.
 - Manually inspected the exported synthetic SVG. No live deployment,
   field measurements or material validation.
+
+### UI-20261204-overnight-010 — Show the replay's nominal chord coverage
+
+The old 0.35 mm replay cannot display the full nominal 0.08533–0.42667 mm
+SOP chord for the 64 mm span and 4 mm loaded depth. The viewer now states the
+nominal endpoints and whether the solved range reaches them. The protocol guide
+separates this geometric check from qualification of measured data or calibration.
+
+- 93 frontend tests, the production build and the no-WebGL Chromium replay
+  regression passed. In a separate WebGL check, both results from the actual
+  flat/upright Orca pair showed the correct partial and full coverage messages.
+- Independently reran CalculiX 2.23 at 0.45 mm on the same hashed 0.05 mm occupancy
+  and 0.40 mm FE mesh with the illustrative card: 14.91144 N flat and 7.001688 N
+  upright. Each stiffness matched its 0.35 mm counterpart within 0.0001%.
+  This confirms numerical scaling in this linear model, not material behavior.
+- Visually inspected the 0.45 mm browser replay. The actual rig, active Blender
+  queue and live application were not used or changed.

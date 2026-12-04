@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deformedPoint, parseFlexureReplay, replayForce, sharedStressLimit, stressColor } from "./flexureReplay";
+import { deformedPoint, nominalReplayChord, parseFlexureReplay, replayForce, sharedStressLimit, stressColor } from "./flexureReplay";
 
 const beam = () => ({
   points_mm: [[0, 0, 0], [1, 0, 0], [1, 1, 0]],
@@ -58,4 +58,15 @@ it("keeps optional material provenance with a replay and rejects altered evidenc
   expect(() => parseFlexureReplay({ ...raw, model_evidence: { ...model_evidence, research_only: false } })).toThrow(/research-only/);
   expect(() => parseFlexureReplay({ ...raw, model_evidence: { ...model_evidence, gcode_sha256: { flat: "changed" } } })).toThrow(/digest/);
   expect(parseFlexureReplay(input()).model_evidence).toBeUndefined();
+});
+
+
+it("distinguishes partial replay coverage from the full nominal SOP elastic chord", () => {
+  const replay = parseFlexureReplay(input());
+  const full = nominalReplayChord({ ...replay, reference_deflection_mm: 0.45 });
+  expect(full.lower).toBeCloseTo(0.0853333, 7);
+  expect(full.upper).toBeCloseTo(0.4266667, 7);
+  expect(full.coverage).toBe("full");
+  expect(nominalReplayChord({ ...replay, reference_deflection_mm: 0.35 }).coverage).toBe("partial");
+  expect(nominalReplayChord({ ...replay, reference_deflection_mm: 0.08 }).coverage).toBe("none");
 });

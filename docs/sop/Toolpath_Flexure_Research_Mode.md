@@ -96,6 +96,28 @@ independently at the same reaction. The largest common load is the smaller
 reference load (5.446 N for this example); the display never extrapolates either
 case. The comparison still allows **Equal displacement**.
 
+### Match the elastic interval before collecting a comparison
+
+For the nominal 64 mm span and 4 mm loaded depth, the SOP's 0.05% to 0.25%
+nominal strain chord corresponds to **0.08533–0.42667 mm** by
+`δ = ε L² / (6 h)`. The 0.35 mm example replay is useful for showing elastic
+behavior, but only covers the lower part of that chord. The replay now shows
+the nominal interval and flags partial coverage. A nominal 0.45 mm request
+covers the full interval for these dimensions and remains inside the elastic
+model's allowed displacement range. Neither the request nor the badge
+qualifies a lab chord.
+
+Before comparing against held-out rig curves, record the actual loaded depth
+and span per specimen, fixture and displacement reference, and freeze the
+geometries, material inputs and fitting/validation split. Use independently
+qualified, support-referenced displacement; never substitute uncorrected
+crosshead travel for specimen deflection. The idealized top displacement line
+and a real sensor on another surface need separate equivalence evidence.
+Score predicted and measured **force change over the same displacement
+interval**, rather than assuming an absolute contact zero agrees. Do not mix
+an overlap-only comparison with a full-chord stiffness, or use these fits to
+infer breaking load.
+
 ## Optional GUI background solve
 
 On a checkout with the paired-solver stage, **Bending FEM replay → Run a new

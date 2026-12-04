@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ILLUSTRATIVE_LAYER_SPACING_MM, MAX_REPLAY_BYTES, deformationRatio, directions, parseFlexureReplay, replayForce, sharedForceLimit, sharedStressLimit, type Direction, type FlexureReplay, type ReplayControl } from "./lib/flexureReplay";
+import { ILLUSTRATIVE_LAYER_SPACING_MM, MAX_REPLAY_BYTES, deformationRatio, directions, nominalReplayChord, parseFlexureReplay, replayForce, sharedForceLimit, sharedStressLimit, type Direction, type FlexureReplay, type ReplayControl } from "./lib/flexureReplay";
 import ToolpathSolvePanel from "./ToolpathSolvePanel";
 import "./flexure-replay.css";
 
@@ -101,6 +101,7 @@ export default function FlexureReplayPage({ toolpathReady = false }: { toolpathR
   }, [playing, speed]);
 
   const replay = file?.replay;
+  const chord = replay && nominalReplayChord(replay);
   const range = replay ? (control === "force" ? sharedForceLimit(replay) : replay.reference_deflection_mm) : 0;
   const unit = control === "force" ? "N" : "mm";
   const label = control === "force" ? "Shared load" : "Displacement";
@@ -141,6 +142,13 @@ export default function FlexureReplayPage({ toolpathReady = false }: { toolpathR
             {directions.map((key) => <span key={key} style={{display: "block", overflowWrap: "anywhere"}}>{labels[key]}: <code>{replay.model_evidence?.gcode_sha256?.[key]}</code></span>)}</p>}
         </> : <p>This older replay does not contain its material inputs. Check the original request and simulation summary before comparing it with another run.</p>}
       </details>
+      {chord && <p className="flex-replay-model-note"><strong>Nominal SOP chord:</strong>{" "}
+        {number.format(chord.lower)} to {number.format(chord.upper)} mm (0.05% to 0.25% nominal strain).{" "}
+        {chord.coverage === "full" ? "The solved displacement covers that window." : chord.coverage === "partial"
+          ? "This replay ends at " + number.format(replay.reference_deflection_mm) + " mm and only covers part of that window."
+          : "This replay does not reach into that window."}{" "}
+        Check actual specimen geometry and compatible displacement measurements before comparing to lab data.
+      </p>}
       <div className="flex-replay-controls">
         <button type="button" className="button button-primary" onClick={togglePlayback}>
           {playing ? "Pause" : ratio >= 1 ? "Play again" : ratio > 0 ? "Resume" : "Play"}

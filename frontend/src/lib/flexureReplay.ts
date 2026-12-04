@@ -203,3 +203,12 @@ export function stressColor(stress: number, limit: number): Triple {
   const weight = limit > 0 ? Math.min(1, Math.abs(stress) / limit) : 0;
   return [0, 1, 2].map((i) => neutral[i] + weight * (endpoint[i] - neutral[i])) as Triple;
 }
+
+/** Geometric SOP targets only; this does not qualify a measured elastic chord. */
+export function nominalReplayChord(replay: Pick<FlexureReplay, "geometry" | "reference_deflection_mm">) {
+  const scale = replay.geometry.span_mm ** 2 / (6 * replay.geometry.depth_mm);
+  const lower = 0.0005 * scale;
+  const upper = 0.0025 * scale;
+  const reference = replay.reference_deflection_mm;
+  return { lower, upper, coverage: reference >= upper ? "full" : reference > lower ? "partial" : "none" } as const;
+}
