@@ -91,6 +91,12 @@ toolpaths alone. The 0.4/0.5 mm FE comparison changes predicted stiffness by
 about 0.04% flat and 1.11% upright. This is a grid-sensitivity check for stiffness,
 not convergence of peak stress, an experimental accuracy claim, or failure validation.
 
+A complete [two-level grid and material audit](../../evidence/toolpath-grid/README.md)
+records all eight real-Orca paired runs and their machine-readable results.
+The tested voxel and FE settings contribute much less to the stiffness
+contrast than the change to assumed material constants. Local stress extrema
+are appreciably more grid-sensitive and are not validated.
+
 In the replay, **Compare at → Equal load** moves both virtual loading noses
 independently at the same reaction. The largest common load is the smaller
 reference load (5.446 N for this example); the display never extrapolates either

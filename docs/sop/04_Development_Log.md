@@ -673,3 +673,15 @@ separates this geometric check from qualification of measured data or calibratio
   This confirms numerical scaling in this linear model, not material behavior.
 - Visually inspected the 0.45 mm browser replay. The actual rig, active Blender
   queue and live application were not used or changed.
+
+### TEST-20261204-overnight-011 — Complete the real-Orca grid and material matrix
+
+Reconstructed both original inputs anew using the pinned adapter at both
+available voxel pitches; ran eight paired CalculiX 2.23 jobs with two FE edge
+lengths and two material cards. Verified original and occupancy digests,
+reaction balance, source/replay forces, reference displacement and reported
+stiffness calculation. The audited CSV and reproduction recipe are in
+`evidence/toolpath-grid`. Across settings the isotropic orientation gap was
+5.56–6.66%, versus 52.50–53.04% for the illustrative card. Coarse versus fine
+grids change numerical stiffness little here, not necessarily stress extrema.
+No software, deployment, actual materials or fracture data changed.
