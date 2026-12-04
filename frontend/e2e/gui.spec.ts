@@ -114,7 +114,7 @@ test("bending analysis works when HTTP LAN omits Web Crypto APIs", async ({ page
   expect(await page.evaluate(() => [typeof window.crypto.randomUUID, typeof window.crypto.subtle])).toEqual(["undefined", "undefined"]);
   await expect(page.getByRole("heading", { name: "Three-point bending", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Load synthetic example" }).click();
-  await page.getByText("Inspect original file lines", { exact: true }).click();
+  await page.locator("summary").getByText("Inspect original file lines", { exact: true }).click();
   const raw = page.getByRole("region", { name: "Original source file lines" });
   await expect(raw.getByText(/time_s,force_N,midspan_mm/)).toBeVisible();
   await page.getByRole("button", { name: "Review inputs" }).click();
@@ -486,6 +486,54 @@ test("separates GUI availability from an unavailable runner and recovers", async
   await expect(page.getByRole("button", { name: "Review inputs" })).toBeEnabled();
 });
 
+
+test("reduces a Danish-locale export with signed kN, units row, and preamble", async ({ page, request }) => {
+  const values = JSON.parse(await readFile("../examples/flexure/golden.json", "utf8"));
+  const lines = (await readFile("../examples/flexure/golden.csv", "utf8")).trim().split("\n");
+  const headings = "Tid;Kraft;Nedbøjning;Slæde";
+  const csvNumber = (n: number) => String(n).replace(".", ",");
+  const data = lines.slice(1).map((line) => {
+    const [time, force, midspan, crosshead] = line.split(",").map(Number);
+    return [time * 1000, -force / 1000, -midspan, -crosshead].map(csvNumber).join(";");
+  });
+  const raw = Buffer.from(["Bøjningsmåling;syntetisk prøve", "Maskine;eksempel", headings,
+    "ms;kN;mm;mm", ...data].join("\r\n") + "\r\n", "latin1");
+  Object.assign(values, { specimen_id: "SYN-DA-001", raw_run_id: "SYN-DA-RAW-001" });
+  Object.assign(values.csv, {
+    encoding: "cp1252", delimiter: ";", decimal: ",", header_line: 3, unit_row: 4,
+    time_column: "Tid", time_unit: "ms", force_column: "Kraft", force_unit: "kN",
+    direct_column: "Nedbøjning", crosshead_column: "Slæde",
+    compression: "negative", downward: "negative",
+  });
+  for (const key of ["contact_row", "origin_row", "loading_start_row", "loading_end_row"]) values.window[key] += 3;
+  values.peak_event.row += 3;
+  await page.goto("/");
+  await page.getByLabel("Raw data file").setInputFiles({
+    name: "boejning.csv", mimeType: "text/csv", buffer: raw,
+  });
+  await page.getByLabel("Flexure metadata JSON").setInputFiles({
+    name: "boejning.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(values)),
+  });
+  await page.locator("summary").getByText("Inspect original file lines", { exact: true }).click();
+  const original = page.getByRole("region", { name: "Original source file lines" });
+  await expect(original.getByText(headings, { exact: true })).toBeVisible();
+  await expect(original.getByText("ms;kN;mm;mm", { exact: true })).toBeVisible();
+  await expect(original.getByText("4000;-0,12;-3,8;-3,8", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Review inputs" }).click();
+  await expect(page.getByRole("heading", { name: "File checks passed" })).toBeVisible();
+  await expect(page.getByText(/loading rows 5–11/)).toBeVisible();
+  await page.getByText("Check the mapped loading window", { exact: true }).click();
+  await expect(page.getByText(/Largest mapped load.*row 9.*120 N/)).toBeVisible();
+  await page.getByRole("button", { name: "Analyze flexure" }).click();
+  const result = page.getByRole("region", { name: "Flexure results for SYN-DA-001" });
+  await expect(result.getByText("120 N", { exact: true }).first()).toBeVisible();
+  await expect(result.getByRole("button", { name: "Observed peak · row 9" })).toBeVisible();
+  await expect(result.locator(".flex-summary").getByText("3,000 MPa", { exact: true })).toBeVisible();
+  await result.getByText("Run inputs, evidence and provenance", { exact: true }).click();
+  const source = result.getByRole("link", { name: "Download original data file" });
+  const response = await request.get((await source.getAttribute("href"))!);
+  expect(await response.body()).toEqual(raw);
+});
 
 test("reuses CSV format without carrying specimen or calibration evidence to a new file", async ({ page }) => {
   await page.goto("/");

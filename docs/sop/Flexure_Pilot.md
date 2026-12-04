@@ -32,3 +32,22 @@ This is the acceptance gate for the project's own supervised pilot. Published me
 2. Reduce the two files with the CLI and inspect the normalized curves alongside the original data. Check the sample count, overall and per-metric qualifications, and manually verify one force/moment/stress calculation and chord if eligible. Replay each bundle and verify hashes. Where the GUI is used, submit the same raw and metadata and compare scalar metrics.
 3. If valid direct displacement is unavailable, compare corrected crosshead against the lab's reference. Use a supervised force-only procedure if displacement remains inadequate. Report documented break loads with the corresponding moment and nominal stress, and leave displacement-based results unavailable.
 4. Preserve excluded runs and evidence. Assign distinct acquisition IDs and use one primary result per physical coupon. Obtain lab and operator review before promoting a pilot result into the SOP dataset.
+
+## Short GUI acceptance check
+
+The bending workbench's **First real rig export: what to check** panel mirrors
+the import steps above. Reuse a CSV mapping preset only for the same instrument
+format; it does not retain geometry, specimen IDs, calibration or loading rows.
+
+For a new export with two preamble lines, a header, and then a units row, the
+header is source row 3 and the units are row 4, even if a spreadsheet hides them.
+Choose the actual text encoding, decimal mark, force/time units and loading
+sign. In **Review inputs → Check the mapped loading window**, compare the first,
+last and largest mapped loads with the original instrument trace before submitting.
+The documented specimen and calibration decide whether results are usable for
+the SOP; a successful import alone does not.
+
+A synthetic browser regression checks a Windows-1252 Danish export with these
+four initial lines, decimal commas, milliseconds, negative kN and negative
+downward displacement. It verifies the unchanged download, correct source row,
+and force and modulus after normalization. This is not an instrument test.

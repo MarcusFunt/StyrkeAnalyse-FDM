@@ -343,6 +343,21 @@ export default function FlexurePage(props: Props) {
           props.download("flexure-synthetic-example.csv", await syntheticExample().source.text(), "text/csv");
         }}>Download example CSV</button>
       </details>
+      <details className="flex-section flex-pilot-guide">
+        <summary>First real rig export: what to check</summary>
+        <ol>
+          <li>Keep the file exported by the instrument unchanged. In <strong>Inspect original file lines</strong>,
+            find the header and any separate units row.</li>
+          <li>Choose <strong>Laboratory data</strong>. Enter the specimen ID, orientation,
+            measured dimensions and support span. Verify units and signs against the instrument.</li>
+          <li>Record the installed calibration and displacement reference. If evidence is missing,
+            leave it blank instead of choosing a plausible value.</li>
+          <li>Mark contact, origin and the valid loading interval using source row numbers.
+            Check <strong>Review inputs</strong> against the raw file and the instrument readout before running analysis.</li>
+        </ol>
+        <p>Preflight verifies the import, not the equipment. A run can still show observed values
+          while withholding an unqualified modulus or strength.</p>
+      </details>
       <form className="flex-section" onSubmit={onSubmit}>
         <div className="flex-field-grid flex-file-grid">
           <label className="field"><span>Raw data file</span>
