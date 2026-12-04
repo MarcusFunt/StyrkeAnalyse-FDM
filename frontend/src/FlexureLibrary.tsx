@@ -1,23 +1,12 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { explainReason, formatDate, metricLabels, numberLabel, sourceLabel, RUN_ID, type FlexureRunSummary, type Origin } from "./lib/flexure";
 import { fetchJson, postJson } from "./lib/runnerClient";
 import RunHistory from "./RunHistory";
 import { defaultComparisonMetric, duplicateSpecimenIds } from "./lib/flexureComparison";
 
-type RunList = { runs: FlexureRunSummary[]; next_offset: number | null; missing?: string[] };
+import { asComparisonJson, asComparisonMarkdown, type Comparison, type ComparisonSelection, type ComparisonSnapshot } from "./lib/flexureComparisonReport";
 
-interface Comparison {
-  setup_fields: string[];
-  specimen_metrics: Array<Record<string, unknown> & {
-    specimen_id: string; configuration_id: string; processing_id: string; metric: string;
-    value: number | null; unit: string; eligible: boolean; reason: string | null; exclusion_reason: string | null;
-  }>;
-  groups: Array<Record<string, unknown> & {
-    configuration_id: string; orientation: string; metric: string; n_specimens: number; n_valid: number; mean: number | null; sample_sd: number | null; unit: string;
-  }>;
-  contrasts: Array<{ metric: string; upright_minus_flat: number; unit: string }>;
-  unmatched_comparisons: Array<{ reason: string }>;
-}
+type RunList = { runs: FlexureRunSummary[]; next_offset: number | null; missing?: string[] };
 
 function useRuns(ids: string[] | null, query: string, offset: number, version: string) {
   const [value, setValue] = useState<RunList | null>(null);
@@ -62,7 +51,13 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
   const [upright, setUpright] = useState("");
   const [evidence, setEvidence] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
-  const [report, setReport] = useState<Comparison | null>(null);
+  const [snapshot, setSnapshot] = useState<ComparisonSnapshot | null>(null);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "manual" | "">("");
+  const copyBox = useRef<HTMLTextAreaElement>(null);
+  const report = snapshot?.report;
+  useEffect(() => {
+    if (copyStatus === "manual") { copyBox.current?.focus(); copyBox.current?.select(); }
+  }, [copyStatus]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [metric, setMetric] = useState("flexural_strength_mpa");
@@ -87,38 +82,51 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
   const metrics = report ? [...new Set(report.groups.map((group) => group.metric))] : [];
   const currentContrast = report?.contrasts.filter((item) => item.metric === metric) ?? [];
 
-  function resetResults() { setError(""); setReport(null); }
+  function resetResults() { setError(""); setSnapshot(null); setCopyStatus(""); }
   async function compare(event: FormEvent) {
     event.preventDefault();
     resetResults();
     if (busy || duplicates.length || !flat || !upright || flat === upright || !evidence.trim()
       || !selected.some((run) => run.orientation === "flat") || !selected.some((run) => run.orientation === "upright")) return;
+    const selection: ComparisonSelection = {
+      origin, campaign, flat, upright, evidence: evidence.trim(),
+      runs: selected.map(({ id, specimen_id, configuration_id }) => ({ id, specimen_id, configuration_id })),
+      leftOut: candidateRuns.filter((run) => excluded.includes(run.id))
+        .map(({ id, specimen_id, configuration_id }) => ({ id, specimen_id, configuration_id })),
+    };
     setBusy(true);
     try {
       const result = await postJson<Comparison>("/api/flexure/compare", {
-        run_ids: selected.map((run) => run.id),
-        comparison: { campaign_id: campaign, flat_configuration_id: flat, upright_configuration_id: upright, evidence_id: evidence.trim() },
+        run_ids: selection.runs.map((run) => run.id),
+        comparison: { campaign_id: selection.campaign, flat_configuration_id: selection.flat, upright_configuration_id: selection.upright, evidence_id: selection.evidence },
       }, "Could not compare the selected bending runs.");
       setMetric(defaultComparisonMetric(result));
-      setReport(result);
+      setSnapshot({ selection, report: result });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not compare the selected bending runs.");
     } finally { setBusy(false); }
   }
 
-  function downloadComparison() {
-    if (!report) return;
-    const blob = new Blob([JSON.stringify({
-      export_schema: 1, data_origin: origin, campaign_id: campaign,
-      flat_configuration_id: flat, upright_configuration_id: upright, pair_evidence_id: evidence.trim(),
-      selected_run_ids: selected.map((run) => run.id), report,
-    }, null, 2) + "\n"], { type: "application/json" });
+  function downloadComparison(format: "json" | "md") {
+    if (!snapshot) return;
+    const markdown = format === "md";
+    const content = markdown ? asComparisonMarkdown(snapshot) : asComparisonJson(snapshot);
+    const blob = new Blob([content], { type: markdown ? "text/markdown;charset=utf-8" : "application/json" });
     const href = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = href;
-    link.download = "flexure-" + (campaign.replace(/[^a-zA-Z0-9._-]+/g, "-") || "campaign") + "-comparison.json";
+    link.download = "flexure-" + (snapshot.selection.campaign.replace(/[^a-zA-Z0-9._-]+/g, "-") || "campaign") + "-comparison." + format;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
+
+  async function copyComparison() {
+    if (!snapshot) return;
+    try {
+      if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(asComparisonMarkdown(snapshot));
+      setCopyStatus("copied");
+    } catch { setCopyStatus("manual"); }
   }
 
   return <details className="flex-section">
@@ -156,11 +164,20 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
       </button>
     </form>
     {error && <p role="alert">{error}</p>}
-    {report && <div className="flex-section">
+    {snapshot && report && <div className="flex-section">
       <div className="flex-inline-heading">
-        <p className="origin-label">{sourceLabel(origin)}</p>
-        <button className="button button-secondary" onClick={downloadComparison}>Download comparison JSON</button>
+        <p className="origin-label">{sourceLabel(snapshot.selection.origin)}</p>
+        <div className="flex-actions">
+          <button className="button button-secondary" onClick={() => downloadComparison("md")}>Download comparison report</button>
+          <button className="button button-secondary" onClick={() => void copyComparison()}>Copy report Markdown</button>
+          <button className="button button-secondary" onClick={() => downloadComparison("json")}>Download comparison JSON</button>
+        </div>
       </div>
+      {copyStatus === "copied" && <p role="status">Comparison Markdown copied.</p>}
+      {copyStatus === "manual" && <label className="field">
+        <span>Copy the selected report Markdown manually</span>
+        <textarea readOnly rows={6} ref={copyBox} value={asComparisonMarkdown(snapshot)} />
+      </label>}
       <label className="field"><span>Comparison metric</span><select value={metric} onChange={(event) => setMetric(event.target.value)}>
         {metrics.map((key) => <option key={key} value={key}>{metricLabels[key] ?? key}</option>)}
       </select></label>
@@ -168,7 +185,7 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
         {activeGroups.map((group, index) => <article className="flex-metric" key={group.configuration_id + index}>
           <h4>{group.configuration_id} · {group.orientation}</h4>
           <p>Mean {numberLabel(group.mean)} {group.unit} · SD {numberLabel(group.sample_sd)} {group.unit}</p>
-          <p>{group.n_valid} valid for this metric · {group.n_specimens - group.n_valid} withheld · {candidateRuns.filter((item) => item.configuration_id === group.configuration_id && excluded.includes(item.id)).length} left out of this comparison</p>
+          <p>{group.n_valid} valid for this metric · {group.n_specimens - group.n_valid} withheld · {snapshot.selection.leftOut.filter((item) => item.configuration_id === group.configuration_id).length} left out of this comparison</p>
           {differences.map((field) => <p key={field}>{field.replaceAll("_", " ")} · {String(group[field])}</p>)}
         </article>)}
       </div>

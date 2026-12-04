@@ -524,3 +524,23 @@ confirmed the normal measurement worker remains available during a research job.
 The optional image recipe and resource limits are present; Docker execution of
 this new stage still needs verification. No physical calibration, crack or
 failure load is inferred, and the live lab workflow was not changed.
+
+### TEST-20261204-comparison-export-001 — Export the sealed orientation comparison
+
+From the bending run library, generated a Markdown report from the captured
+submission and the server's matched groups. The export does not recalculate
+group statistics or replace the JSON audit. It preserves metric-specific valid
+and withheld counts, distinct recorded measurement setups, signed contrasts,
+supporting Run/processing IDs and raw checksums, and a synthetic-only warning.
+
+PASS: `npm --prefix frontend test` (88 tests, including two new formatter
+regressions) and `npm --prefix frontend run build`. The extended comparison
+Playwright test passed in isolated Chromium against the actual GUI and native
+runner APIs running the real reduction stage with temporary data, not Docker.
+It used two synthetic runs derived from `examples/flexure/golden.csv`
+(SHA-256 bc16d9483d04b899c015f9f542cd82f0a0bbfba2315e97648099a0e7e64bbc5a)
+with an observed force contrast of −10 N. It downloaded both formats, checked
+the original evidence reference and both saved Run IDs, copied through the
+clipboard-unavailable fallback, and confirmed that changing the evidence
+clears both export buttons. This does not establish laboratory calibration,
+repeatability, or causal attribution of orientation effects.

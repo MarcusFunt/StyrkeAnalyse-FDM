@@ -774,6 +774,29 @@ test("compare a sealed flat/upright pair and export the matched evidence", async
   expect(exported.selected_run_ids).toHaveLength(2);
   expect(exported.pair_evidence_id).toBe("E2E synthetic matched pair");
   expect(exported.report.contrasts).toContainEqual(expect.objectContaining({ metric: "peak_force_n", upright_minus_flat: -10 }));
+  const reportDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download comparison report" }).click();
+  const markdown = await reportDownload;
+  expect(markdown.suggestedFilename()).toBe("flexure-COMPARE-ISOLATED-CAMPAIGN-comparison.md");
+  const content = await readFile((await markdown.path())!, "utf8");
+  expect(content).toContain("Synthetic software check only");
+  expect(content).toContain("E2E synthetic matched pair");
+  expect(content).toContain("| Observed peak force | S1 | -10 | N |");
+  expect(content).toContain("| Observed peak force | N | S1 | flat | COMPARE-flat | 120 | — | 1 | 0 |");
+  for (const id of exported.selected_run_ids) expect(content).toContain(id);
+
+  // The HTTP-only LAN and denied clipboard permissions must still allow copying.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  });
+  await page.getByRole("button", { name: "Copy report Markdown" }).click();
+  const manual = page.getByLabel("Copy the selected report Markdown manually");
+  await expect(manual).toBeFocused();
+  await expect(manual).toHaveValue(content);
+  expect(await manual.evaluate((element: HTMLTextAreaElement) => element.selectionEnd - element.selectionStart)).toBe(content.length);
+  await page.getByLabel("Declared-pair evidence reference").fill("Revised evidence");
+  await expect(page.getByRole("button", { name: "Download comparison report" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download comparison JSON" })).toHaveCount(0);
 });
 
 test("bending replay scrubs both orientations without a WebGL context", async ({ page }) => {

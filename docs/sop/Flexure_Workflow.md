@@ -47,6 +47,17 @@ The reducer may report observed force, nominal section calculations and chord va
 
 Campaign reports take flexural bundles and reject repeat analyses of one physical specimen. They contain metric-specific counts, spread, trace figures, optional geometry perturbations, and copies of each verified bundle under `evidence/`. Keep external evidence such as calibration observations and photographs alongside the report with the IDs named in the metadata. Geometry perturbation and specimen scatter are independent outputs. Installed uncertainty also depends on the lab's force and displacement evidence.
 
+In the GUI, open **Saved bending runs → Compare flat and upright configurations**,
+choose the campaign and one primary Run per specimen, and give the declared pair
+its evidence reference. **Download comparison report** or **Copy report Markdown**
+gives a report-ready table with metric-specific means, sample SDs, valid and
+withheld counts, signed contrasts, recorded setups and the contributing Run and
+processing IDs. On HTTP LAN or if browser clipboard access is unavailable, the
+copy action selects the report text for manual copying. Download the comparison
+JSON alongside the Markdown to keep the exact returned values. Compare again
+after changing the selection. Synthetic exports are labelled as software checks,
+not laboratory results.
+
 The report produces orientation contrasts only for declared pairs within the same campaign, acquisition origin, protocol, profile, rate and measurement setup. Span, instrument, fixture, displacement method and displacement reference must match. Record recipe comparability and deviations in the evidence record. For example, save this list as `comparisons.json` with the actual IDs:
 
 ```json
