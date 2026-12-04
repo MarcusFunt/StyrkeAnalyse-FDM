@@ -685,3 +685,22 @@ stiffness calculation. The audited CSV and reproduction recipe are in
 5.56–6.66%, versus 52.50–53.04% for the illustrative card. Coarse versus fine
 grids change numerical stiffness little here, not necessarily stress extrema.
 No software, deployment, actual materials or fracture data changed.
+
+### UI-20261204-overnight-012 — Include worked substitutions in the individual report
+
+The individual Markdown report now includes available, internally consistent
+bending moment and nominal stress equations with the actual sealed force,
+dimensions and source rows. It includes the chord endpoints, evidence rows,
+stiffness, rigidity and apparent modulus when present. Worked examples never
+replace withheld values or reclassify observed peak stress as material strength.
+The metric table continues to carry the canonical values and qualification.
+
+- Production build and 94 frontend tests passed; the complete Python run passed
+  284 tests with two optional Docker guests skipped in this cloud environment.
+  Earlier tests exercised the toolpath Docker guest separately on Windows.
+- 11/11 selected desktop/mobile bending and navigation scenarios ran against
+  the isolated native reducer. Verified exact worked numbers in the downloaded
+  synthetic report, chart and matched figure exports, Danish CSV/presets,
+  published-reference segregation, storage navigation and fallback replay.
+- Test data and figures are software evidence only. No live deployment,
+  fixture measurements or PLA calibration.

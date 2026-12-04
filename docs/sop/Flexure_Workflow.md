@@ -40,6 +40,15 @@ The existing **Export chart PNG** captures the on-screen view, including zoom.
 Keep the normalized CSV and summary with the figure: plotted points can be
 sampled for readability, and the figure is not the complete acquisition.
 
+**Download report summary** produces a Markdown document with the sealed values
+and source rows plus worked substitutions for available bending moment, nominal
+stress, stiffness, rigidity and apparent modulus. It uses the geometry and
+forces from that run, does not fill withheld values, and keeps origin and
+eligibility warnings in the report. The worked peak-stress equation is not a
+claim that the peak qualifies as material strength. Keep the canonical JSON
+and raw CSV for reproduction.
+
+
 ## Published reference data
 
 Use source_origin="published" when checking the workflow on external experimental files. Record the paper citation, dataset DOI or URL, exact file/record ID, license status, and the basis and evidence for specimen geometry. The license belongs to the dataset file and must be checked separately from the article's license; if it is unverified, keep the source file out of public repository artifacts. Leave orientation or specimen profile as "unknown" when the source does not establish a project-compatible classification.

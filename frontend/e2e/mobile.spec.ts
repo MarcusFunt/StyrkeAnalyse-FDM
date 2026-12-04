@@ -92,7 +92,14 @@ test("bending results switch axes and download an evidence summary", async ({ pa
   await expect(work).toContainText(/0\.26/);
   const event = page.waitForEvent("download");
   await result.getByRole("button", { name: "Download report summary" }).click();
-  expect((await event).suggestedFilename()).toBe("SYN-001-report.md");
+  const report = await event;
+  expect(report.suggestedFilename()).toBe("SYN-001-report.md");
+  const reportText = await readFile((await report.path())!, "utf8");
+  expect(reportText).toContain("## Worked calculations");
+  expect(reportText).toContain("120 × 64 / 4 = 1920 N·mm");
+  expect(reportText).toContain("3 × 120 × 64 / (2 × 10 × 4²) = 72 MPa");
+  expect(reportText).toContain("29.296875 × 64³ / (4 × 10 × 4³) = 3000 MPa");
+  await testInfo.attach("worked-flexure-example", {body: reportText, contentType: "text/markdown"});
   await result.getByRole("button", { name: "Full trace", exact: true }).click();
   const figureEvent = page.waitForEvent("download");
   await result.getByRole("button", { name: "Download report figure (SVG)" }).click();

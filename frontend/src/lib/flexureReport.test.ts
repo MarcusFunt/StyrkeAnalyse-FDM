@@ -42,6 +42,30 @@ describe("portable result report", () => {
     expect(report).toContain("not fracture energy");
     expect(report).toContain("Raw SHA-256: sourcehash");
   });
+  it("uses only available, internally consistent worked values with explicit provenance", () => {
+    const candidate = structuredClone(run);
+    candidate.result.metadata.source_origin = "synthetic";
+    candidate.result.metadata.span_mm = 64;
+    candidate.result.chord_targets_mm = [0.0853333333333, 0.4266666666667];
+    const record = (value: number, unit: string, rows = [6]) => ({ value, unit, rows, reason: null });
+    Object.assign(candidate.result.metrics, {
+      peak_force_n: record(120, "N"), peak_moment_n_mm: record(1920, "N·mm"),
+      peak_nominal_stress_mpa: record(72, "MPa"),
+      break_force_n: record(90, "N"), break_stress_mpa: record(1000, "MPa"),
+      slope_n_per_mm: record(29.296875, "N/mm", [2, 3, 4, 5]),
+      rigidity_n_mm2: record(160000, "N·mm²"), modulus_mpa: record(3000, "MPa"),
+    });
+    const output = buildFlexureRunReport(candidate);
+    expect(output).toContain("## Worked calculations");
+    expect(output).toContain("Force used: 120 N; source row 6.");
+    expect(output).toContain("120 × 64 / 4 = 1920 N·mm");
+    expect(output).toContain("3 × 120 × 64 / (2 × 10 × 4²) = 72 MPa");
+    expect(output).toContain("crossing evidence rows 2, 3, 4, 5");
+    expect(output).toContain("29.296875 × 64³ / 48 = 160000 N·mm²");
+    expect(output).toContain("29.296875 × 64³ / (4 × 10 × 4³) = 3000 MPa");
+    expect(output).not.toContain("### Documented break");
+    expect(buildFlexureRunReport(run)).not.toContain("## Worked calculations");
+  });
 });
 
 describe("time and deflection chart views", () => {
