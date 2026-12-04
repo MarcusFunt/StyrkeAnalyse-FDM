@@ -1,0 +1,73 @@
+# Toolpath-based three-point bending (research mode)
+
+Use this mode to ask whether the **commanded deposition geometry** changes elastic stiffness
+or local stress. It is not a measured model of the printed part and does not predict
+yield, layer separation, or break force.
+
+## Starting with the two Orca files
+
+From the repository environment, with CalculiX installed and a separate, clean
+[VOLCO checkout](https://github.com/FullControlXYZ/volco/tree/0ea1398a824a5b67df91a4af3bf8775de10fcfbd),
+install VOLCO's Python dependencies in a dedicated environment. Use the same
+two versions of the sliced coupon that will actually be printed.
+
+```sh
+python scripts/solve_orca_toolpath_pair.py examples/calculix-flexure/synthetic.json \
+  flat.gcode upright.gcode run-toolpath \
+  --volco-root /path/to/volco --volco-python /path/to/volco-env/bin/python --ccx ccx
+```
+
+The example material card contains **illustrative** engineering constants. Replace it
+with a traceable card before comparing to physical results. In the GUI, open **Bending
+FEM replay → Replay JSON** and select `run-toolpath/replay.json`; this opens a local
+result and does not start a solver job. The same replay contract supports Blender.
+Compare both orientations at equal displacement in the browser; use the force slope
+to compare at equal load only within the model's small-deflection range. Stress is
+signed global axial stress, not contact pressure or layer-interface stress.
+
+The direct adapter intentionally accepts the SOP's single tagged 80 × 10 × 4 mm
+Orca coupon, 0.20 mm fixed layers, 1.75 mm filament, absolute XYZ and relative E,
+and planar linear deposition. Brim, skirt, supports and travel are excluded. Arc,
+variable-layer, and generic multi-object files are not supported. The coupon Y axis
+is preserved; upright printer Z becomes coupon X and negative printer X becomes
+coupon Z. Resin or other reconstruction inputs are not inferred.
+
+## What changes in the solver
+
+The optional mapper fills a nominal envelope on a **0.05 mm** deposition grid using
+VOLCO's classes and an explicitly modified local filling rule; this is not the
+unmodified VOLCO solver. The CalculiX mesh is a separate **0.4 mm** C3D8I mesh.
+A cell below 15% occupancy is omitted; retained cells scale every Young and shear
+modulus to the nearest 2.5% solid fraction, retaining the supplied Poisson ratios
+and material axes. Voids and distributed material therefore affect the stiffness
+matrix, not only the picture. The 0.4 mm homogenization cannot resolve every bead
+or its bond. The surface shown is the FE mesh, not a tube render of the toolpath.
+
+The model rejects a disconnected coarse specimen and fixtures without adequate
+occupied width. Fixtures are idealized displacement/support lines rather than
+roller contact. Each solve checks vertical force balance and the imposed nose
+displacement. The output contains `summary.json`, `manifest.json`, the CalculiX decks
+and logs, and per-case `field.vtu` with local solid fraction and nodal results.
+The manifest and summary record input/grid hashes, scaling data and tool versions.
+
+To reuse independently generated occupancy, run `fdm-strength
+flexure-calculix-toolpath --help`. The inputs are binary `.npy` arrays in coupon XYZ
+over the nominal envelope and per-case JSON sidecars with `input_sha256`,
+`deposition_variant`, `voxel_mm` and `bed_basis`. Both sides must use the same
+geometry method and pitch. The source link does not independently authenticate
+an externally supplied reconstruction; the direct command produces both together.
+
+## Verification and validation
+
+The actual SOP G-code pair at 0.05 mm occupancy / 0.4 mm FE pitch produced
+97.69% / 92.33% modeled fill within the coupon envelope (flat / upright). With
+the **illustrative** material card, the model predicted **33.14 / 15.56 N/mm**
+(11.60 / 5.45 N at 0.35 mm nose displacement). These are not measurements; an
+assumed across-layer modulus in the example card already favors flat as printed.
+
+A synthetic cavity with the same isotropic base material reduces stiffness in an
+actual CalculiX solve. This checks that material omission enters the calculation.
+It does not demonstrate superior experimental accuracy. The meaningful next
+check is to compare the solid, isotropic toolpath and calibrated orthotropic
+predictions against the same fitting interval on held-out flat/upright rig curves.
+Only then evaluate whether separate interface or fracture data justify a failure model.

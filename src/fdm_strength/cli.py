@@ -71,6 +71,42 @@ def flexure_calculix(
     typer.echo(result)
 
 
+@app.command("flexure-calculix-toolpath")
+def flexure_calculix_toolpath(
+    request: Path,
+    output_directory: Path,
+    flat_gcode: Path,
+    flat_occupancy: Path,
+    flat_reconstruction: Path,
+    upright_gcode: Path,
+    upright_occupancy: Path,
+    upright_reconstruction: Path,
+    fe_pitch: float = typer.Option(0.4, help="CalculiX element edge length in mm."),
+    ccx: str = typer.Option("ccx", help="CalculiX executable name or path."),
+) -> None:
+    """Compare two G-code reconstructions in elastic three-point bending."""
+    from subprocess import TimeoutExpired
+
+    from fdm_strength.calculix_flexure import BendingRequest
+    from fdm_strength.toolpath_flexure import solve_toolpath_pair
+
+    try:
+        specification = BendingRequest.model_validate_json(request.read_bytes())
+        result = solve_toolpath_pair(
+            specification,
+            output_directory,
+            {
+                "flat": (flat_gcode, flat_occupancy, flat_reconstruction),
+                "upright": (upright_gcode, upright_occupancy, upright_reconstruction),
+            },
+            fe_pitch=fe_pitch,
+            executable=ccx,
+        )
+    except (OSError, ValueError, TimeoutExpired) as error:
+        raise typer.BadParameter(str(error)) from error
+    typer.echo(result)
+
+
 @app.command("flexure-calculix-trace")
 def flexure_calculix_trace(bundle: Path, replay: Path, orientation: str, output_csv: Path) -> None:
     """Export a verified, bounded measurement chord for the cached Blender replay."""

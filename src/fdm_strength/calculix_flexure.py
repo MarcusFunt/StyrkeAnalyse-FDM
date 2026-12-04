@@ -119,6 +119,7 @@ class BendingMesh:
     hexahedra: np.ndarray
     triangles: np.ndarray
     sets: dict[str, list[int]]
+    solid_fraction: np.ndarray | None = None
 
 
 def make_mesh(request: BendingRequest) -> BendingMesh:
@@ -207,16 +208,35 @@ def render_deck(request: BendingRequest, mesh: BendingMesh, orientation: Orienta
     for label, ids in mesh.sets.items():
         lines.append(f"*NSET,NSET={label}")
         lines.extend(_csv_line(ids[j : j + 16]) for j in range(0, len(ids), 16))
+    lines.extend(["*ORIENTATION,NAME=BUILD_AXES", MATERIAL_AXES[orientation]])
+    constants = np.asarray([m.e1_mpa, m.e2_mpa, m.e3_mpa, m.g12_mpa, m.g13_mpa, m.g23_mpa])
+    if mesh.solid_fraction is None:
+        groups = [(40, "COUPON")]
+    else:
+        # Voigt-style local stiffness scaling, quantized to 2.5% solid fraction.
+        bins = np.clip(np.rint(mesh.solid_fraction * 40), 1, 40).astype(int)
+        groups = []
+        for k in np.unique(bins):
+            label = f"DENSITY_{k}"
+            groups.append((k, label))
+            elements = np.flatnonzero(bins == k) + 1
+            lines.append(f"*ELSET,ELSET={label}")
+            lines.extend(_csv_line(elements[j : j + 16]) for j in range(0, len(elements), 16))
+    for k, label in groups:
+        e1, e2, e3, g12, g13, g23 = constants * (k / 40)
+        material = "PLA_RESEARCH" if mesh.solid_fraction is None else f"PLA_{k}"
+        lines.extend(
+            [
+                f"*MATERIAL,NAME={material}",
+                "*ELASTIC,TYPE=ENGINEERING CONSTANTS",
+                _csv_line((e1, e2, e3, m.nu12, m.nu13, m.nu23, g12, g13)),
+                _csv_line((g23,)),
+                f"*SOLID SECTION,ELSET={label},MATERIAL={material},ORIENTATION=BUILD_AXES",
+                ",",
+            ]
+        )
     lines.extend(
         [
-            "*MATERIAL,NAME=PLA_RESEARCH",
-            "*ELASTIC,TYPE=ENGINEERING CONSTANTS",
-            _csv_line((m.e1_mpa, m.e2_mpa, m.e3_mpa, m.nu12, m.nu13, m.nu23, m.g12_mpa, m.g13_mpa)),
-            _csv_line((m.g23_mpa,)),
-            "*ORIENTATION,NAME=BUILD_AXES",
-            MATERIAL_AXES[orientation],
-            "*SOLID SECTION,ELSET=COUPON,MATERIAL=PLA_RESEARCH,ORIENTATION=BUILD_AXES",
-            ",",
             "*STEP,NLGEOM=NO",
             "*STATIC",
             "1.,1.",
@@ -347,6 +367,9 @@ def _run_case(request, mesh, orientation, case_dir, ccx, env):
             mesh.points,
             [("hexahedron", mesh.hexahedra)],
             point_data={"displacement_mm": u, "axial_stress_mpa": axial},
+            cell_data={}
+            if mesh.solid_fraction is None
+            else {"solid_fraction": [mesh.solid_fraction]},
         ),
     )
     # Contract only exposes surface vertices, bounding browser and Blender asset sizes.
@@ -369,7 +392,13 @@ def _run_case(request, mesh, orientation, case_dir, ccx, env):
     return replay, summary
 
 
-def solve_pair(request: BendingRequest, output_directory: Path, *, executable: str = "ccx") -> Path:
+def solve_pair(
+    request: BendingRequest,
+    output_directory: Path,
+    *,
+    executable: str = "ccx",
+    reconstructed: dict[Orientation, tuple[BendingMesh, dict[str, object]]] | None = None,
+) -> Path:
     """Run both cases and publish the export together only after both pass checks."""
     output = output_directory.resolve()
     if output.exists():
@@ -390,7 +419,9 @@ def solve_pair(request: BendingRequest, output_directory: Path, *, executable: s
     version_match = re.search(r"Version\s+([0-9][0-9.]+)", version_result.stdout)
     if not version_match:
         raise ValueError("could not identify the CalculiX version")
-    mesh = make_mesh(request)
+    if reconstructed is not None and set(reconstructed) != set(MATERIAL_AXES):
+        raise ValueError("toolpath mode requires both orientations")
+    mesh = make_mesh(request) if reconstructed is None else None
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".calculix-", dir=output.parent) as temp:
         stage = Path(temp) / "result"
@@ -399,9 +430,18 @@ def solve_pair(request: BendingRequest, output_directory: Path, *, executable: s
         cases = {}
         summaries = {}
         for direction in ("flat", "upright"):
-            cases[direction], summaries[direction] = _run_case(
-                request, mesh, direction, stage / direction, ccx, env
+            case_mesh, evidence = (
+                (mesh, None) if reconstructed is None else reconstructed[direction]
             )
+            cases[direction], summaries[direction] = _run_case(
+                request, case_mesh, direction, stage / direction, ccx, env
+            )
+            if evidence is not None:
+                summaries[direction].update(
+                    geometry_evidence=evidence,
+                    nodes=len(case_mesh.points),
+                    elements=len(case_mesh.hexahedra),
+                )
         _write_json(
             stage / "replay.json",
             {
@@ -409,6 +449,9 @@ def solve_pair(request: BendingRequest, output_directory: Path, *, executable: s
                 "geometry": request.geometry.replay_geometry(),
                 "reference_deflection_mm": request.reference_deflection_mm,
                 "cases": cases,
+                "geometry_mode": "toolpath_occupancy"
+                if reconstructed is not None
+                else "solid_coupon",
             },
         )
         _write_json(
@@ -416,11 +459,18 @@ def solve_pair(request: BendingRequest, output_directory: Path, *, executable: s
             {
                 "schema_version": 1,
                 "model": "small-strain orthotropic elastic with idealized support and nose lines",
+                "geometry_mode": "toolpath_occupancy"
+                if reconstructed is not None
+                else "solid_coupon",
+                "failure_prediction": None,
                 "status": "simulation_only_not_material_validated",
                 "material_source": request.material_source,
                 "calculix_version": version_match[1],
-                "nodes": len(mesh.points),
-                "elements": len(mesh.hexahedra),
+                **(
+                    {}
+                    if mesh is None
+                    else {"nodes": len(mesh.points), "elements": len(mesh.hexahedra)}
+                ),
                 "cases": summaries,
                 "upright_to_flat_stiffness": (
                     summaries["upright"]["stiffness_n_per_mm"]
@@ -435,6 +485,15 @@ def solve_pair(request: BendingRequest, output_directory: Path, *, executable: s
                 "calculix_version": version_match[1],
                 "calculix_binary_sha256": _hash(Path(ccx)),
                 "adapter_sha256": _hash(Path(__file__)),
+                **(
+                    {
+                        "toolpath_adapter_sha256": _hash(
+                            Path(__file__).with_name("toolpath_flexure.py")
+                        )
+                    }
+                    if reconstructed is not None
+                    else {}
+                ),
                 "files": {
                     path.relative_to(stage).as_posix(): _hash(path)
                     for path in sorted(stage.rglob("*"))

@@ -109,6 +109,11 @@ export default function FlexureReplayPage() {
       </div>
     </div>
     {replay && <>
+      {replay.geometry_mode === "toolpath_occupancy" && <p className="flex-replay-model-note">
+        <strong>Toolpath-derived FEA.</strong> Reconstructed material changes the stiffness and stress
+        calculation. The surface shows the finite-element mesh, not individual extrusion roads.
+        The model does not predict a break load.
+      </p>}
       <div className="flex-replay-controls">
         <button type="button" className="button button-primary" onClick={togglePlayback}>
           {playing ? "Pause" : ratio >= 1 ? "Play again" : ratio > 0 ? "Resume" : "Play"}

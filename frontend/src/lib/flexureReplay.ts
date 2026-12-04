@@ -16,6 +16,7 @@ export interface ReplayCase {
 
 export interface FlexureReplay {
   schema_version: 1;
+  geometry_mode?: "solid_coupon" | "toolpath_occupancy";
   geometry: {
     length_mm: number;
     width_mm: number;
@@ -108,7 +109,11 @@ export function parseFlexureReplay(input: unknown): FlexureReplay {
   }
   const reference_deflection_mm = positive(root.reference_deflection_mm, "Reference deflection");
   const cases = object(root.cases, "Cases");
-  return { schema_version: 1, geometry, reference_deflection_mm, cases: { flat: parseCase(cases.flat, "flat"), upright: parseCase(cases.upright, "upright") } };
+  const mode = root.geometry_mode;
+  if (mode !== undefined && mode !== "solid_coupon" && mode !== "toolpath_occupancy") {
+    throw new Error("Unrecognized replay geometry mode.");
+  }
+  return { schema_version: 1, ...(mode ? { geometry_mode: mode } : {}), geometry, reference_deflection_mm, cases: { flat: parseCase(cases.flat, "flat"), upright: parseCase(cases.upright, "upright") } };
 }
 
 export function sharedStressLimit(replay: FlexureReplay): number {
