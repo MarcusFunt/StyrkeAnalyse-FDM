@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { clearBrowserTestStudies } from "./helpers";
@@ -69,13 +70,21 @@ test("narrow flexure results expose trace rows and metric evidence", async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test("bending results switch axes and download an evidence summary", async ({ page }) => {
+test("bending results switch axes and download an evidence summary", async ({ page }, testInfo) => {
   await page.goto("/#/flexure");
   await page.getByRole("button", { name: "Load synthetic example" }).click();
   await page.getByRole("button", { name: "Review inputs" }).click();
   await page.getByRole("button", { name: "Analyze flexure" }).click();
   const result = page.getByRole("region", { name: "Flexure results for SYN-001" });
   await expect(result.getByRole("img", { name: /^Force versus deflection/ })).toBeVisible();
+  const defaultFigureEvent = page.waitForEvent("download");
+  await result.getByRole("button", { name: "Download report figure (SVG)" }).click();
+  const defaultFigure = await defaultFigureEvent;
+  expect(defaultFigure.suggestedFilename()).toBe("SYN-001-loading-window-force-deflection.svg");
+  const defaultSvg = await readFile((await defaultFigure.path())!, "utf8");
+  expect(defaultSvg).toContain("Deflection (mm)");
+  expect(defaultSvg).toContain("Loading window");
+  await testInfo.attach("loading-window-report-figure", {body: defaultSvg, contentType: "image/svg+xml"});
   await result.getByRole("button", { name: "Force vs time" }).click();
   await expect(result.getByRole("img", { name: /^Force versus time/ })).toBeVisible();
   await result.getByText("Work over the loading window", { exact: false }).click();
@@ -84,4 +93,24 @@ test("bending results switch axes and download an evidence summary", async ({ pa
   const event = page.waitForEvent("download");
   await result.getByRole("button", { name: "Download report summary" }).click();
   expect((await event).suggestedFilename()).toBe("SYN-001-report.md");
+  await result.getByRole("button", { name: "Full trace", exact: true }).click();
+  const figureEvent = page.waitForEvent("download");
+  await result.getByRole("button", { name: "Download report figure (SVG)" }).click();
+  const figure = await figureEvent;
+  expect(figure.suggestedFilename()).toBe("SYN-001-full-trace-force-time.svg");
+  const file = await figure.path();
+  expect(file).toBeTruthy();
+  const svg = await readFile(file!, "utf8");
+  await testInfo.attach("full-trace-report-figure", {body: svg, contentType: "image/svg+xml"});
+  const parsed = await page.evaluate((source) => {
+    const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+    return { error: !!doc.querySelector("parsererror"), width: doc.documentElement.getAttribute("width"),
+      labels: Array.from(doc.querySelectorAll("text"), (node) => node.textContent) };
+  }, svg);
+  expect(parsed.error).toBe(false);
+  expect(parsed.width).toBe("940");
+  expect(parsed.labels).toEqual(expect.arrayContaining([
+    "Force (N)", "Time (s)", "Observed peak", expect.stringContaining("Synthetic"),
+    expect.stringContaining("Full trace"), expect.stringMatching(/Raw SHA-256 [a-f0-9]{64}/),
+  ]));
 });

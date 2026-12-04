@@ -28,6 +28,18 @@ again and verify the loading window against the trace. Keep the original file an
 the sidecar for each test. A published or synthetic mapping is not a validated
 template for the rig.
 
+### Figures for the report
+
+In the completed run, select **Loading window** or **Full trace** and choose
+**Force vs deflection** or **Force vs time**. Under **Export run evidence**,
+**Download report figure (SVG)** produces a scalable, white-background figure
+at the full extent of that selection, independent of screen size and zoom.
+It carries its data origin, axis units, evidence markers and key, display row
+count, Run ID and raw data SHA-256. An excluded run stays marked in the figure.
+The existing **Export chart PNG** captures the on-screen view, including zoom.
+Keep the normalized CSV and summary with the figure: plotted points can be
+sampled for readability, and the figure is not the complete acquisition.
+
 ## Published reference data
 
 Use source_origin="published" when checking the workflow on external experimental files. Record the paper citation, dataset DOI or URL, exact file/record ID, license status, and the basis and evidence for specimen geometry. The license belongs to the dataset file and must be checked separately from the article's license; if it is unverified, keep the source file out of public repository artifacts. Leave orientation or specimen profile as "unknown" when the source does not establish a project-compatible classification.

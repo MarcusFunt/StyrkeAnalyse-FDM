@@ -135,6 +135,18 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
     }
   }
 
+  async function exportReportFigure() {
+    // Capture the sealed run and currently selected axis/window, not pan/zoom state.
+    try {
+      const { buildFlexureFigure } = await import("./lib/flexureFigure");
+      const suffix = (fullTrace ? "-full-trace" : "-loading-window") + (plot.axis === "time_s" ? "-force-time" : "-force-deflection");
+      download(fileStem + suffix + ".svg", buildFlexureFigure(run, plot, fullTrace), "image/svg+xml");
+      setCopyMessage("Report figure downloaded.");
+    } catch {
+      setCopyMessage("Report figure export failed. Try the PNG or download the normalized trace CSV.");
+    }
+  }
+
   const provenance = [
     ["Run ID", run.id], ["Job ID", run.jobId],
     ["Processing ID", result.processing_id], ["Raw data SHA-256", result.raw_sha256],
@@ -278,13 +290,14 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
 
     <section className="flex-section" aria-labelledby="flexure-export-heading">
       <h3 id="flexure-export-heading">Export run evidence</h3>
-      <p>The original data file is preserved byte for byte. Metadata and results are the canonical records. The figure uses the selected chart view.</p>
+      <p>The original data file is preserved byte for byte. Metadata and results are the canonical records. The report SVG uses the selected axis and window at full extent, regardless of chart zoom. The PNG captures the on-screen view.</p>
       <div className="flex-actions">
         <a className="button button-secondary" href={nativeArtifact} download={run.sourceName || fileStem + "-source-data.txt"}>Download original data file</a>
         <button className="button button-secondary" onClick={() => download(fileStem + "-metadata.json", JSON.stringify(metadata, null, 2), "application/json")}>Download canonical metadata</button>
         <button className="button button-secondary" onClick={() => download(fileStem + "-result.json", JSON.stringify(result, null, 2), "application/json")}>Download result and full trace</button>
         <button className="button button-secondary" onClick={downloadReducedCsv}>Download normalized CSV</button>
         <button className="button button-secondary" onClick={() => download(fileStem + "-report.md", buildFlexureRunReport(run), "text/markdown")}>Download report summary</button>
+        <button className="button button-secondary" disabled={!plot.hasPlottablePoints} onClick={() => void exportReportFigure()}>Download report figure (SVG)</button>
         <button className="button button-secondary" disabled={!plotReady || !plot.hasPlottablePoints} onClick={exportFigure}>Export chart PNG</button>
       </div>
       <p role="status">{copyMessage}</p>

@@ -621,3 +621,21 @@ original digests and the research-only material evidence. Reloading the browser
 and following the saved attempt worked. Visually inspected the completed view.
 This verifies installed software on synthetic inputs, not measured PLA or
 fracture. The live GUI, existing study data and Blender queue were not changed.
+
+### UI-20261204-overnight-008 — Export a portable bending-trace figure
+
+A finished run can export a vector report figure from its selected axis and
+loading/full-trace window without inheriting browser width or zoom. The figure
+retains source origin, units, evidence markers and key, exclusions, display row
+count, Run ID and source SHA-256. The on-screen PNG and authoritative trace and
+metadata downloads remain unchanged. No reducer or solver changes.
+
+- The frontend suite passed 89/89 and the TypeScript/Vite build succeeded.
+- A separate localhost stack with fresh temporary storage ran the mobile
+  Playwright group against the native experimental reducer, 3/3 passed. The
+  report test downloaded both views, checked the time-axis export as valid SVG
+  with fixed width, labels, origin and a full digest, and retained both exports.
+- Opened both downloaded SVGs in Chromium and visually checked axes, evidence
+  key, labels and provenance; the full-trace branch correctly shows the
+  deliberately large synthetic outside-window outlier. These are synthetic
+  software checks, not a physical test-stand result.
