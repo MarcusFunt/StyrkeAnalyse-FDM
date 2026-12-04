@@ -552,7 +552,6 @@ class GuiRequestHandler(BaseHTTPRequestHandler):
                 {
                     "status": "ok",
                     "application": "styrkeanalyse-fdm",
-                    "available_analyses": ["tensile-baseline"],
                     "study_storage": "host-backed",
                 },
             )
