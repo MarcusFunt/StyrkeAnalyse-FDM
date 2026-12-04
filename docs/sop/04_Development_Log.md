@@ -509,3 +509,18 @@ Use the full preserved dossier and its source register as research authority; us
 - Reworked after viewing the first paired layer cut: 0.2 mm layer lines were too small in the full shot. Final export includes a 2.5× layer detail from each actual rendered frame, with horizontal flat lines and vertical upright lines. Decoded and visually checked unloaded, equal-displacement hold, equal-force hold, and return-to-zero frames. Final H.264 exports: 242 frames / 10.08 s and 61 frames / 5.08 s, 1280 × 720. The film geometry, layer pitch and material remain illustrative; no physical sample validation.
 - Blender's packed layer texture follows the undeformed coordinates of each print axis. Verified both real solver .blend files reopen and disabling the stress display keeps their deformation. Also verified commanded-layer extraction and a stress-off .blend using synthetic G-code: 19 flat and 399 upright internal planes. User's actual G-code was not supplied, and this feature does not reconstruct bead-by-bead geometry.
 - Browser adds independent stress-map and illustrative layer-guide toggles plus playback speed and pause/resume; actual solver output verified in Chromium with WebGL and fallback was exercised. PASS: 70 frontend tests, production build and targeted Playwright. PASS: Ruff plus 257 pytest tests with real CalculiX and Blender installed; the existing Docker-backed M4 test remains skipped in this cloud environment. No LAN deployment.
+
+### TEST-20261204-overnight-002 — Submit the real Orca pair from the replay page
+
+On an isolated Chromium → GUI → runner stack, submitted the original 20-layer flat
+and 400-layer upright Orca files with the illustrative material card. The stage
+ran the pinned VOLCO reconstruction and actual CalculiX locally through a test
+executor (not Docker). The browser opened the digest-verified replay in two WebGL
+panes and recovered the same saved attempt after a page reload. At 0.35 mm the
+readouts were 11.598 N flat and 5.446 N upright. Tests: 284 Python passed, including
+two physical-solver numerical checks; 1 optional isotropic Docker verification
+skipped; 86 frontend tests and the production build passed. A separate unit test
+confirmed the normal measurement worker remains available during a research job.
+The optional image recipe and resource limits are present; Docker execution of
+this new stage still needs verification. No physical calibration, crack or
+failure load is inferred, and the live lab workflow was not changed.

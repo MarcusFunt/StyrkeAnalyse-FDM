@@ -8,7 +8,9 @@ docs
 evidence
 notebooks
 tests
-scripts
+scripts/*
+!scripts/reconstruct_volco_coupon.py
+!scripts/solve_orca_toolpath_pair.py
 .venv
 __pycache__
 .pytest_cache

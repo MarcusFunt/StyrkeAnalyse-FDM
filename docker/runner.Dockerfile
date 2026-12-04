@@ -34,6 +34,7 @@ COPY src/fdm_strength/provenance.py /app/src/fdm_strength/provenance.py
 COPY src/fdm_strength/study_models.py /app/src/fdm_strength/study_models.py
 COPY src/fdm_strength/stage_contract.py /app/src/fdm_strength/stage_contract.py
 COPY src/fdm_strength/stage_registry.py /app/src/fdm_strength/stage_registry.py
+COPY src/fdm_strength/toolpath_job.py /app/src/fdm_strength/toolpath_job.py
 COPY src/fdm_strength/fem_models.py /app/src/fdm_strength/fem_models.py
 COPY src/fdm_strength/specimen_catalog.py /app/src/fdm_strength/specimen_catalog.py
 COPY src/fdm_strength/fem_preview.py /app/src/fdm_strength/fem_preview.py

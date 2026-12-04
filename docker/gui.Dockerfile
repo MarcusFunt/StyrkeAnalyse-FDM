@@ -5,6 +5,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/ ./
 COPY examples/flexure/golden.csv examples/flexure/golden.json /build/examples/flexure/
+COPY examples/calculix-flexure/synthetic.json /build/examples/calculix-flexure/
 RUN npm run build
 
 FROM python:3.12-slim-bookworm

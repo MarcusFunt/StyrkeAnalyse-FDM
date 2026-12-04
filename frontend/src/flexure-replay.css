@@ -37,3 +37,13 @@
 @media (max-width: 720px) {
   .flex-replay-intake, .flex-replay-details, .flex-replay-pair { grid-template-columns: minmax(0, 1fr); }
 }
+
+.flex-replay-solve { background: white; border: 1px solid #d5e0e1; border-radius: .75rem; padding: 1rem 1.25rem; }
+.flex-replay-solve summary { cursor: pointer; font-weight: 700; }
+.flex-replay-solve fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; border: 0; padding: .5rem 0; }
+.flex-replay-solve legend { padding: .2rem 0; font-weight: 600; }
+.flex-replay-solve input { max-width: 100%; }
+.flex-replay-solve button { justify-self: start; align-self: end; }
+.flex-replay-solve code { overflow-wrap: anywhere; }
+.flex-replay-follow { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: .75rem; }
+.flex-replay-follow label { flex: 1 1 20rem; max-width: 28rem; }

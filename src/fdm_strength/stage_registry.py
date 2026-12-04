@@ -99,10 +99,24 @@ _ISOTROPIC_FEM = StageDefinition(
     max_output_bytes=512 * MiB,
 )
 
+_TOOLPATH_FLEXURE = StageDefinition(
+    stage_id="flexure-toolpath-elastic",
+    operations=("flexure-toolpath-elastic",),
+    image_reference="styrkeanalyse-fdm:toolpath-flexure",
+    command=("python", "-m", "fdm_strength.toolpath_flexure_stage"),
+    expected_outputs=("result.json", "replay.json", "provenance.json"),
+    timeout_seconds=830,
+    cpu_count=2,
+    memory_limit_bytes=6 * GiB,
+    work_size_bytes=768 * MiB,
+    max_output_bytes=28 * MiB,
+)
+
 STAGES: Mapping[str, StageDefinition] = MappingProxyType(
     {
         _EXPERIMENTAL_REDUCTION.stage_id: _EXPERIMENTAL_REDUCTION,
         _ISOTROPIC_FEM.stage_id: _ISOTROPIC_FEM,
+        _TOOLPATH_FLEXURE.stage_id: _TOOLPATH_FLEXURE,
     }
 )
 OPERATIONS: Mapping[str, StageDefinition] = MappingProxyType(

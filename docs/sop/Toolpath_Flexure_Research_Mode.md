@@ -95,3 +95,29 @@ In the replay, **Compare at → Equal load** moves both virtual loading noses
 independently at the same reaction. The largest common load is the smaller
 reference load (5.446 N for this example); the display never extrapolates either
 case. The comparison still allows **Equal displacement**.
+
+## Optional GUI background solve
+
+On a checkout with the paired-solver stage, **Bending FEM replay → Run a new
+toolpath simulation** accepts the two original files and a material/fixture request
+JSON. Start with `examples/calculix-flexure/synthetic.json` only for a demonstration,
+or use traceable parameters for analysis. The GUI seals the original bytes and
+the project runner records an immutable attempt. The FEM jobs are queued separately
+from laboratory reduction. After a reload, **Follow attempt** opens or follows the
+saved attempt independently of the original browser session. **Download verified
+replay JSON** saves the exact replay used in the viewer.
+
+The optional image is `styrkeanalyse-fdm:toolpath-flexure`. From a clean checkout
+on the runner host, build it with the current source revision and lock hash:
+
+```sh
+docker build -f docker/toolpath-flexure.Dockerfile -t styrkeanalyse-fdm:toolpath-flexure \
+  --build-arg GIT_COMMIT="$(git rev-parse HEAD)" --build-arg GIT_DIRTY=false \
+  --build-arg FDM_DEPENDENCY_LOCK_SHA256="$(sha256sum uv.lock | cut -d ' ' -f1)" .
+```
+
+The optional stage runs without network and with a fixed CPU, memory and time
+budget. The job bounds each original G-code to 2 MiB. If the optional solver is
+unavailable, the replay page still opens local JSON and the data-reduction workflow
+does not depend on the simulation image. For VTU, solver deck and complete field
+files, use the direct workflow above.

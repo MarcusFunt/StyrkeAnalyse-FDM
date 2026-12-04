@@ -41,6 +41,12 @@ from fdm_strength.stage_contract import (
 )
 from fdm_strength.stage_registry import StageDefinition, stage_for_operation
 from fdm_strength.study_models import StudyWorkspaceV3, migrate_workspace_v2_to_v3
+from fdm_strength.toolpath_job import (
+    TOOLPATH_FLEXURE_OPERATION,
+    TOOLPATH_FLEXURE_OUTPUT_MEDIA,
+    TOOLPATH_FLEXURE_REQUEST_MEDIA,
+    parse_toolpath_job,
+)
 
 MAX_INPUT_BYTES = 24 * 1024 * 1024
 DOCKER_API_TIMEOUT_SECONDS = 30
@@ -320,6 +326,10 @@ class RunService:
         self.jobs = JobStore(data_root)
         self.executor = executor or DockerStageExecutor()
         self.job_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fdm-runner")
+        # A long research solve must not make new laboratory files wait.
+        self.toolpath_job_pool = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="fdm-toolpath"
+        )
         self._job_start_lock = threading.Lock()
         self._recover_jobs()
 
@@ -370,8 +380,14 @@ class RunService:
         except Exception:
             self.jobs.discard_intent(job.id)
             raise
-        self.job_pool.submit(self._execute_job, job.id)
+        self._submit_job_worker(job)
         return job
+
+    def _submit_job_worker(self, job: RunJob) -> None:
+        worker = (
+            self.toolpath_job_pool if job.operation == TOOLPATH_FLEXURE_OPERATION else self.job_pool
+        )
+        worker.submit(self._execute_job, job.id)
 
     def enqueue_retry(self, run_id: str) -> RunJob:
         original = self.runs.get(run_id)
@@ -474,7 +490,7 @@ class RunService:
                     self._fail_job(job.id, "runner restarted before this job completed")
                     continue
                 if job.status == "queued":
-                    self.job_pool.submit(self._execute_job, job.id)
+                    self._submit_job_worker(job)
                     continue
                 # The old Docker stage could still be alive. Do not silently run
                 # another stage or claim to resume a solver checkpoint. Preserve
@@ -562,6 +578,10 @@ class RunService:
         parameters = _json_object(submission.parameters, "parameters")
         if submission.operation == "flexural":
             parameters = validate_flexure_parameters(parameters).model_dump(mode="json")
+        if submission.operation == TOOLPATH_FLEXURE_OPERATION:
+            if parameters or submission.upstream_run_ids:
+                raise ValueError("toolpath flexure inputs must be sealed together in request.json")
+            parse_toolpath_job(input_bytes)
         fem_request = None
         if submission.operation == ISOTROPIC_FEM_OPERATION:
             if parameters:
@@ -775,15 +795,11 @@ class RunService:
                         }
                         for item in contract.inputs
                     ]
-                    output_media_types = (
-                        _ISOTROPIC_FEM_MEDIA_TYPES
-                        if submission.operation == ISOTROPIC_FEM_OPERATION
-                        else {
-                            "result.json": (
-                                "application/vnd.styrkeanalyse.experimental-reduction+json"
-                            )
-                        }
-                    )
+                    output_media_types = _output_media_types(submission.operation)
+                    if submission.operation == TOOLPATH_FLEXURE_OPERATION:
+                        _validate_toolpath_result(
+                            result_payload["result"], input_bytes, execution.outputs
+                        )
                     expected_manifest_outputs = [
                         {
                             "name": name,
@@ -860,12 +876,9 @@ class RunService:
                     output_artifacts: dict[str, ArtifactReference] = {}
                     for name, content in execution.outputs.items():
                         media_type = (
-                            _ISOTROPIC_FEM_MEDIA_TYPES[name]
-                            if submission.operation == ISOTROPIC_FEM_OPERATION
-                            and name in _ISOTROPIC_FEM_MEDIA_TYPES
-                            else "application/vnd.styrkeanalyse.stage-provenance+json"
+                            "application/vnd.styrkeanalyse.stage-provenance+json"
                             if name == "provenance.json"
-                            else "application/vnd.styrkeanalyse.experimental-reduction+json"
+                            else output_media_types[name]
                         )
                         output_artifacts[name] = self.artifacts.put_bytes(
                             content,
@@ -1206,6 +1219,8 @@ def _validate_input_media_type(operation: str, media_type: str) -> None:
         "application/vnd.styrkeanalyse.study+json",
     }:
         raise ValueError("campaign input must be a JSON study workspace")
+    if operation == TOOLPATH_FLEXURE_OPERATION and media_type != TOOLPATH_FLEXURE_REQUEST_MEDIA:
+        raise ValueError("toolpath flexure expects a paired G-code request")
     if operation == ISOTROPIC_FEM_OPERATION and media_type != (
         "application/vnd.styrkeanalyse.fem-request+json"
     ):
@@ -1215,9 +1230,66 @@ def _validate_input_media_type(operation: str, media_type: str) -> None:
 def _source_input_name(operation: str) -> str:
     if operation in {"tensile", "flexural"}:
         return "source.csv"
-    if operation == ISOTROPIC_FEM_OPERATION:
+    if operation in {ISOTROPIC_FEM_OPERATION, TOOLPATH_FLEXURE_OPERATION}:
         return "request.json"
     return "workspace.json"
+
+
+def _output_media_types(operation: str) -> dict[str, str]:
+    if operation == ISOTROPIC_FEM_OPERATION:
+        return _ISOTROPIC_FEM_MEDIA_TYPES
+    if operation == TOOLPATH_FLEXURE_OPERATION:
+        return TOOLPATH_FLEXURE_OUTPUT_MEDIA
+    return {"result.json": "application/vnd.styrkeanalyse.experimental-reduction+json"}
+
+
+def _validate_toolpath_result(
+    result: dict[str, Any], source: bytes, outputs: dict[str, bytes]
+) -> None:
+    replay_bytes = outputs.get("replay.json", b"")
+    if not replay_bytes or len(replay_bytes) > MAX_INPUT_BYTES:
+        raise ValueError("toolpath stage replay is missing or oversized")
+    if (
+        result.get("operation") != TOOLPATH_FLEXURE_OPERATION
+        or result.get("source_sha256") != hashlib.sha256(source).hexdigest()
+        or result.get("replay_sha256") != hashlib.sha256(replay_bytes).hexdigest()
+    ):
+        raise ValueError("toolpath stage result is not linked to the paired request and replay")
+
+    def as_object(value: Any, label: str) -> dict[str, Any]:
+        if not isinstance(value, dict):
+            raise ValueError(f"{label} must be a JSON object")
+        return value
+
+    summary = as_object(result.get("summary"), "toolpath summary")
+    replay = as_object(json.loads(replay_bytes), "toolpath replay")
+    if (
+        summary.get("geometry_mode") != "toolpath_occupancy"
+        or summary.get("status") != "simulation_only_not_material_validated"
+        or "failure_prediction" not in summary
+        or summary["failure_prediction"] is not None
+        or replay.get("schema_version") != 1
+        or replay.get("geometry_mode") != "toolpath_occupancy"
+    ):
+        raise ValueError("toolpath stage returned an unsupported model or replay status")
+    request = parse_toolpath_job(source)
+    summary_cases = as_object(summary.get("cases"), "toolpath summary cases")
+    replay_cases = as_object(replay.get("cases"), "toolpath replay cases")
+    for direction, file in (("flat", request.flat), ("upright", request.upright)):
+        case = as_object(summary_cases.get(direction), direction)
+        run_case = as_object(replay_cases.get(direction), direction)
+        evidence = as_object(case.get("geometry_evidence"), "G-code evidence")
+        if (
+            evidence.get("gcode_sha256") != file.sha256
+            or evidence.get("voxel_mm") != request.voxel_pitch_mm
+            or evidence.get("fe_cell_edges_mm") != request.fe_pitch_mm
+            or case.get("reference_force_n") != run_case.get("reference_force_n")
+            or type(case.get("reference_force_n")) not in (int, float)
+            or not 0 < case["reference_force_n"] <= 1e12
+        ):
+            raise ValueError(
+                f"{direction} toolpath replay does not verify against its sealed input"
+            )
 
 
 def _validate_isotropic_fem_outputs(

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ILLUSTRATIVE_LAYER_SPACING_MM, MAX_REPLAY_BYTES, deformationRatio, directions, parseFlexureReplay, replayForce, sharedForceLimit, sharedStressLimit, type Direction, type FlexureReplay, type ReplayControl } from "./lib/flexureReplay";
+import ToolpathSolvePanel from "./ToolpathSolvePanel";
 import "./flexure-replay.css";
 
 const FlexureReplayScene = lazy(() => import("./FlexureReplayScene"));
@@ -34,7 +35,7 @@ function ForceChart({ replay, ratio, control }: { replay: FlexureReplay; ratio: 
   </figure>;
 }
 
-export default function FlexureReplayPage() {
+export default function FlexureReplayPage({ toolpathReady = false }: { toolpathReady?: boolean }) {
   const [file, setFile] = useState<{ name: string; replay: FlexureReplay }>();
   const [error, setError] = useState("");
   const pickId = useRef(0);
@@ -54,6 +55,14 @@ export default function FlexureReplayPage() {
     setRatio(next);
   }
 
+  function showReplay(replay: FlexureReplay, name: string) {
+    setPlaying(false);
+    setError("");
+    setFile({ name, replay });
+    updateRatio(0);
+    setUnavailable({});
+  }
+
   function togglePlayback() {
     if (!playing && ratioRef.current >= 1) updateRatio(0);
     setPlaying(!playing);
@@ -68,9 +77,7 @@ export default function FlexureReplayPage() {
       if (!input.size || input.size > MAX_REPLAY_BYTES) throw new Error("Choose a non-empty replay JSON up to 24 MiB.");
       const replay = parseFlexureReplay(JSON.parse(await input.text()) as unknown);
       if (id !== pickId.current) return;
-      setFile({ name: input.name, replay });
-      updateRatio(0);
-      setUnavailable({});
+      showReplay(replay, input.name);
     } catch (reason) {
       if (id !== pickId.current) return;
       setError(reason instanceof SyntaxError ? "This file is not valid JSON." : reason instanceof Error ? reason.message : "Could not open this replay.");
@@ -98,6 +105,7 @@ export default function FlexureReplayPage() {
   const unit = control === "force" ? "N" : "mm";
   const label = control === "force" ? "Shared load" : "Displacement";
   return <section className="flex-replay" aria-labelledby="flex-replay-heading">
+    <ToolpathSolvePanel available={toolpathReady} onResult={showReplay} />
     <div className="flex-replay-intake">
       <div>
         <h2 id="flex-replay-heading">Open a CalculiX bending replay</h2>

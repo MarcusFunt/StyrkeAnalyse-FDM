@@ -28,6 +28,13 @@ dependencies = [
 
 [dependency-groups]
 exp-reduction = ["pydantic>=2.8,<3"]
+toolpath-flexure = [
+  "meshio>=5.3,<6",
+  "numpy>=2.0,<3",
+  "pydantic>=2.8,<3",
+  "scipy>=1.13,<2",
+]
+
 dev = [
   "docker==7.1.0",
   "hypothesis>=6.0,<7",

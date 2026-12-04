@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "./runnerClient";
 
 type State = "checking" | "ready" | "offline";
-type Operation = "flexural" | "tensile" | "campaign" | "fdm-l2-isotropic";
+type Operation = "flexural" | "tensile" | "campaign" | "fdm-l2-isotropic" | "flexure-toolpath-elastic";
 type Capability = { ready: boolean; detail: string };
 const operations: Array<[Operation, string]> = [
   ["flexural", "Three-point bending"], ["tensile", "Tensile baseline"],
   ["campaign", "Tensile campaign reduction"], ["fdm-l2-isotropic", "Isotropic tensile FEM"],
+  ["flexure-toolpath-elastic", "Toolpath bending FEM"],
 ];
 
 export function useRunnerReadiness() {

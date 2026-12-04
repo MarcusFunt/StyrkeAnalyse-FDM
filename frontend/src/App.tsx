@@ -1361,7 +1361,7 @@ export default function App() {
 
           {page === "flexure-replay" && (
             <Suspense fallback={<p role="status">Loading bending replay…</p>}>
-              <FlexureReplayPage />
+              <FlexureReplayPage toolpathReady={readiness.status("flexure-toolpath-elastic") === "ready"} />
             </Suspense>
           )}
 
