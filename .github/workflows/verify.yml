@@ -105,6 +105,12 @@ jobs:
           docker build --build-arg FDM_DEPENDENCY_LOCK_SHA256="${FDM_DEPENDENCY_LOCK_SHA256}" --build-arg GIT_COMMIT="${GITHUB_SHA}" --build-arg GIT_DIRTY=false -f docker/isotropic-fem.Dockerfile -t styrkeanalyse-fdm:isotropic-fem .
       - name: Build pinned CalculiX verification image
         run: docker build --build-arg GIT_COMMIT="${GITHUB_SHA}" --build-arg GIT_DIRTY=false -f docker/isotropic-calculix.Dockerfile -t styrkeanalyse-fdm:isotropic-calculix .
+      - name: Build optional toolpath bending image
+        run: |
+          FDM_DEPENDENCY_LOCK_SHA256="$(sha256sum uv.lock | cut -d ' ' -f 1)"
+          docker build --build-arg FDM_DEPENDENCY_LOCK_SHA256="${FDM_DEPENDENCY_LOCK_SHA256}" --build-arg GIT_COMMIT="${GITHUB_SHA}" --build-arg GIT_DIRTY=false -f docker/toolpath-flexure.Dockerfile -t styrkeanalyse-fdm:toolpath-flexure .
+      - name: Verify the isolated toolpath solver with a synthetic pair
+        run: FDM_TOOLPATH_FLEXURE_TEST_IMAGE=styrkeanalyse-fdm:toolpath-flexure uv run --frozen pytest -q tests/test_toolpath_flexure_container.py
       - name: Run four-gate isotropic FEM verification
         run: |
           mkdir -p artifacts/m4-isotropic

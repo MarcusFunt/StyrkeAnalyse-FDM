@@ -121,3 +121,17 @@ budget. The job bounds each original G-code to 2 MiB. If the optional solver is
 unavailable, the replay page still opens local JSON and the data-reduction workflow
 does not depend on the simulation image. For VTU, solver deck and complete field
 files, use the direct workflow above.
+
+The Docker canary has no external data dependencies beyond the pinned solver
+installation. It generates two straight-road coupons, submits the paired stage
+through the real runner's Docker executor and checks sealed output provenance.
+After building the image above:
+
+```sh
+FDM_TOOLPATH_FLEXURE_TEST_IMAGE=styrkeanalyse-fdm:toolpath-flexure \
+  uv run --frozen pytest -q tests/test_toolpath_flexure_container.py
+```
+
+This verifies the container wiring and an end-to-end elastic result using
+invented inputs. It does not replace the real-coupon numerical check or validate
+measured PLA stiffness.

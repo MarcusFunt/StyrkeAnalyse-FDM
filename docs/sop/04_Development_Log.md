@@ -524,3 +524,12 @@ confirmed the normal measurement worker remains available during a research job.
 The optional image recipe and resource limits are present; Docker execution of
 this new stage still needs verification. No physical calibration, crack or
 failure load is inferred, and the live lab workflow was not changed.
+
+### TEST-20261204-overnight-004 — Add a data-independent container canary
+
+The simulated straight-road fixtures were run with the pinned VOLCO and actual
+CalculiX through the native solver CLI: at 0.35 mm, flat 11.07546 N and upright
+4.999225 N. This only tests synthetic plumbing. The opt-in automated check
+submits the same generated pair via the real Docker stage, verifies each G-code
+digest, verifies the replay artifact, and asserts the run has no fracture result.
+Cloud Docker was not available locally; exercise the container in hosted CI.
