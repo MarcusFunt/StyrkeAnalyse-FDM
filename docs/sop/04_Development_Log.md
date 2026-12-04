@@ -544,3 +544,16 @@ the original evidence reference and both saved Run IDs, copied through the
 clipboard-unavailable fallback, and confirmed that changing the evidence
 clears both export buttons. This does not establish laboratory calibration,
 repeatability, or causal attribution of orientation effects.
+
+### TEST-20261204-overnight-005 — Separate material and geometry choices in the replay
+
+Added two explicitly unmeasured material cards and independent voxel and FE
+resolution selectors. New replays carry the entered material constants, solver
+version, fit geometry and original G-code hashes, and the runner checks their
+binding to the sealed inputs. Older replays remain readable. An isolated Chromium
+submission of the real pair with the isotropic card reached the actual CalculiX
+stage and returned 11.632 N flat, 10.857 N upright at 0.35 mm, with both material
+axes displayed as 3.5 GPa. Observed the correct sources and discretization
+controls and re-opened the saved attempt after a browser reload. This reproduces
+the previous geometry-only same-material check, not an experiment. 89 frontend
+tests, production build and 18 focused Python checks passed.

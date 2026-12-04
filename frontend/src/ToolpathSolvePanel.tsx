@@ -1,5 +1,5 @@
 import exampleCard from "../../examples/calculix-flexure/synthetic.json?raw";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { submitRunAndWait, waitForRun, type RunnerJobEnvelope, type RunJob } from "./lib/runnerClient";
 import { sha256Hex } from "./lib/sha256";
 import { MAX_REPLAY_BYTES, parseFlexureReplay, type FlexureReplay } from "./lib/flexureReplay";
@@ -9,6 +9,10 @@ const MEDIA = "application/vnd.styrkeanalyse.toolpath-flexure-request+json";
 const MAX_GCODE = 2 * 1024 * 1024;
 const ATTEMPT = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const LAST_ATTEMPT = "fdm-toolpath-last-attempt-v1";
+const isotropicSettings = JSON.parse(exampleCard);
+isotropicSettings.material.e3_mpa = isotropicSettings.material.e1_mpa;
+isotropicSettings.material_source = "Isotropic 3.5 GPa synthetic control; not measured";
+const isotropicCard = JSON.stringify(isotropicSettings, null, 2);
 
 function encode(bytes: Uint8Array): string {
   let binary = "";
@@ -42,7 +46,10 @@ export default function ToolpathSolvePanel({ available, onResult }: {
   const [flat, setFlat] = useState<File>();
   const [upright, setUpright] = useState<File>();
   const [model, setModel] = useState<File>();
-  const [example, setExample] = useState(false);
+  const modelInput = useRef<HTMLInputElement>(null);
+  const [example, setExample] = useState<"ortho" | "iso" | null>(null);
+  const [voxelPitch, setVoxelPitch] = useState<0.05 | 0.1>(0.05);
+  const [fePitch, setFePitch] = useState<0.4 | 0.5>(0.4);
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<RunJob>();
   const [error, setError] = useState("");
@@ -50,6 +57,16 @@ export default function ToolpathSolvePanel({ available, onResult }: {
   const [attempt, setAttempt] = useState(() => {
     try { return window.localStorage.getItem(LAST_ATTEMPT) ?? ""; } catch { return ""; }
   });
+
+  function pickCard(card: "ortho" | "iso") {
+    if (modelInput.current) modelInput.current.value = "";
+    setModel(new File(
+      [card === "iso" ? isotropicCard : exampleCard],
+      card === "iso" ? "isotropic-control-card.json" : "illustrative-material-card.json",
+      { type: "application/json" },
+    ));
+    setExample(card);
+  }
 
   function track(next: RunJob) {
     setJob(next);
@@ -74,6 +91,7 @@ export default function ToolpathSolvePanel({ available, onResult }: {
     if (busy || !ATTEMPT.test(id)) return;
     setError("");
     setBusy(true);
+    setDownloadSha("");
     try {
       await showResult(await waitForRun(id, "Could not open this simulation attempt.", undefined, track));
     } catch (reason) {
@@ -98,7 +116,7 @@ export default function ToolpathSolvePanel({ available, onResult }: {
       try { JSON.parse(material_request_json); } catch { throw new Error("The material request is not valid JSON."); }
       const payload = new TextEncoder().encode(JSON.stringify({
         schema_version: 1, flat: a, upright: b, material_request_json,
-        voxel_pitch_mm: 0.05, fe_pitch_mm: 0.4,
+        voxel_pitch_mm: voxelPitch, fe_pitch_mm: fePitch,
       }));
       const accepted = await submitRunAndWait({
         operation: OPERATION,
@@ -126,14 +144,25 @@ export default function ToolpathSolvePanel({ available, onResult }: {
         <legend>Paired inputs</legend>
         <label className="field">Flat G-code<input type="file" accept=".gcode,.gco" onChange={(e) => setFlat(e.currentTarget.files?.[0])} /></label>
         <label className="field">Upright G-code<input type="file" accept=".gcode,.gco" onChange={(e) => setUpright(e.currentTarget.files?.[0])} /></label>
-        <label className="field">Material and fixture request JSON<input type="file" accept=".json,application/json" onChange={(e) => { setModel(e.currentTarget.files?.[0]); setExample(false); }} /></label>
-        <div>
-          <button type="button" className="button button-secondary" onClick={() => {
-            setModel(new File([exampleCard], "illustrative-material-card.json", { type: "application/json" }));
-            setExample(true);
-          }}>Use illustrative material card</button>
-          {example && <small role="status">Illustrative material selected. It is not measured PLA.</small>}
+        <label className="field">Material and fixture request JSON<input ref={modelInput} type="file" accept=".json,application/json" onChange={(e) => { setModel(e.currentTarget.files?.[0]); setExample(null); }} /></label>
+        <div className="flex-replay-model-cards">
+          <button type="button" className="button button-secondary" onClick={() => pickCard("ortho")}>Use illustrative material card</button>
+          <button type="button" className="button button-secondary" onClick={() => pickCard("iso")}>Use isotropic control card</button>
+          {example && <small role="status">{example === "ortho"
+            ? "Illustrative directional material: E₁ = E₂ = 3.5 GPa, E₃ = 1.75 GPa. Not measured PLA."
+            : "Isotropic material control: E = 3.5 GPa in every direction. Not measured PLA."}</small>}
+          {!example && model && <small role="status">Material request selected: {model.name}</small>}
         </div>
+        <label className="field">Reconstruction voxel size
+          <select value={voxelPitch} onChange={(e) => setVoxelPitch(e.currentTarget.value === "0.1" ? 0.1 : 0.05)}>
+            <option value="0.05">0.05 mm (default)</option><option value="0.1">0.10 mm (coarser)</option>
+          </select>
+        </label>
+        <label className="field">Finite-element cell size
+          <select value={fePitch} onChange={(e) => setFePitch(e.currentTarget.value === "0.5" ? 0.5 : 0.4)}>
+            <option value="0.4">0.40 mm (default)</option><option value="0.5">0.50 mm (coarser)</option>
+          </select>
+        </label>
         <button type="submit" className="button button-primary" disabled={!flat || !upright || !model}>Solve paired bending</button>
       </fieldset>
     </form>

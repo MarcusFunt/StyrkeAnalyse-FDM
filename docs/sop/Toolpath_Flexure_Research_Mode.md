@@ -121,3 +121,14 @@ budget. The job bounds each original G-code to 2 MiB. If the optional solver is
 unavailable, the replay page still opens local JSON and the data-reduction workflow
 does not depend on the simulation image. For VTU, solver deck and complete field
 files, use the direct workflow above.
+
+Use the **isotropic control card** to keep the elastic constants identical between
+orientations. Use the **illustrative material card** to demonstrate the additional
+effect of a lower across-layer modulus. Neither is measured PLA. The voxel and
+finite-element cell sizes can be swept separately. Keep the selected material,
+fixture and original two G-codes unchanged during a grid-size comparison.
+
+New replays store the entered elastic constants, software version, grid sizes
+and (for toolpath runs) the original G-code hashes. The replay's **Simulation
+inputs and provenance** panel shows the material source and the elastic inputs
+aligned with the loading span. Earlier replays still work but lack that evidence.

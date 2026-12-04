@@ -448,6 +448,27 @@ def solve_pair(
                 "schema_version": 1,
                 "geometry": request.geometry.replay_geometry(),
                 "reference_deflection_mm": request.reference_deflection_mm,
+                "model_evidence": {
+                    "source": request.material_source,
+                    "elastic_constants": request.material.model_dump(),
+                    "calculix_version": version_match[1],
+                    "orientation_axes": MATERIAL_AXES,
+                    "research_only": True,
+                    **(
+                        {
+                            "voxel_mm": summaries["flat"]["geometry_evidence"]["voxel_mm"],
+                            "fe_cell_edges_mm": summaries["flat"]["geometry_evidence"][
+                                "fe_cell_edges_mm"
+                            ],
+                            "gcode_sha256": {
+                                role: values["geometry_evidence"]["gcode_sha256"]
+                                for role, values in summaries.items()
+                            },
+                        }
+                        if reconstructed is not None
+                        else {}
+                    ),
+                },
                 "cases": cases,
                 "geometry_mode": "toolpath_occupancy"
                 if reconstructed is not None

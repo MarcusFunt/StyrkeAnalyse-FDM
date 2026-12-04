@@ -43,3 +43,19 @@ describe("flexure replay", () => {
     expect(() => parseFlexureReplay(badSpan)).toThrow(/span/i);
   });
 });
+
+it("keeps optional material provenance with a replay and rejects altered evidence shape", () => {
+  const sha = "a".repeat(64);
+  const model_evidence = {
+    research_only: true, source: "Synthetic isotropic check", calculix_version: "2.20",
+    elastic_constants: { e1_mpa: 3500, e2_mpa: 3500, e3_mpa: 3500, nu12: 0.3, nu13: 0.3, nu23: 0.3, g12_mpa: 1346, g13_mpa: 1346, g23_mpa: 1346 },
+    voxel_mm: 0.05, fe_cell_edges_mm: 0.4,
+    gcode_sha256: { flat: sha, upright: "b".repeat(64) },
+  };
+  const raw = { ...input(), geometry_mode: "toolpath_occupancy", model_evidence };
+  expect(parseFlexureReplay(raw).model_evidence?.elastic_constants.e3_mpa).toBe(3500);
+  expect(parseFlexureReplay(raw).model_evidence?.gcode_sha256?.flat).toBe(sha);
+  expect(() => parseFlexureReplay({ ...raw, model_evidence: { ...model_evidence, research_only: false } })).toThrow(/research-only/);
+  expect(() => parseFlexureReplay({ ...raw, model_evidence: { ...model_evidence, gcode_sha256: { flat: "changed" } } })).toThrow(/digest/);
+  expect(parseFlexureReplay(input()).model_evidence).toBeUndefined();
+});

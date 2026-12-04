@@ -1275,6 +1275,23 @@ def _validate_toolpath_result(
     request = parse_toolpath_job(source)
     summary_cases = as_object(summary.get("cases"), "toolpath summary cases")
     replay_cases = as_object(replay.get("cases"), "toolpath replay cases")
+    if "model_evidence" in replay:
+        model = as_object(json.loads(request.material_request_json), "material request")
+        assumptions = as_object(replay["model_evidence"], "simulation evidence")
+        source_label = model.get("material_source")
+        if (
+            not isinstance(source_label, str)
+            or assumptions.get("research_only") is not True
+            or source_label.strip() != assumptions.get("source")
+            or assumptions.get("source") != summary.get("material_source")
+            or assumptions.get("elastic_constants") != model.get("material")
+            or assumptions.get("calculix_version") != summary.get("calculix_version")
+            or assumptions.get("voxel_mm") != request.voxel_pitch_mm
+            or assumptions.get("fe_cell_edges_mm") != request.fe_pitch_mm
+            or assumptions.get("gcode_sha256")
+            != {"flat": request.flat.sha256, "upright": request.upright.sha256}
+        ):
+            raise ValueError("toolpath replay assumptions do not match the paired request")
     for direction, file in (("flat", request.flat), ("upright", request.upright)):
         case = as_object(summary_cases.get(direction), direction)
         run_case = as_object(replay_cases.get(direction), direction)

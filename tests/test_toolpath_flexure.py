@@ -98,6 +98,14 @@ def test_hollow_specimen_changes_actual_calculix_solve(request_model, tmp_path):
     s = json.loads((root / "summary.json").read_text())
     replay = json.loads((root / "replay.json").read_text())
     assert s["failure_prediction"] is None
+    evidence = replay["model_evidence"]
+    assert evidence["research_only"] is True
+    assert evidence["source"] == request_model.material_source
+    assert evidence["elastic_constants"] == request_model.material.model_dump()
+    assert evidence["fe_cell_edges_mm"] == 1
+    assert (
+        evidence["gcode_sha256"]["flat"] == s["cases"]["flat"]["geometry_evidence"]["gcode_sha256"]
+    )
     assert s["geometry_mode"] == replay["geometry_mode"] == "toolpath_occupancy"
     assert 0.80 < s["upright_to_flat_stiffness"] < 0.99
     assert s["cases"]["upright"]["geometry_evidence"]["occupied_envelope_fraction"] == 0.82

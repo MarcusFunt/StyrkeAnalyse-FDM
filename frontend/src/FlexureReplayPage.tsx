@@ -127,6 +127,20 @@ export default function FlexureReplayPage({ toolpathReady = false }: { toolpathR
         calculation. The surface shows the finite-element mesh, not individual extrusion roads.
         The model does not predict a break load.
       </p>}
+      <details className="flex-replay-model-note">
+        <summary>Simulation inputs and provenance</summary>
+        {replay.model_evidence ? <>
+          <p>Material source: {replay.model_evidence.source}</p>
+          <p>Longitudinal elastic input: flat E₁ = {number.format(replay.model_evidence.elastic_constants.e1_mpa / 1000)} GPa;
+            upright E₃ = {number.format(replay.model_evidence.elastic_constants.e3_mpa / 1000)} GPa.
+            These are model inputs, not measured flexural modulus.</p>
+          <p>CalculiX {replay.model_evidence.calculix_version}
+            {replay.model_evidence.voxel_mm !== undefined && <> · voxel size {number.format(replay.model_evidence.voxel_mm)} mm
+              · finite-element cell size {number.format(replay.model_evidence.fe_cell_edges_mm!)} mm</>}.</p>
+          {replay.model_evidence.gcode_sha256 && <p>Original G-code SHA-256:
+            {directions.map((key) => <span key={key} style={{display: "block", overflowWrap: "anywhere"}}>{labels[key]}: <code>{replay.model_evidence?.gcode_sha256?.[key]}</code></span>)}</p>}
+        </> : <p>This older replay does not contain its material inputs. Check the original request and simulation summary before comparing it with another run.</p>}
+      </details>
       <div className="flex-replay-controls">
         <button type="button" className="button button-primary" onClick={togglePlayback}>
           {playing ? "Pause" : ratio >= 1 ? "Play again" : ratio > 0 ? "Resume" : "Play"}

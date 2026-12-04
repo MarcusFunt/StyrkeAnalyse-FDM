@@ -14,9 +14,21 @@ export interface ReplayCase {
   reference_force_n: number;
 }
 
+const constants = ["e1_mpa", "e2_mpa", "e3_mpa", "nu12", "nu13", "nu23", "g12_mpa", "g13_mpa", "g23_mpa"] as const;
+type ElasticConstant = typeof constants[number];
+type ModelEvidence = {
+  source: string;
+  calculix_version: string;
+  elastic_constants: Record<ElasticConstant, number>;
+  voxel_mm?: number;
+  fe_cell_edges_mm?: number;
+  gcode_sha256?: Record<Direction, string>;
+};
+
 export interface FlexureReplay {
   schema_version: 1;
   geometry_mode?: "solid_coupon" | "toolpath_occupancy";
+  model_evidence?: ModelEvidence;
   geometry: {
     length_mm: number;
     width_mm: number;
@@ -86,6 +98,36 @@ function parseCase(value: unknown, direction: Direction): ReplayCase {
   };
 }
 
+function parseEvidence(value: unknown, toolpath: boolean): ModelEvidence {
+  const data = object(value, "Simulation evidence");
+  function string(key: string, limit: number) {
+    const field = data[key];
+    if (typeof field !== "string" || !field.trim() || field.length > limit) {
+      throw new Error("Simulation evidence has an invalid " + key + ".");
+    }
+    return field;
+  }
+  if (data.research_only !== true) throw new Error("Expected research-only simulation evidence.");
+  const source = object(data.elastic_constants, "Elastic constants");
+  const elastic_constants = Object.fromEntries(constants.map((key) => [
+    key, key.startsWith("nu") ? finite(source[key], key) : positive(source[key], key),
+  ])) as ModelEvidence["elastic_constants"];
+  const base = { source: string("source", 500), calculix_version: string("calculix_version", 100), elastic_constants };
+  if (!toolpath) return base;
+  const hashes = object(data.gcode_sha256, "G-code digests");
+  function digest(role: Direction) {
+    const value = hashes[role];
+    if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw new Error(role + " G-code digest is invalid.");
+    return value;
+  }
+  return {
+    ...base,
+    voxel_mm: positive(data.voxel_mm, "Reconstruction voxel size"),
+    fe_cell_edges_mm: positive(data.fe_cell_edges_mm, "Finite-element cell size"),
+    gcode_sha256: { flat: digest("flat"), upright: digest("upright") },
+  };
+}
+
 export function parseFlexureReplay(input: unknown): FlexureReplay {
   const root = object(input, "Replay");
   if (root.schema_version !== 1) throw new Error("Unsupported replay schema version; choose a version 1 file.");
@@ -113,7 +155,11 @@ export function parseFlexureReplay(input: unknown): FlexureReplay {
   if (mode !== undefined && mode !== "solid_coupon" && mode !== "toolpath_occupancy") {
     throw new Error("Unrecognized replay geometry mode.");
   }
-  return { schema_version: 1, ...(mode ? { geometry_mode: mode } : {}), geometry, reference_deflection_mm, cases: { flat: parseCase(cases.flat, "flat"), upright: parseCase(cases.upright, "upright") } };
+  return {
+    schema_version: 1, ...(mode ? { geometry_mode: mode } : {}), geometry, reference_deflection_mm,
+    ...(root.model_evidence === undefined ? {} : { model_evidence: parseEvidence(root.model_evidence, mode === "toolpath_occupancy") }),
+    cases: { flat: parseCase(cases.flat, "flat"), upright: parseCase(cases.upright, "upright") },
+  };
 }
 
 export function sharedStressLimit(replay: FlexureReplay): number {
