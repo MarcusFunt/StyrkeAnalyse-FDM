@@ -199,6 +199,8 @@ def summarize_flexure(
     contrasts = []
     matched = set()
     for key, comparable in strata.items():
+        if comparable[0]["source_origin"] == "published":
+            continue
         available = {
             (group["orientation"], group["configuration_id"]): group for group in comparable
         }

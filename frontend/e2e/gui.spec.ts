@@ -522,7 +522,7 @@ test("reuses CSV format without carrying specimen or calibration evidence to a n
 });
 
 
-test("published flexure flow records source, maps a units row, and stays out of project comparisons", async ({ page }) => {
+test("published flexure flow records source, maps a units row, and stays out of project comparisons", async ({ page, request }) => {
   const actualPath = process.env.FDM_PUBLISHED_SOURCE_FILE;
   const actualBytes = actualPath ? await readFile(actualPath) : undefined;
   const useActualDataset = Boolean(actualPath);
@@ -661,6 +661,13 @@ test("published flexure flow records source, maps a units row, and stays out of 
   await expect(qualified.locator("summary")).toContainText("Unavailable");
   await qualified.locator("summary").click();
   await expect(qualified).toContainText("published data not eligible for project strength.");
+  const referenceRunId = page.url().split("/").at(-1);
+  const forbidden = await request.post("/api/flexure/compare", { data: {
+    run_ids: [referenceRunId],
+    comparison: { campaign_id: campaignId, flat_configuration_id: "flat", upright_configuration_id: "upright", evidence_id: "reference-only" },
+  } });
+  expect(forbidden.status()).toBe(422);
+  expect((await forbidden.json()).error).toMatch(/published reference runs.*not eligible/i);
 
   await result.getByRole("button", { name: "Attach run to study" }).click();
   await page.getByRole("button", { name: "Save study on host" }).click();

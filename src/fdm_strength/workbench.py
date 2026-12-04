@@ -217,10 +217,19 @@ def compare_flexure_runs(service: RunService, payload: dict) -> dict:
     ids = _run_ids(payload["run_ids"])
 
     def sealed_results() -> Iterator[dict]:
+        reference_origin = None
         for run_id in ids:
             record, result = service.read_run_payload(run_id)
             if record.operation != "flexural" or record.status != "succeeded" or not result:
                 raise ValueError(f"run {run_id} has no completed flexure result")
+            origin = result["metadata"]["source_origin"]
+            if origin not in ("laboratory", "synthetic"):
+                raise ValueError(
+                    "published reference runs are not eligible for project comparisons"
+                )
+            if reference_origin is not None and origin != reference_origin:
+                raise ValueError("do not mix laboratory and synthetic runs in one comparison")
+            reference_origin = origin
             yield result
 
     report = summarize_flexure(sealed_results(), [payload["comparison"]])

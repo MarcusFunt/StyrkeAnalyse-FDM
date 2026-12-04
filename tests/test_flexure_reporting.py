@@ -444,3 +444,8 @@ def test_campaign_does_not_pool_different_reducer_versions(setup_bundles):
         flat["reducer_version"],
         up["reducer_version"],
     }
+    up["reducer_version"] = flat["reducer_version"]
+    flat["metadata"]["source_origin"] = up["metadata"]["source_origin"] = "published"
+    reference = summarize_flexure([flat, up], COMPARISONS)
+    assert reference["groups"]  # Reference summaries remain available offline.
+    assert not reference["contrasts"]
