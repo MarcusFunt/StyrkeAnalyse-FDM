@@ -43,6 +43,10 @@ The report produces orientation contrasts only for declared pairs within the sam
 
 Use `fdm-strength flexure-campaign OUTPUT FLAT_BUNDLE UPRIGHT_BUNDLE --comparisons comparisons.json`. Individual specimen and group outputs remain available for unmatched pairs.
 
+## Conditional factor influence
+
+The optional specimen-level interaction analysis and its limits are documented in [Conditional flexure response analysis](Conditional_Flexure_Response_Analysis.md). Open **Three-point bending → Run library → Conditional response and factor influence**. Select one origin, campaign, material form and evidence class; choose one completed primary Run per physical specimen; then declare a focal-factor step and moderator. Results are saved as immutable formal Runs and can be reopened in the Analysis catalogue. This analysis does not pool studies or treat samples from a curve as independent specimens.
+
 ## Optional holdout
 
 Start from the [synthetic holdout plan](../../examples/flexure/holdout.json) and replace dimensions, core, batch IDs and evidence with your pre-test declarations.

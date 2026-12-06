@@ -2,12 +2,28 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "./runnerClient";
 
 type State = "checking" | "ready" | "offline";
-type Operation = "flexural" | "tensile" | "campaign" | "fdm-l2-isotropic";
-type Capability = { ready: boolean; detail: string };
+type Operation = "flexural" | "flexure-trends" | "tensile" | "campaign" | "fdm-l2-isotropic";
+type Capability = { ready: boolean; detail: string; contract_version?: string };
 const operations: Array<[Operation, string]> = [
-  ["flexural", "Three-point bending"], ["tensile", "Tensile baseline"],
+  ["flexural", "Three-point bending"], ["flexure-trends", "Conditional flexure trends"], ["tensile", "Tensile baseline"],
   ["campaign", "Tensile campaign reduction"], ["fdm-l2-isotropic", "Isotropic tensile FEM"],
 ];
+
+export function normalizeRunnerCapabilities(
+  active: Partial<Record<Operation, Capability>>,
+): Partial<Record<Operation, Capability>> {
+  const trend = active["flexure-trends"];
+  if (trend?.ready && trend.contract_version !== "2") {
+    return {
+      ...active,
+      "flexure-trends": {
+        ready: false,
+        detail: "Conditional trends require runner contract 2. Update the runner and experimental-reduction image.",
+      },
+    };
+  }
+  return active;
+}
 
 export function useRunnerReadiness() {
   const [app, setApp] = useState<State>("checking");
@@ -29,7 +45,7 @@ export function useRunnerReadiness() {
       if (!activeEffect || signal.aborted) return;
       setApp(gui.status === "fulfilled" ? "ready" : "offline");
       setRunner(scientific.status === "fulfilled" ? "ready" : "offline");
-      setActive(scientific.status === "fulfilled" ? scientific.value.operations : {});
+      setActive(scientific.status === "fulfilled" ? normalizeRunnerCapabilities(scientific.value.operations) : {});
     }
     void check();
     const timer = window.setInterval(() => void check(), 20_000);

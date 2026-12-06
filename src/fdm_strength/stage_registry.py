@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -65,8 +66,10 @@ class StageDefinition:
 
 _EXPERIMENTAL_REDUCTION = StageDefinition(
     stage_id="experimental-reduction",
-    operations=("tensile", "campaign", "flexural"),
-    image_reference="styrkeanalyse-fdm:exp-reduction",
+    operations=("tensile", "campaign", "flexural", "flexure-trends"),
+    image_reference=(
+        os.environ.get("FDM_EXPERIMENTAL_REDUCTION_IMAGE") or "styrkeanalyse-fdm:exp-reduction"
+    ),
     command=("python", "-m", "fdm_strength.exp_reduction_stage"),
     expected_outputs=("result.json", "provenance.json"),
     timeout_seconds=120,

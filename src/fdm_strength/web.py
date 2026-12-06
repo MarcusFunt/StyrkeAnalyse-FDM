@@ -403,8 +403,15 @@ def _load_saved_study(path: Path) -> dict[str, Any]:
 class GuiRequestHandler(BaseHTTPRequestHandler):
     """Serve the compiled interface and its local analysis/storage API."""
 
+    protocol_version = "HTTP/1.1"
     static_root = DEFAULT_STATIC_DIR
     data_root = DEFAULT_DATA_DIR
+
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            self.close_connection = True
 
     def log_message(self, format: str, *args: object) -> None:
         LOGGER.info("%s - %s", self.address_string(), format % args)
@@ -557,7 +564,13 @@ class GuiRequestHandler(BaseHTTPRequestHandler):
                 },
             )
             return
-        if path in {"/api/runner-status", "/api/job-history", "/api/flexure/runs"}:
+        if path in {
+            "/api/runner-status",
+            "/api/job-history",
+            "/api/flexure/runs",
+            "/api/catalog/runs",
+            "/api/catalog/jobs",
+        }:
             self._proxy_runner("GET", path + ("?" + url.query if url.query else ""))
             return
         if path == "/api/retention":

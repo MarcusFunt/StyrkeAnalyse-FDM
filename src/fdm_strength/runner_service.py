@@ -29,6 +29,7 @@ from fdm_strength.fem_models import (
     parse_isotropic_tensile_request,
 )
 from fdm_strength.flexure import validate_flexure_parameters
+from fdm_strength.flexure_trend_models import TrendRequest
 from fdm_strength.provenance import StageProvenance
 from fdm_strength.run_jobs import JobStore, RunJob
 from fdm_strength.run_models import ArtifactReference, Run, StageRecord
@@ -98,6 +99,7 @@ class StageImage:
     git_dirty: bool | None
     base_image_reference: str | None = None
     dependency_lock_sha256: str | None = None
+    flexure_trends_contract: str | None = None
 
 
 @dataclass(frozen=True)
@@ -157,6 +159,7 @@ class DockerStageExecutor:
                 git_dirty=dirty.lower() == "true",
                 base_image_reference=base_image_reference,
                 dependency_lock_sha256=dependency_lock_sha256,
+                flexure_trends_contract=labels.get("fdm.stage.flexure-trends"),
             )
         finally:
             client.close()
@@ -476,6 +479,18 @@ class RunService:
         parameters = _json_object(submission.parameters, "parameters")
         if submission.operation == "flexural":
             parameters = validate_flexure_parameters(parameters).model_dump(mode="json")
+        elif submission.operation == "flexure-trends":
+            try:
+                request = TrendRequest.model_validate(parameters)
+            except ValidationError as error:
+                raise ValueError(f"invalid flexure trend request: {error}") from error
+            parameters = request.model_dump(mode="json")
+            try:
+                request_file = json.loads(input_bytes)
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise ValueError("flexure trend input must be a JSON request file") from error
+            if request_file != parameters:
+                raise ValueError("trend request file must match its immutable Run parameters")
         fem_request = None
         if submission.operation == ISOTROPIC_FEM_OPERATION:
             if parameters:
@@ -507,8 +522,12 @@ class RunService:
         direct_inputs: list[ArtifactReference] = [source_artifact]
         input_payloads: dict[str, bytes] = {source_artifact.sha256: input_bytes}
 
-        if submission.operation == "campaign":
-            upstream_manifest_bytes = self._campaign_upstream_manifest(upstream_runs)
+        if submission.operation in {"campaign", "flexure-trends"}:
+            upstream_manifest_bytes = (
+                self._campaign_upstream_manifest(upstream_runs)
+                if submission.operation == "campaign"
+                else self._flexure_trends_upstream_manifest(upstream_runs)
+            )
             upstream_manifest_artifact = self.artifacts.put_bytes(
                 upstream_manifest_bytes,
                 media_type="application/vnd.styrkeanalyse.upstream-results+json",
@@ -544,6 +563,7 @@ class RunService:
         try:
             image = self.executor.inspect_image(image_reference or definition.image_reference)
             _validate_formal_image(image)
+            _validate_stage_operation(image, submission.operation)
         except Exception as error:
             failed_contract = StageContract(
                 schema_version=1,
@@ -913,6 +933,63 @@ class RunService:
             + b"\n"
         )
 
+    def _flexure_trends_upstream_manifest(self, parents: tuple[Run, ...]) -> bytes:
+        if not 1 <= len(parents) <= 250:
+            raise ValueError("flexure trend runs must link 1 to 250 specimen Runs")
+        runs: list[dict[str, Any]] = []
+        for parent in parents:
+            if parent.status != "succeeded" or parent.operation != "flexural":
+                raise ValueError(
+                    f"upstream Run {parent.id} is not a successful flexure specimen Run"
+                )
+            if parent.result_artifact is None or len(parent.input_artifacts) != 1:
+                raise ValueError(f"upstream Run {parent.id} has incomplete immutable artifacts")
+            try:
+                contract = StageContract.model_validate_json(
+                    self.artifacts.get_bytes(parent.spec_artifact.sha256)
+                )
+                envelope = json.loads(self.artifacts.get_bytes(parent.result_artifact.sha256))
+            except (
+                FileNotFoundError,
+                UnicodeDecodeError,
+                json.JSONDecodeError,
+                ValidationError,
+            ) as error:
+                raise ValueError(f"upstream Run {parent.id} artifacts could not be read") from error
+            result = envelope.get("result") if isinstance(envelope, dict) else None
+            if (
+                contract.operation != "flexural"
+                or not isinstance(envelope, dict)
+                or envelope.get("schema_version") != 1
+                or envelope.get("run_id") != parent.id
+                or not isinstance(result, dict)
+                or not isinstance(result.get("metrics"), dict)
+            ):
+                raise ValueError(f"upstream Run {parent.id} has an invalid flexure result envelope")
+            runs.append(
+                {
+                    "run_id": parent.id,
+                    "parameters": contract.parameters,
+                    "result": {
+                        "metrics": result["metrics"],
+                        "processing_id": result.get("processing_id"),
+                        "quality_flags": result.get("quality_flags", []),
+                    },
+                    "raw_sha256": parent.input_artifacts[0].sha256,
+                    "result_artifact_sha256": parent.result_artifact.sha256,
+                }
+            )
+        return (
+            json.dumps(
+                {"schema_version": 1, "runs": runs},
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+                allow_nan=False,
+            ).encode("utf-8")
+            + b"\n"
+        )
+
     def _resolve_upstream_runs(
         self,
         submission: RunSubmission,
@@ -920,6 +997,7 @@ class RunService:
     ) -> tuple[Run, ...]:
         linked_run_ids: set[str] = set()
         workspace: dict[str, Any] | None = None
+        trend_request: TrendRequest | None = None
         if submission.operation == "campaign":
             try:
                 workspace = json.loads(input_bytes)
@@ -952,21 +1030,70 @@ class RunService:
                         linked_run_ids.add(test_run["run_id"])
             if linked_run_ids != set(submission.upstream_run_ids):
                 raise ValueError("campaign upstream runs must match its linked specimen Runs")
+        elif submission.operation == "flexure-trends":
+            try:
+                trend_request = TrendRequest.model_validate(submission.parameters)
+                request_file = json.loads(input_bytes)
+            except (UnicodeDecodeError, json.JSONDecodeError, ValidationError, ValueError) as error:
+                raise ValueError("flexure trend request is invalid") from error
+            if request_file != trend_request.model_dump(mode="json"):
+                raise ValueError("trend request file must match its declared parameters")
+            if not 1 <= len(submission.upstream_run_ids) <= 250:
+                raise ValueError("flexure trends require 1 to 250 linked specimen Runs")
         elif submission.upstream_run_ids:
             raise ValueError(f"{submission.operation} Runs cannot depend on upstream Runs")
 
+        expected_operation = (
+            "tensile"
+            if workspace is not None
+            else "flexural"
+            if trend_request is not None
+            else None
+        )
         resolved: list[Run] = []
         for upstream_id in submission.upstream_run_ids:
             try:
                 parent = self.runs.get(upstream_id)
             except FileNotFoundError as error:
                 raise ValueError(f"upstream Run {upstream_id} was not found") from error
-            if parent.status != "succeeded" or parent.operation != "tensile":
-                raise ValueError(f"upstream Run {upstream_id} is not a successful tensile Run")
+            if expected_operation is not None and (
+                parent.status != "succeeded" or parent.operation != expected_operation
+            ):
+                raise ValueError(
+                    f"upstream Run {upstream_id} is not a successful {expected_operation} Run"
+                )
             resolved.append(parent)
         if workspace is not None:
             self._validate_campaign_run_links(workspace, resolved)
+        if trend_request is not None:
+            self._validate_flexure_trend_run_links(trend_request, resolved)
         return tuple(resolved)
+
+    def _validate_flexure_trend_run_links(self, request: TrendRequest, parents: list[Run]) -> None:
+        for parent in parents:
+            try:
+                contract = StageContract.model_validate_json(
+                    self.artifacts.get_bytes(parent.spec_artifact.sha256)
+                )
+            except (FileNotFoundError, ValidationError, ValueError) as error:
+                raise ValueError(
+                    f"upstream flexure Run {parent.id} has no valid contract"
+                ) from error
+            metadata = contract.parameters
+            expected = {
+                "campaign_id": request.campaign_id,
+                "source_origin": request.source_origin,
+                "material_form": request.material_form,
+                "evidence_type": request.evidence_type,
+            }
+            if contract.operation != "flexural" or any(
+                metadata.get(key, "raw_measurement" if key == "evidence_type" else None) != value
+                for key, value in expected.items()
+            ):
+                raise ValueError(
+                    f"upstream flexure Run {parent.id} does not match the requested campaign, "
+                    "origin, material form and evidence type"
+                )
 
     def _validate_campaign_run_links(self, workspace: dict[str, Any], parents: list[Run]) -> None:
         parent_by_id = {parent.id: parent for parent in parents}
@@ -1069,6 +1196,15 @@ def _validate_formal_image(image: StageImage) -> None:
         raise ValueError("formal stage image must record a dependency-lock hash")
 
 
+def _validate_stage_operation(image: StageImage, operation: str) -> None:
+    if operation == "flexure-trends" and image.flexure_trends_contract != "2":
+        raise ValueError(
+            "Conditional flexure trends require experimental-reduction image "
+            "contract 2. Rebuild the experimental-reduction image from this revision; "
+            "ordinary bending reduction can still use the existing image."
+        )
+
+
 def _decode_input(source: RunInputFile) -> bytes:
     try:
         content = base64.b64decode(source.content_base64, validate=True)
@@ -1078,6 +1214,11 @@ def _decode_input(source: RunInputFile) -> bytes:
 
 
 def _validate_input_media_type(operation: str, media_type: str) -> None:
+    if operation == "flexure-trends" and media_type not in {
+        "application/json",
+        "application/vnd.styrkeanalyse.flexure-trends+json",
+    }:
+        raise ValueError("flexure-trends input must be a JSON request file")
     if operation in {"tensile", "flexural"} and media_type not in {
         "text/csv",
         "text/tab-separated-values",
@@ -1098,7 +1239,7 @@ def _validate_input_media_type(operation: str, media_type: str) -> None:
 def _source_input_name(operation: str) -> str:
     if operation in {"tensile", "flexural"}:
         return "source.csv"
-    if operation == ISOTROPIC_FEM_OPERATION:
+    if operation in {"flexure-trends", ISOTROPIC_FEM_OPERATION}:
         return "request.json"
     return "workspace.json"
 

@@ -22,6 +22,7 @@ RUN groupadd --system --gid 10001 runner \
 COPY src/fdm_strength/__init__.py /app/src/fdm_strength/__init__.py
 COPY src/fdm_strength/analytical.py /app/src/fdm_strength/analytical.py
 COPY src/fdm_strength/flexure.py /app/src/fdm_strength/flexure.py
+COPY src/fdm_strength/flexure_trend_models.py /app/src/fdm_strength/flexure_trend_models.py
 COPY src/fdm_strength/flexure_bundle.py /app/src/fdm_strength/flexure_bundle.py
 COPY src/fdm_strength/flexure_campaign.py /app/src/fdm_strength/flexure_campaign.py
 COPY src/fdm_strength/run_models.py /app/src/fdm_strength/run_models.py

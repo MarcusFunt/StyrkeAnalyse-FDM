@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterator
+from datetime import datetime
 
 from fdm_strength.flexure import _normalise, validate_flexure_parameters
 from fdm_strength.flexure_campaign import STRATUM, summarize_flexure
@@ -13,6 +14,7 @@ from fdm_strength.runner_service import (
     RunSubmission,
     _decode_input,
     _validate_formal_image,
+    _validate_stage_operation,
 )
 from fdm_strength.stage_contract import StageContract
 from fdm_strength.stage_registry import STAGES, stage_for_operation
@@ -80,16 +82,24 @@ def capabilities(service: RunService) -> dict:
     operations = {}
     for stage in STAGES.values():
         try:
-            _validate_formal_image(service.executor.inspect_image(stage.image_reference))
+            image = service.executor.inspect_image(stage.image_reference)
+            _validate_formal_image(image)
         except Exception:
-            status = {
-                "ready": False,
-                "detail": f"Start Docker and check the {stage.stage_id} image.",
-            }
-        else:
-            status = {"ready": True, "detail": stage.stage_id}
+            for operation in stage.operations:
+                operations[operation] = {
+                    "ready": False,
+                    "detail": f"Start Docker and check the {stage.stage_id} image.",
+                }
+            continue
         for operation in stage.operations:
-            operations[operation] = status
+            try:
+                _validate_stage_operation(image, operation)
+            except ValueError as error:
+                operations[operation] = {"ready": False, "detail": str(error)}
+            else:
+                operations[operation] = {"ready": True, "detail": stage.stage_id}
+                if operation == "flexure-trends":
+                    operations[operation]["contract_version"] = image.flexure_trends_contract
     return {"status": "ok", "operations": operations}
 
 
@@ -116,10 +126,40 @@ def _flexure_summary(service: RunService, run) -> dict:
             field: settings.get(field)
             for field in (
                 "specimen_id",
+                "specimen_record_id",
+                "study_id",
+                "group_id",
                 "campaign_id",
                 "configuration_id",
                 "orientation",
                 "source_origin",
+                "evidence_type",
+                "material_form",
+                "material_name",
+                "material_batch_id",
+                "profile",
+                "geometry_basis",
+                "width_mm",
+                "depth_mm",
+                "span_mm",
+                "rate_mm_min",
+                "print_run_id",
+                "nozzle_diameter_mm",
+                "layer_height_mm",
+                "infill_percent",
+                "infill_pattern",
+                "wall_count",
+                "top_layers",
+                "bottom_layers",
+                "nozzle_temperature_c",
+                "bed_temperature_c",
+                "print_speed_mm_s",
+                "conditioning_id",
+                "conditioning_temperature_c",
+                "conditioning_relative_humidity_pct",
+                "conditioning_duration_hours",
+                "source_location",
+                "source_record_id",
             )
         },
     }
@@ -184,6 +224,150 @@ def list_jobs(service: RunService, operation: str, offset: int) -> dict:
         "jobs": [job.model_dump(mode="json") for job in jobs[offset : offset + 40]],
         "next_offset": offset + 40 if len(jobs) > offset + 40 else None,
     }
+
+
+def _catalog_run_summary(service: RunService, run) -> dict:
+    parameters: dict = {}
+    try:
+        parameters = source_contract(service, run).parameters
+    except (OSError, ValueError):
+        pass
+    material_form = parameters.get("material_form")
+    return {
+        "id": run.id,
+        "operation": run.operation,
+        "status": run.status,
+        "created_at": run.created_at.isoformat(),
+        "error": run.error,
+        "source_origin": parameters.get("source_origin"),
+        "campaign_id": parameters.get("campaign_id"),
+        "study_id": parameters.get("study_id") or parameters.get("campaign_id"),
+        "group_id": parameters.get("group_id") or parameters.get("configuration_id"),
+        "specimen_id": parameters.get("specimen_id"),
+        "title": parameters.get("title"),
+        "material_form": material_form,
+        "cohort": material_form,
+        "evidence_type": parameters.get("evidence_type"),
+        "source_filename": parameters.get("_source_filename"),
+        "upstream_run_ids": list(run.upstream_run_ids),
+        "artifact_count": (
+            1
+            + len(run.input_artifacts)
+            + len(run.output_artifacts)
+            + int(run.result_artifact is not None)
+        ),
+    }
+
+
+def _catalog_cursor(before: str, offset: int) -> tuple[datetime, str] | None:
+    if not before:
+        return None
+    if offset:
+        raise ValueError("use a catalogue cursor or an offset, not both")
+    stamp, separator, record_id = before.partition("|")
+    if len(before) > 85 or not separator or not UUID.fullmatch(record_id):
+        raise ValueError("invalid catalogue cursor")
+    try:
+        when = datetime.fromisoformat(stamp)
+    except ValueError as error:
+        raise ValueError("invalid catalogue cursor") from error
+    if when.utcoffset() is None:
+        raise ValueError("invalid catalogue cursor")
+    return when, record_id
+
+
+def _catalog_page(
+    records, *, page_key: str, offset: int, before: str, operation: str, status: str, meets
+) -> dict:
+    boundary = _catalog_cursor(before, offset)
+    ordered = sorted(records, key=lambda record: (record.created_at, record.id), reverse=True)
+    results: list[dict] = []
+    skipped = 0
+    cursor = None
+    for record in ordered:
+        if boundary is not None and (record.created_at, record.id) >= boundary:
+            continue
+        if (operation and record.operation != operation) or (status and record.status != status):
+            continue
+        summary = meets(record)
+        if summary is None:
+            continue
+        if skipped < offset:
+            skipped += 1
+            continue
+        if len(results) == 40:
+            return {page_key: results, "next_offset": offset + 40, "next_cursor": cursor}
+        results.append(summary)
+        cursor = f"{record.created_at.isoformat()}|{record.id}"
+    return {page_key: results, "next_offset": None, "next_cursor": None}
+
+
+def list_catalog_runs(
+    service: RunService,
+    *,
+    query: str,
+    operation: str,
+    offset: int = 0,
+    before: str = "",
+    status: str = "",
+    source_origin: str = "",
+    material_form: str = "",
+    evidence_type: str = "",
+    campaign_id: str = "",
+) -> dict:
+    needle = query.casefold()
+    cohort = {
+        "source_origin": source_origin,
+        "material_form": material_form,
+        "evidence_type": evidence_type,
+        "campaign_id": campaign_id,
+    }
+
+    def matching_summary(run) -> dict | None:
+        summary = _catalog_run_summary(service, run)
+        if any(value and summary.get(key) != value for key, value in cohort.items()):
+            return None
+        if needle and not any(needle in str(value).casefold() for value in summary.values()):
+            return None
+        return summary
+
+    return _catalog_page(
+        _records(service.runs),
+        page_key="runs",
+        offset=offset,
+        before=before,
+        operation=operation,
+        status=status,
+        meets=matching_summary,
+    )
+
+
+def list_catalog_jobs(
+    service: RunService,
+    *,
+    query: str,
+    operation: str,
+    offset: int = 0,
+    before: str = "",
+    status: str = "",
+) -> dict:
+    needle = query.casefold()
+
+    def matching_summary(job) -> dict | None:
+        summary = job.model_dump(mode="json")
+        if needle and not any(needle in str(value).casefold() for value in summary.values()):
+            return None
+        return summary
+
+    return _catalog_page(
+        _records(service.jobs),
+        page_key="jobs",
+        offset=offset,
+        before=before,
+        operation=operation,
+        status=status,
+        meets=matching_summary,
+    )
 
 
 def compare_flexure_runs(service: RunService, payload: dict) -> dict:

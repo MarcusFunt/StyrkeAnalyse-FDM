@@ -381,3 +381,51 @@ Use the full preserved dossier and its source register as research authority; us
 - PASS: reduction completed and the result was labelled `Published reference data`; qualified project flexural strength was unavailable with the published-data eligibility reason. After attaching the run to the isolated test study, comparison origins offered only Laboratory data and Synthetic test data, with no published campaign option.
 - PASS: targeted E2E test `published flexure flow records source, maps a units row, and stays out of project comparisons` passed (1/1). A first run against the stale default local stage image rejected the new schema; rerunning the isolated runner against the separately built PR image passed. The local image override was temporary and test-only.
 - Scope: confirms the published import/reduction and project-comparison separation in software. The source license remains unverified; the geometry reference was recorded but not independently audited here. This does not validate project material, machine calibration, or a physical experiment. The dataset file and test output remain outside Git.
+
+
+### EVT-20261206-flexure-conditional-response-001 - Conditional flexure response and analysis catalogue
+
+- Date: 2026-12-06 (Europe/Copenhagen). Branch: codex/flexure-conditional-trends-browser-20261206. Base: origin/main at daba3de8921f2c49cabd66a7f087cfce115bf64f. The working tree is isolated on Marcus_Computer; the live deployment and main branch were not changed.
+- Added a formal flexure-trends runner operation. It consumes completed immutable specimen Runs, fits a first-order log-linear focal-factor × moderator interaction, estimates a finite percent-change contrast over observed support, and writes model terms, robust confidence intervals, supported response-grid points, inclusion/exclusion records, warnings and provenance to a formal result artifact.
+- Cohort gates keep origin, campaign, material form and evidence type separate. Only one primary reduction per specimen is accepted. Group summaries, digitized curve points and derived geometry are not treated as specimen replicates. The conditional model is separate from study-level meta-regression.
+- Added specimen metadata controls for evidence, study/group, material form, material and manufacturing batches, geometry evidence, process settings, conditioning and source location. The existing required print_run_id field is presented as a production / print batch ID for use with non-FDM cohorts.
+- Added the GUI analysis controls, conditional-effect and fitted-response charts, model-term/diagnostic tables, and JSON/CSV downloads. Added a catalogue for analysis Runs, saved study workspaces and execution attempts, with search, filters, pagination, artifact downloads, linked upstream Runs, JSON inspection and historical trend charts.
+- Added the response-analysis design and usage note at docs/sop/Conditional_Flexure_Response_Analysis.md and linked it from the SOP index and active workflow. Harvard raw parsing, Kaolin formula arithmetic and A01/A02 comparison remain distinct source-adapter roles; this branch's generic model does not itself implement those dataset-specific importers.
+- Added NumPy and SciPy to the exp-reduction dependency group and lock. Updated .env.example and all three Compose lock-hash defaults to the LF-working-tree SHA-256 3d5cabab80993dae8a24840d265d967aa4de52ef53c64dc76adc4df864038fb0.
+
+### CHECK-20261206-flexure-conditional-response-001 - Static verification on the branch
+
+- Revision context: branch codex/flexure-conditional-trends-browser-20261206, based on main daba3de8921f2c49cabd66a7f087cfce115bf64f; checks were run against the edited working tree before commit.
+- PASS: uv run --locked ruff check src.
+- PASS: uv run --locked ruff format --check src (36 files already formatted).
+- PASS: npm ci --prefix frontend (112 packages installed; 113 audited; 0 vulnerabilities reported).
+- PASS: npm run build --prefix frontend (TypeScript compile and Vite production build; Vite reported existing large-chunk warnings for the FEM/results chunks).
+- PASS: git diff --check. Git emitted a non-fatal LF-to-CRLF working-tree warning for frontend/src/workbench.css.
+- The first static pass surfaced Python formatting/lint issues and three frontend type mismatches; these were corrected before the final passes above. The first frontend build could not start before npm ci installed the lockfile-pinned packages.
+- No Python or frontend test suites were run. No Docker image was built, no live deployment was changed, and no experimental or published dataset was fitted in this pass. Consequently there are no measured trend estimates yet; model behavior still requires numerical validation and review against eligible specimen records before scientific interpretation.
+
+
+### CHECK-20261206-flexure-trends-container-builds-001 - Isolated image build verification
+
+- Revision context: branch codex/flexure-conditional-trends-browser-20261206, based on main daba3de8921f2c49cabd66a7f087cfce115bf64f. Builds used GIT_COMMIT=daba3de8921f2c49cabd66a7f087cfce115bf64f and GIT_DIRTY=true, then received unique codex-flexure-trends tags. No container was started and no active image tag was replaced.
+- PASS: built docker/runner.Dockerfile as styrkeanalyse-fdm:codex-flexure-trends-runner, image sha256:24ec2e37eb670ad80e1c489555c63f59fb9171ac21bef81c5c7b6aebb9b50d0b. The runner receives the lightweight flexure_trend_models schema without importing NumPy or SciPy.
+- PASS: built docker/exp-reduction.Dockerfile as styrkeanalyse-fdm:codex-flexure-trends-exp-reduction, image sha256:4fe0f1d513ebc1af260cd0896e42dfac56cefa6301f4be6d11e83e3aa7b503ac. The build installed pinned NumPy/SciPy and verified uv.lock SHA-256 3d5cabab80993dae8a24840d265d967aa4de52ef53c64dc76adc4df864038fb0; it copied both trend modules.
+- PASS: built docker/gui.Dockerfile as styrkeanalyse-fdm:codex-flexure-trends-gui, image sha256:9594efe800300b6efb9f8aa64f388056c32d3a6d6b80921e13d627147754f714. The in-image TypeScript/Vite production build succeeded; existing FEM/results large-chunk warnings remain.
+- PASS: final uv run --locked ruff check src; final uv run --locked ruff format --check src (37 files already formatted); git diff --check.
+- Correction to CHECK-20261206-flexure-conditional-response-001: its statement that no Docker image was built was true when first recorded, but is superseded by these isolated build results. The new image tags are local build artifacts only; this is not a runtime or end-to-end execution check.
+- No test suites were run and no analysis was fitted to a dataset. Statistical behavior and source-specific importer mappings remain unvalidated.
+
+### FIX-20261206-flexure-trends-review-001 - PR 18 evidence and catalogue corrections
+
+- Follow-up to the independent review of origin head `3fcdf8b467ace9fe40150bb5e4f704c73e2d063c`. Changes are on the PR branch only; main, deployed services, and laboratory data were not changed.
+- Distinct real acquisitions require known native identity and one specimen per source trace. The model now refuses duplicate stable/native/original IDs or real source content, and enforces a single comparable study, material and measurement protocol. Unmodeled variation, missing metadata and batch limitations are reported.
+- Predictions are gated inside the actual joint reference stratum and labeled observed or interpolated. The report retains the reference settings, observed cells, design encoding and exact contrast endpoints. Peak force is the default; geometry-normalized outcomes show the geometry-only baseline and the corresponding direct response. The SOP's own orientation comparison and pilot are unchanged.
+- Trend selections persist across the specimen library; digitized-only cohorts resolve correctly. The catalogue applies filters before cursor paging. Fresh and historical trend Runs share the evidence/report display and exports. A stale experimental-reduction image no longer advertises trends without contract 2.
+- Verification in an isolated cloud checkout: 262 Python tests passed with one optional container FEM test skipped; all 67 frontend unit tests passed; the production build and scoped Ruff checks passed. Twenty-one focused model cases passed; ten targeted negative cases detected the original defects when run against the original branch. The branch does not claim any new measurements, calibration, or material-effect estimate.
+
+### FIX-20261206-flexure-trends-rereview-002 - Independent re-review follow-up
+
+- Three independent read-only passes checked the published first follow-up, including 21 focused model tests, four browser probes, 31 runner/catalogue tests and a local formal replay. The runner probe confirmed preserved parent IDs, refusal before execution for the unlabeled stage, and unchanged original artifacts.
+- The model re-review reproduced two additional cases. Real observed-peak cohorts with mixed loading stops now fail with a counts-by-reason error. Used peak observations carry their stop reason and an explicit recorded-window/failure caveat. Count-factor contrasts search the nearest interval with actual joint support, retaining observed moderator settings omitted by a uniform grid.
+- A new GUI now also checks the contract version advertised by the runner, rather than trusting a stale runner's readiness claim. Observed-only charts distinguish deliberately hidden interpolation from absent support.
+- Local software verification: 265 Python passed (one optional solver-container test skipped), 69 frontend unit tests passed, TypeScript/Vite and scoped Ruff passed. The added negative cases are software regressions; no material, rig or production validation is claimed.

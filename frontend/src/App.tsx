@@ -54,14 +54,15 @@ import { useRunnerReadiness } from "./lib/runnerReadiness";
 const ResultsChart = lazy(() => import("./ResultsChart"));
 
 const FlexurePage = lazy(() => import("./FlexurePage"));
+const DataBrowser = lazy(() => import("./DataBrowser"));
 
-type Page = "overview" | "data" | "results" | "fem" | "flexure";
+type Page = "overview" | "data" | "results" | "fem" | "flexure" | "catalog";
 type Route = { page: Page; library?: boolean; runId?: string };
 
 function readRoute(): Route {
   const [, page, section, id] = window.location.hash.split("/");
   if (page === "flexure") return { page, library: section === "library", runId: section === "run" && RUN_ID.test(id ?? "") ? id : undefined };
-  return { page: page === "data" || page === "results" || page === "fem" ? page : "overview" };
+  return { page: page === "data" || page === "results" || page === "fem" || page === "catalog" ? page : "overview" };
 }
 type ApiState = "checking" | "ready" | "offline";
 type ForceUnit = "N" | "kN";
@@ -1051,6 +1052,17 @@ export default function App() {
     finally { femSubmissionInFlightRef.current = false; }
   }
 
+  function openCatalogRun(runId: string, operation: string): void {
+    if (operation === "flexural") {
+      navigate({ page: "flexure", runId });
+      return;
+    }
+    if (operation === "fdm-l2-isotropic") {
+      navigate({ page: "fem" });
+      void openFemRun(runId);
+    }
+  }
+
   async function trackFemAttempt(task: () => Promise<RunnerJobEnvelope>): Promise<void> {
     if (femSubmissionInFlightRef.current) return;
     femSubmissionInFlightRef.current = true;
@@ -1111,7 +1123,9 @@ export default function App() {
     ? "Study overview"
     : page === "data"
       ? "Data & setup"
-      : page === "fem" ? "Isotropic tensile FEM" : page === "flexure" ? "Three-point bending" : "Results explorer";
+      : page === "fem" ? "Isotropic tensile FEM"
+        : page === "flexure" ? "Three-point bending"
+          : page === "catalog" ? "Analysis catalogue" : "Results explorer";
   const campaignSpecimens = createWorkspace().specimens;
   const canSaveStudy = Boolean(rows.length || attachedFlexure.length || serverStudyId);
 
@@ -1146,6 +1160,9 @@ export default function App() {
           </button>
           <button aria-label="Isotropic tensile FEM" aria-current={page === "fem" ? "page" : undefined} className={page === "fem" ? "nav-item active" : "nav-item"} onClick={() => setPage("fem")}>
             <Box size={17} /><span>Isotropic tensile FEM</span>
+          </button>
+          <button aria-label="Analysis catalogue" aria-current={page === "catalog" ? "page" : undefined} className={page === "catalog" ? "nav-item active" : "nav-item"} onClick={() => setPage("catalog")}>
+            <ClipboardList size={17} /><span>Analysis catalogue</span>
           </button>
         </nav>
         <div className="sidebar-bottom">
@@ -1237,7 +1254,7 @@ export default function App() {
             <div>
               <div className="page-kicker">FDM STRENGTH ANALYSIS</div>
               <h1 id="workspace-page-title" tabIndex={-1}>{pageTitle}</h1>
-              <p>{page === "overview" ? "A clear path from test data to traceable results." : page === "data" ? "Bring in a tensile test, confirm the columns and specimen dimensions." : page === "fem" ? "Configure an isotropic solve and inspect its immutable results." : page === "flexure" ? "Reduce and reopen flexural test runs." : "Inspect the measured curve and the calculation behind it."}</p>
+              <p>{page === "overview" ? "A clear path from test data to traceable results." : page === "data" ? "Bring in a tensile test, confirm the columns and specimen dimensions." : page === "fem" ? "Configure an isotropic solve and inspect its immutable results." : page === "flexure" ? "Reduce and reopen flexural test runs." : page === "catalog" ? "Search specimen reductions, response models, saved studies and attempts." : "Inspect the measured curve and the calculation behind it."}</p>
             </div>
             {(page === "data" || page === "results") && <div className="heading-state"><span className={rows.length ? "state-check complete" : "state-check"}>{rows.length ? <Check size={13} /> : "1"}</span><span>Data</span><span className="state-line" /><span className={analysis ? "state-check complete" : "state-check"}>{analysis ? <Check size={13} /> : "2"}</span><span>Results</span></div>}
           </div>
@@ -1319,6 +1336,8 @@ export default function App() {
               <FlexurePage key={draftScope} visible={page === "flexure"} library={Boolean(route.library)}
                 requestedRun={route.runId ?? ""} draftScope={draftScope} attachedIds={attachedFlexure}
                 apiReady={readiness.status("flexural") === "ready"} runnerDetail={readiness.detail("flexural")}
+                trendApiReady={readiness.status("flexure-trends") === "ready"}
+                trendRunnerDetail={readiness.detail("flexure-trends")}
                 openEditor={() => navigate({ page: "flexure" }, false)}
                 openLibrary={() => navigate({ page: "flexure", library: true }, false)}
                 openRun={(id) => navigate({ page: "flexure", runId: id }, false)}
@@ -1331,6 +1350,12 @@ export default function App() {
                 hash={hashBytes} base64={arrayBufferToBase64} download={downloadFile} />
             </Suspense>
           </div>}
+
+          {page === "catalog" && (
+            <Suspense fallback={<p role="status">Loading analysis catalogue…</p>}>
+              <DataBrowser onOpenStudy={(id) => void openDesktopStudy(id)} onOpenRun={openCatalogRun} />
+            </Suspense>
+          )}
 
           {page === "fem" && (
             <FemPage
