@@ -401,6 +401,71 @@ test("analyze, inspect, recover, and attach a three-point bending run", async ({
   await expectNoSeriousA11yViolations(page);
 });
 
+test("fit a conditional response and find its immutable run in the data browser", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await page.goto("/#/flexure");
+  const campaignId = "E2E-TREND-" + Date.now();
+  const openSection = async (label: string) => {
+    const summary = page.getByText(label, { exact: true });
+    const details = summary.locator("xpath=..");
+    if (await details.getAttribute("open") === null) await summary.click();
+  };
+
+  for (let index = 0; index < 12; index += 1) {
+    const specimenId = `TREND-${String(index + 1).padStart(3, "0")}`;
+    await page.getByRole("button", { name: "Load synthetic example" }).click();
+    await page.getByLabel("Campaign ID", { exact: true }).fill(campaignId);
+    await page.getByLabel("Specimen ID", { exact: true }).fill(specimenId);
+    await openSection("Evidence, cohort and source lineage");
+    await page.getByLabel("Material / structure form", { exact: true }).selectOption("solid_fdm");
+    await openSection("Print process");
+    await page.getByLabel("Infill (%)", { exact: true }).fill(String(20 + (index % 4) * 20));
+    await openSection("Geometry and test rate");
+    await page.getByLabel("Depth (mm)", { exact: true }).fill(String([3, 4, 5][Math.floor(index / 4)]));
+
+    await page.getByRole("button", { name: "Review inputs" }).click();
+    await expect(page.getByRole("heading", { name: "Ready to analyze the specimen" })).toBeVisible();
+    await page.getByRole("button", { name: "Analyze flexure" }).click();
+    await expect(page.getByRole("region", { name: `Flexure results for ${specimenId}` }))
+      .toBeVisible({ timeout: 30_000 });
+  }
+
+  await page.getByRole("button", { name: "Open a saved run", exact: true }).click();
+  const trends = page.locator(".flexure-trends");
+  await openSection("Conditional response and factor influence");
+  await trends.getByLabel("Origin", { exact: true }).selectOption("synthetic");
+  await expect(trends.getByLabel("Campaign", { exact: true }).locator("option").filter({ hasText: campaignId }))
+    .toHaveCount(1, { timeout: 15_000 });
+  await trends.getByLabel("Campaign", { exact: true }).selectOption(campaignId);
+  await trends.getByLabel("Material / structure form", { exact: true }).selectOption("solid_fdm");
+  await expect(trends.getByText(/12 successful specimen runs on this library page/)).toBeVisible();
+  await trends.getByRole("button", { name: "Select visible cohort" }).click();
+  await trends.getByLabel("Analysis title", { exact: true }).fill("GUI trend " + campaignId);
+  await trends.getByRole("button", { name: "Run conditional response analysis" }).click();
+
+  const title = "GUI trend " + campaignId;
+  await expect(trends.getByRole("heading", { name: title, exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(trends.locator(".flex-trend-summary")).toContainText("12 specimens from 1 production batches");
+  await expect.poll(async () =>
+    await trends.getByRole("region", { name: "Conditional effect estimates" }).locator("tbody tr").count(),
+  ).toBeGreaterThan(0);
+  const trendRunId = (await trends.locator(".flex-trend-result-heading code").textContent())?.trim();
+  expect(trendRunId).toMatch(/^[0-9a-f-]{36}$/);
+  const trendEnvelope = await (await request.get(`/api/runs/${trendRunId}`)).json();
+  expect(trendEnvelope.run.upstream_run_ids).toHaveLength(12);
+
+  await page.getByRole("button", { name: "Analysis catalogue", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Analysis catalogue", exact: true })).toBeVisible();
+  const trendRow = page.getByRole("row").filter({ hasText: "flexure-trends" }).filter({ hasText: campaignId }).first();
+  await expect(trendRow).toBeVisible();
+  await trendRow.getByRole("button", { name: "Details" }).click();
+  const details = page.getByRole("dialog", { name: "Analysis details" });
+  await expect(details.getByRole("heading", { name: "Conditional response results" })).toBeVisible();
+  await expect(details).toContainText("12 specimens");
+  await expect(details.getByRole("heading", { name: "Artifacts" })).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+});
+
 test("separates GUI availability from an unavailable runner and recovers", async ({ page }) => {
   await page.route("**/api/runner-status", (route) => route.fulfill({
     status: 503,
@@ -438,11 +503,19 @@ test("published flexure flow records source, maps a units row, and stays out of 
     "3.0\t0.090\t120",
     "3.5\t0.105\t110",
   ].join("\r\n"), "utf8");
-  const sourceRows = useActualDataset ? { header: 9, units: 10, first: 11, last: 2283 } : {
-    header: 3, units: 4, first: 5, last: 12,
-  };
-  const expectedSamples = useActualDataset ? 2273 : 8;
-  const specimenId = useActualDataset ? "PLA_0.2_III_1" : "PUB-E2E-001";
+  const actualSampleCount = useActualDataset
+    ? input.toString("latin1").trimEnd().split(/\r?\n/).length - 10
+    : 8;
+  const sourceRows = useActualDataset ? {
+    header: 9, units: 10, first: 11, last: 10 + actualSampleCount,
+  } : { header: 3, units: 4, first: 5, last: 12 };
+  const expectedSamples = actualSampleCount;
+  const specimenId = useActualDataset
+    ? process.env.FDM_PUBLISHED_SPECIMEN_ID ?? "PLA_0.2_III_1"
+    : "PUB-E2E-001";
+  const layerHeight = useActualDataset
+    ? process.env.FDM_PUBLISHED_LAYER_HEIGHT_MM ?? "0.2"
+    : "";
   const campaignId = useActualDataset ? "PUB-DVN-1ARRM2" : "E2E-PUBLISHED-FIXTURE";
   const citation = useActualDataset
     ? "Polymers 14(9), Article 1694 (2022), DOI 10.3390/polym14091694"
@@ -464,7 +537,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
   });
 
   await page.getByLabel("Data origin").selectOption("published");
-  await page.getByLabel("Campaign ID").fill(campaignId);
+  await page.getByLabel("Campaign ID", { exact: true }).fill(campaignId);
   await page.getByLabel("Specimen ID").fill(specimenId);
   await page.getByLabel("Configuration ID").fill("published-reference-check");
   await page.getByLabel("Print batch ID").fill("external-batch-unknown");
@@ -475,7 +548,20 @@ test("published flexure flow records source, maps a units row, and stays out of 
   await page.getByLabel("Support span (mm)").fill(useActualDataset ? "68" : "64");
   await page.getByLabel("Width (mm)").fill(useActualDataset ? "4" : "10");
   await page.getByLabel("Depth (mm)").fill(useActualDataset ? "8" : "4");
-  await page.getByLabel("Test rate (mm/min)").fill("2");
+  await page.getByLabel("Test rate (mm/min)").fill(useActualDataset ? "10" : "2");
+
+  await page.getByText("Evidence, cohort and source lineage", { exact: true }).click();
+  await page.getByLabel("Evidence type", { exact: true }).selectOption("raw_measurement");
+  await page.getByLabel("Study ID").fill(useActualDataset ? "10.7910/DVN/1ARRM2" : "E2E-published-fixture");
+  await page.getByLabel("Group ID").fill(useActualDataset ? specimenId.split("_").slice(0, -1).join("_") : "E2E-published-group");
+  await page.getByLabel("Material / structure form", { exact: true }).selectOption(useActualDataset ? "solid_fdm" : "unknown");
+  if (useActualDataset) {
+    await page.getByLabel("Material name", { exact: true }).fill("PLA");
+    await page.getByLabel("Source location or path", { exact: true }).fill(actualPath!);
+    await page.getByText("Print process", { exact: true }).click();
+    await page.getByLabel("Layer height (mm)", { exact: true }).fill(layerHeight);
+    await page.getByLabel("Infill (%)", { exact: true }).fill("100");
+  }
 
   await page.getByText("Map the native channels", { exact: true }).click();
   await page.getByLabel("Text encoding").selectOption("cp1252");
@@ -510,7 +596,8 @@ test("published flexure flow records source, maps a units row, and stays out of 
   await page.getByLabel("Publication citation").fill(citation);
   await page.getByLabel("Dataset DOI or URL").fill(datasetUri);
   await page.getByLabel("Source file or record ID").fill(filename);
-  await page.getByLabel("Dataset license status").selectOption(useActualDataset ? "unverified" : "unknown");
+  await page.getByLabel("Dataset license status").selectOption(useActualDataset ? "verified" : "unknown");
+  if (useActualDataset) await page.getByLabel("Verified license identifier", { exact: true }).fill("CC0 1.0");
   await page.getByLabel("Geometry basis").selectOption(useActualDataset ? "publication_reported" : "inferred");
   await page.getByLabel("Geometry evidence reference").fill(geometryEvidence);
   await page.getByText("Documented events and exclusions", { exact: true }).click();
@@ -534,7 +621,7 @@ test("published flexure flow records source, maps a units row, and stays out of 
   await expect(result.getByText(geometryEvidence, { exact: true })).toBeVisible();
   await expect(result).toContainText(useActualDataset ? "Span 68 mm · Width 4 mm · Depth 8 mm" : "Span 64 mm · Width 10 mm · Depth 4 mm");
   await expect(result).toContainText(useActualDataset ? "Geometry basis · reported by publication" : "Geometry basis · inferred");
-  await expect(result).toContainText(useActualDataset ? "Dataset license status: unverified." : "Dataset license status: unknown.");
+  await expect(result).toContainText(useActualDataset ? "Dataset license status: verified." : "Dataset license status: unknown.");
   await expect(result).toContainText("These external measurements can exercise file mapping and reduction.");
   const strength = result.locator(".flex-summary .flex-metric")
     .filter({ has: page.getByRole("heading", { name: "Qualified flexural strength (nominal)" }) });

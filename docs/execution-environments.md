@@ -221,6 +221,12 @@ populates and validates its own solver, mesh, material and boundary-condition
 metadata. These hashes establish integrity and traceability; cryptographic
 signatures are not demonstrated.
 
+The runner uses `styrkeanalyse-fdm:exp-reduction` by default. For an isolated
+branch or QA stack, an operator may set `FDM_EXPERIMENTAL_REDUCTION_IMAGE` in
+the runner's environment to select a separately built image. The browser cannot
+supply this setting, and each Run records the selected reference and resolved
+image digest.
+
 Three details that are easy to miss and expensive later:
 
 1. **Record `mpi_ranks`.** PETSc iterative solves are not bit-identical across

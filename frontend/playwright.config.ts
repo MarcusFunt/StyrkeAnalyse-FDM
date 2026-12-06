@@ -35,6 +35,17 @@ export default defineConfig({
       FDM_RUNNER_PORT: "8021",
       FDM_RUNNER_URL: "http://127.0.0.1:8021",
       FDM_RUNNER_DATA_DIR: path.join(frontendDirectory, ".playwright-data"),
+      FDM_EXPERIMENTAL_REDUCTION_IMAGE:
+        process.env.FDM_EXPERIMENTAL_REDUCTION_IMAGE ?? "styrkeanalyse-fdm:exp-reduction",
+      ...(process.env.FDM_PUBLISHED_SOURCE_FILE
+        ? { FDM_PUBLISHED_SOURCE_FILE: process.env.FDM_PUBLISHED_SOURCE_FILE }
+        : {}),
+      ...(process.env.FDM_PUBLISHED_SPECIMEN_ID
+        ? { FDM_PUBLISHED_SPECIMEN_ID: process.env.FDM_PUBLISHED_SPECIMEN_ID }
+        : {}),
+      ...(process.env.FDM_PUBLISHED_LAYER_HEIGHT_MM
+        ? { FDM_PUBLISHED_LAYER_HEIGHT_MM: process.env.FDM_PUBLISHED_LAYER_HEIGHT_MM }
+        : {}),
     },
   },
 });
