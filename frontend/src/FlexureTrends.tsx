@@ -437,11 +437,11 @@ export function TrendReportView({ result, runId, download = saveDownload, histor
         <div className="table-scroll flex-scroller" tabIndex={0} role="region" aria-label="Included trend specimens">
           <table><thead><tr><th scope="col">Specimen</th><th scope="col">Study / group</th><th scope="col">Batch</th>
             <th scope="col">{factorLabel(result.focal_factor)}</th><th scope="col">{factorLabel(result.moderator_factor)}</th>
-            <th scope="col">Outcome</th><th scope="col">Immutable Run ID</th></tr></thead>
+            <th scope="col">Loading stop</th><th scope="col">Outcome</th><th scope="col">Immutable Run ID</th></tr></thead>
           <tbody>{result.included_specimens.map((row) => <tr key={row.run_id}>
             <th scope="row">{row.specimen_id}</th><td>{row.study_id} / {row.group_id}</td>
             <td>{metadataValue(row.print_run_id)}</td><td>{metadataValue(row[result.focal_factor])}</td>
-            <td>{metadataValue(row[result.moderator_factor])}</td><td>{format(row.value, 5)} {row.unit}</td><td><code>{row.run_id}</code></td>
+            <td>{metadataValue(row[result.moderator_factor])}</td><td>{metadataValue(row.loading_stop_reason)}</td><td>{format(row.value, 5)} {row.unit}</td><td><code>{row.run_id}</code></td>
           </tr>)}</tbody></table>
         </div>
       </details>
@@ -470,7 +470,9 @@ export function TrendReportView({ result, runId, download = saveDownload, histor
     <h4>Conditional effect with 95% confidence interval</h4>
     <ConditionalEffectChart result={chart} connectPoints={showConnectControl && !observedOnly && connectPoints} />
     <h4>Fitted response surface</h4>
-    <ResponseSurfaceChart result={chart} />
+    {observedOnly && !chart.prediction_grid.length
+      ? <p>No surface points were measured at the reference settings. Turn off “Show observed settings only” to see interpolation.</p>
+      : <ResponseSurfaceChart result={chart} />}
     <details className="flex-section" open>
       <summary>Conditional effects table</summary>
       <div className="table-scroll flex-scroller" tabIndex={0} role="region" aria-label="Conditional effect estimates">

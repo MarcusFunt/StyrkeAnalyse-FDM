@@ -43,6 +43,7 @@ def _case(*, origin="published"):
             "rate_mm_min": 2.0,
             "protocol_id": "three-point-protocol",
             "protocol_version": "1",
+            "window": {"stop_reason": "acquisition_ended" if origin == "published" else "break"},
             "machine": {
                 "instrument_id": "machine-A",
                 "fixture_id": "fixture-A",
@@ -277,3 +278,33 @@ def test_unmodeled_varying_covariates_are_reported_without_forcing_an_estimator(
     assert not any(
         "print_speed_mm_s varies but is not modeled" in w for w in _fit(request, rows)["warnings"]
     )
+
+
+def test_observed_peaks_cannot_pool_truncated_and_broken_specimens():
+    request, rows = _case(origin="laboratory")
+    rows[0]["parameters"]["window"]["stop_reason"] = "force_limit"
+    with pytest.raises(ValueError, match="different loading stop reasons"):
+        _fit(request, rows)
+
+
+def test_published_observed_peaks_keep_endpoint_traceability_and_caveat():
+    request, rows = _case()
+    result = _fit(request, rows)
+    assert {row["loading_stop_reason"] for row in result["included_specimens"]} == {
+        "acquisition_ended"
+    }
+    assert any("not qualified failure strength" in warning for warning in result["warnings"])
+    assert any("may truncate" in warning for warning in result["warnings"])
+
+
+def test_count_contrast_uses_nearest_supported_pair_and_observed_moderators():
+    request, rows = _case()
+    request["focal_factor"] = "wall_count"
+    cells = [(1, 21), (1, 42), (2, 21), (2, 42), (3, 60), (4, 80), (5, 100)]
+    for index, row in enumerate(rows):
+        wall, infill = cells[index % len(cells)]
+        row["parameters"].update(wall_count=wall, infill_percent=infill, depth_mm=4)
+    result = _fit(request, rows)
+    effects = result["conditional_effects"]
+    assert {(item["focal_start"], item["focal_end"]) for item in effects} == {(1, 2)}
+    assert {21, 42}.issubset({item["moderator_value"] for item in effects})

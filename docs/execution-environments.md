@@ -365,7 +365,9 @@ source; formal solver Runs use baked images and a data-only mount.
 
 The updated experimental-reduction image advertises the label
 `fdm.stage.flexure-trends=2`. The runner checks it separately for the new
-operation both in readiness and before formal execution. A valid older stage
+operation both in readiness and before formal execution; the GUI also requires
+contract 2 in the runner response, so a newer GUI staged ahead of the runner
+does not show a false ready state. A valid older stage
 image without this label can still run existing reduction operations; it must
 not be presented as ready for conditional trends. Build the reduction image,
 runner and GUI from the same tested clean revision. Check the per-operation

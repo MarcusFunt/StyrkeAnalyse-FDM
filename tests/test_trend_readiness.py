@@ -36,6 +36,7 @@ def test_reduction_image_rollover_disables_only_trends(tmp_path: Path) -> None:
     executor.image = replace(executor.image, flexure_trends_contract="2")
     revised = capabilities(service)["operations"]
     assert revised["flexure-trends"]["ready"]
+    assert revised["flexure-trends"]["contract_version"] == "2"
     assert revised["flexural"]["ready"]
     _validate_stage_operation(executor.image, "flexure-trends")
 

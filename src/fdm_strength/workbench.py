@@ -98,6 +98,8 @@ def capabilities(service: RunService) -> dict:
                 operations[operation] = {"ready": False, "detail": str(error)}
             else:
                 operations[operation] = {"ready": True, "detail": stage.stage_id}
+                if operation == "flexure-trends":
+                    operations[operation]["contract_version"] = image.flexure_trends_contract
     return {"status": "ok", "operations": operations}
 
 

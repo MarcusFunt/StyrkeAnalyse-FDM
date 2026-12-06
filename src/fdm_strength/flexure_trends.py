@@ -45,6 +45,9 @@ def _canonical_row(run_id: str, entry: dict[str, Any], outcome: str) -> dict[str
     machine = parameters.get("machine")
     if not isinstance(machine, dict):
         machine = {}
+    window = parameters.get("window")
+    if not isinstance(window, dict):
+        window = {}
     return {
         "run_id": run_id,
         "campaign_id": parameters.get("campaign_id"),
@@ -74,6 +77,7 @@ def _canonical_row(run_id: str, entry: dict[str, Any], outcome: str) -> dict[str
         "fixture_id": machine.get("fixture_id"),
         "displacement_method": machine.get("displacement_method"),
         "displacement_reference": machine.get("displacement_reference"),
+        "loading_stop_reason": window.get("stop_reason"),
         "orientation": parameters.get("orientation"),
         "profile": parameters.get("profile"),
         "material_name": parameters.get("material_name"),
@@ -270,6 +274,25 @@ def _validate_comparability(rows: list[dict[str, Any]], request: TrendRequest) -
             )
         if measured and unknowns and field not in {"published_dataset_id", "published_citation"}:
             warnings.append(f"{field} is unknown for this cohort, not verified equivalent.")
+    if request.outcome.startswith("peak_"):
+        stop_counts = Counter(
+            _identity_text(row["loading_stop_reason"]) or "unknown" for row in rows
+        )
+        summary = ", ".join(f"{reason}: {count}" for reason, count in sorted(stop_counts.items()))
+        if measured and len(stop_counts) > 1:
+            raise ValueError(
+                f"observed peaks have different loading stop reasons ({summary}); choose a cohort "
+                "with comparable loading endpoints"
+            )
+        warnings.append(
+            "Observed peaks are the largest values in the recorded loading windows, "
+            f"not qualified failure strength. Loading stops: {summary}."
+        )
+        if any(reason != "break" for reason in stop_counts):
+            warnings.append(
+                "A non-break or undocumented stop may truncate the observed peak; confirm "
+                "comparable stop rules and do not infer unobserved failure loads."
+            )
     unmodeled = sorted((NUMERIC_FACTORS | CATEGORICAL_FACTORS) - designed - set(invariants))
     for field in unmodeled:
         known_values = {_identity_text(row[field]) for row in rows if _known(row[field])}
@@ -749,22 +772,32 @@ def analyze_flexure_trends(
     if request.effect_step > (focal_values[-1] - focal_values[0]) + 1e-10:
         raise ValueError("the declared focal-factor step exceeds the reference factor range")
     if focal_name in COUNT_FACTORS:
+        levels = set(focal_values)
+        if not request.effect_step.is_integer():
+            raise ValueError("the declared step must connect observed levels of the count factor")
         pairs = [
-            (lo, hi)
+            (lo, lo + request.effect_step)
             for lo in focal_values
-            for hi in focal_values
-            if math.isclose(hi - lo, request.effect_step, abs_tol=1e-10)
+            if (lo + request.effect_step) in levels
         ]
         if not pairs:
             raise ValueError("the declared step must connect observed levels of the count factor")
-        focal_start, focal_end = min(pairs, key=lambda pair: abs(pair[0] - focal_center))
+        pairs.sort(key=lambda pair: (abs(pair[0] - focal_center), pair[0]))
     else:
-        focal_start, focal_end = focal_center, focal_center + request.effect_step
+        pairs = [(focal_center, focal_center + request.effect_step)]
     effect_z = request.effect_step / focal_scale
-    for moderator in moderator_grid:
-        kinds = [support([focal, moderator, *fixed]) for focal in (focal_start, focal_end)]
-        if None in kinds:
-            continue
+    # Keep one common focal interval. Take the nearest centered interval that has
+    # joint support, including observed moderators that a uniform grid might miss.
+    moderators = sorted({*map(float, moderator_grid), *moderator_values})
+    for focal_start, focal_end in pairs:
+        supported = []
+        for moderator in moderators:
+            kinds = [support([focal, moderator, *fixed]) for focal in (focal_start, focal_end)]
+            if None not in kinds:
+                supported.append((moderator, kinds))
+        if supported:
+            break
+    for moderator, kinds in supported:
         contrast = np.zeros(len(beta), dtype=float)
         contrast[term_names.index(f"{focal_name} [standardized]")] = effect_z
         contrast[term_names.index(f"{focal_name} × {moderator_name}")] = (
