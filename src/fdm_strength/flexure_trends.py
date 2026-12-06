@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import math
-from collections import Counter
+import re
+from collections import Counter, defaultdict
 from typing import Any
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 import numpy as np
 from pydantic import ValidationError
-from scipy.spatial import Delaunay, QhullError
+from scipy.optimize import linprog
 from scipy.stats import t as student_t
 
 from fdm_strength.flexure_trend_models import (
     CATEGORICAL_FACTORS,
+    COUNT_FACTORS,
     NUMERIC_FACTORS,
     OUTCOME_UNITS,
     TrendRequest,
@@ -39,14 +42,22 @@ def _canonical_row(run_id: str, entry: dict[str, Any], outcome: str) -> dict[str
     published_source = parameters.get("published_source")
     if not isinstance(published_source, dict):
         published_source = {}
+    machine = parameters.get("machine")
+    if not isinstance(machine, dict):
+        machine = {}
     return {
         "run_id": run_id,
         "campaign_id": parameters.get("campaign_id"),
-        "study_id": parameters.get("study_id") or parameters.get("campaign_id"),
+        "study_id": parameters.get("study_id")
+        or published_source.get("dataset_uri")
+        or parameters.get("campaign_id"),
+        "published_dataset_id": published_source.get("dataset_uri"),
+        "published_citation": published_source.get("citation"),
         "group_id": parameters.get("group_id") or parameters.get("configuration_id"),
         "configuration_id": parameters.get("configuration_id"),
         "specimen_id": parameters.get("specimen_id"),
         "specimen_record_id": parameters.get("specimen_record_id"),
+        "raw_run_id": parameters.get("raw_run_id"),
         "print_run_id": parameters.get("print_run_id"),
         "source_origin": source_origin,
         "evidence_type": parameters.get("evidence_type", "unknown"),
@@ -59,6 +70,10 @@ def _canonical_row(run_id: str, entry: dict[str, Any], outcome: str) -> dict[str
         "rate_mm_min": parameters.get("rate_mm_min"),
         "protocol_id": parameters.get("protocol_id"),
         "protocol_version": parameters.get("protocol_version"),
+        "instrument_id": machine.get("instrument_id"),
+        "fixture_id": machine.get("fixture_id"),
+        "displacement_method": machine.get("displacement_method"),
+        "displacement_reference": machine.get("displacement_reference"),
         "orientation": parameters.get("orientation"),
         "profile": parameters.get("profile"),
         "material_name": parameters.get("material_name"),
@@ -82,6 +97,8 @@ def _canonical_row(run_id: str, entry: dict[str, Any], outcome: str) -> dict[str
         or published_source.get("dataset_uri")
         or published_source.get("citation"),
         "source_record_id": parameters.get("source_record_id") or published_source.get("record_id"),
+        "declared_source_record_id": parameters.get("source_record_id"),
+        "published_record_id": published_source.get("record_id"),
         "raw_sha256": entry.get("raw_sha256"),
         "result_artifact_sha256": entry.get("result_artifact_sha256"),
         "processing_id": result.get("processing_id"),
@@ -144,30 +161,261 @@ def _design_matrix(
     return matrix, names, {"centers": centers, "scales": scales, "categories": categories}
 
 
-def _row_for_grid(
-    focal: float,
-    moderator: float,
-    request: TrendRequest,
-    rows: list[dict[str, Any]],
-    encoding: dict[str, Any],
-    batch_levels: list[str],
-) -> dict[str, Any]:
-    row: dict[str, Any] = {}
-    for name in NUMERIC_FACTORS:
-        values = [_finite_number(item.get(name)) for item in rows]
-        observed = [value for value in values if value is not None]
-        row[name] = float(np.mean(observed)) if observed else None
-    row[request.focal_factor] = focal
-    row[request.moderator_factor] = moderator
-    for name in CATEGORICAL_FACTORS:
-        values = [str(item.get(name)) for item in rows if item.get(name) is not None]
-        row[name] = Counter(values).most_common(1)[0][0] if values else "unknown"
-    row["print_run_id"] = (
-        Counter(str(item.get("print_run_id")) for item in rows).most_common(1)[0][0]
-        if batch_levels
-        else ""
+def _identity_text(value: Any) -> str:
+    return str(value).strip().casefold() if value is not None else ""
+
+
+def _known(value: Any) -> bool:
+    words = re.split(r"[^a-z0-9]+", _identity_text(value))
+    return (
+        any(words)
+        and not ({"unknown", "unrecorded", "unspecified"} & set(words))
+        and (_identity_text(value) not in {"na", "n/a", "none", "not recorded"})
     )
-    return row
+
+
+def _identity_keys(row: dict[str, Any]) -> list[tuple[str, ...]]:
+    study = _comparison_value("study_id", row["study_id"])
+    origin = row["source_origin"]
+    campaign = _identity_text(row["campaign_id"])
+    keys = [("specimen id", origin, campaign, _identity_text(row["specimen_id"]))]
+    if _known(row["specimen_record_id"]):
+        keys.append(
+            ("specimen_record_id", origin, study, _identity_text(row["specimen_record_id"]))
+        )
+    for field in ("declared_source_record_id", "published_record_id"):
+        if _known(row[field]):
+            keys.append(("source_record_id", origin, study, _identity_text(row[field])))
+    # Sealed flexure Runs each consume a single specimen trace; shared files require
+    # a distinct, audited source slice before import. Synthetic fixtures may use the
+    # same invented bytes to exercise alternate software inputs, but not one ID.
+    if origin != "synthetic":
+        if _known(row["raw_sha256"]):
+            keys.append(("raw trace hash", origin, _identity_text(row["raw_sha256"])))
+        if _known(row["raw_run_id"]):
+            keys.append(("native test id", origin, study, _identity_text(row["raw_run_id"])))
+    return list(dict.fromkeys(keys))
+
+
+def _comparison_value(field: str, value: Any) -> str:
+    text = _identity_text(value)
+    if field in {"study_id", "published_dataset_id", "published_citation"}:
+        text = unquote(text).strip()
+        match = re.search(r"10\.\d{4,9}/[^\s?#<>\]\"']+", text)
+        if match:
+            return match.group().rstrip(".,;:)/")
+        if field in {"study_id", "published_dataset_id"}:
+            url = urlsplit(str(value).strip())
+            if url.scheme and url.netloc:
+                return urlunsplit(
+                    (
+                        url.scheme.casefold(),
+                        url.netloc.casefold(),
+                        url.path.rstrip("/"),
+                        url.query,
+                        url.fragment,
+                    )
+                )
+            return text.rstrip("/")
+    return text
+
+
+def _validate_comparability(rows: list[dict[str, Any]], request: TrendRequest) -> list[str]:
+    measured = request.source_origin != "synthetic"
+    designed = {request.focal_factor, request.moderator_factor, *request.covariates}
+    invariants = [
+        "study_id",
+        "published_dataset_id",
+        "published_citation",
+        "material_name",
+        "protocol_id",
+        "protocol_version",
+        "instrument_id",
+        "fixture_id",
+        "displacement_method",
+        "displacement_reference",
+        "geometry_basis",
+        "orientation",
+        "profile",
+        "span_mm",
+        "rate_mm_min",
+    ]
+    required = (
+        {
+            "study_id",
+            "material_name",
+            "protocol_id",
+            "protocol_version",
+            "instrument_id",
+            "fixture_id",
+            "displacement_method",
+        }
+        if measured
+        else set()
+    )
+    if request.source_origin == "published":
+        required.update(("published_dataset_id", "published_citation", "geometry_basis"))
+    warnings = []
+    for field in invariants:
+        if field in designed and field not in {"material_name"}:
+            continue
+        unknowns = sum(not _known(row[field]) for row in rows)
+        values = {_comparison_value(field, row[field]) for row in rows if _known(row[field])}
+        if field in required and unknowns:
+            raise ValueError(f"comparable specimen cohort requires known {field} for each run")
+        if len(values) > 1 or (values and unknowns):
+            raise ValueError(
+                f"specimen cohort mixes incompatible or unknown {field} values; "
+                "choose one comparable study, material and test setup"
+            )
+        if measured and unknowns and field not in {"published_dataset_id", "published_citation"}:
+            warnings.append(f"{field} is unknown for this cohort, not verified equivalent.")
+    unmodeled = sorted((NUMERIC_FACTORS | CATEGORICAL_FACTORS) - designed - set(invariants))
+    for field in unmodeled:
+        known_values = {_identity_text(row[field]) for row in rows if _known(row[field])}
+        if len(known_values) > 1:
+            warnings.append(
+                f"{field} varies but is not modeled; inspect whether it is associated "
+                "with the selected factors and outcome."
+            )
+        elif known_values and any(not _known(row[field]) for row in rows):
+            warnings.append(
+                f"{field} is missing for some specimens and is not modeled; "
+                "its comparability has not been verified."
+            )
+    if any(row["geometry_basis"] == "inferred" for row in rows):
+        warnings.append("Geometry was inferred for this cohort; do not treat it as measured.")
+    return warnings
+
+
+def _reference_stratum(
+    rows: list[dict[str, Any]], request: TrendRequest, batch_levels: list[str]
+) -> tuple[list[dict[str, Any]], dict[str, Any], list[str]]:
+    categories = [key for key in request.covariates if key in CATEGORICAL_FACTORS]
+    if request.include_print_batch_fixed_effects and len(batch_levels) > 1:
+        categories.append("print_run_id")
+    numeric = [key for key in request.covariates if key in NUMERIC_FACTORS]
+    discrete_covariates = [key for key in numeric if key in COUNT_FACTORS]
+    joint_keys = [*categories, *discrete_covariates]
+    groups: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        groups[tuple(str(row[key]) for key in joint_keys)].append(row)
+    for key, group in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0])):
+        points = np.asarray(
+            [[row[request.focal_factor], row[request.moderator_factor]] for row in group]
+        )
+        scale = np.ptp(points, axis=0)
+        if np.any(scale <= 0):
+            continue
+        points = (points - points[0]) / scale
+        if np.linalg.matrix_rank(points) != 2:
+            continue
+        reference: dict[str, Any] = dict(zip(joint_keys, key, strict=True))
+        reference.update({name: float(np.mean([row[name] for row in group])) for name in numeric})
+        return group, reference, numeric
+    raise ValueError(
+        "no joint reference category/print batch has two-dimensional support; "
+        "use a crossed design or choose a more comparable cohort"
+    )
+
+
+def _support(rows, keys):
+    """Test convex support in the joint numeric slice by nonnegative weights."""
+    points = np.asarray([[row[key] for key in keys] for row in rows], dtype=float)
+    points = np.unique(points, axis=0)
+    count_axes = tuple(index for index, key in enumerate(keys) if key in COUNT_FACTORS)
+    if count_axes:
+        by_count: dict[tuple[float, ...], list[np.ndarray]] = defaultdict(list)
+        for point in points:
+            by_count[tuple(point[index] for index in count_axes)].append(point)
+        classifiers = {key: _convex_support(np.asarray(group)) for key, group in by_count.items()}
+
+        def classify_counts(values):
+            classify = classifiers.get(tuple(values[index] for index in count_axes))
+            return classify(values) if classify else None
+
+        return classify_counts
+    return _convex_support(points)
+
+
+def _convex_support(points):
+    origin = points[0]
+    scale = np.ptp(points, axis=0)
+    scale[scale == 0] = 1.0
+    scaled = (points - origin) / scale
+    equalities = np.vstack((np.ones(len(scaled)), scaled.T))
+    lo, hi = scaled.min(axis=0), scaled.max(axis=0)
+
+    def classify(values):
+        target = (np.asarray(values, dtype=float) - origin) / scale
+        if np.any(target < lo - 1e-8) or np.any(target > hi + 1e-8):
+            return None
+        if np.any(np.max(np.abs(scaled - target), axis=1) < 1e-8):
+            return "observed"
+        result = linprog(
+            np.zeros(len(scaled)),
+            A_eq=equalities,
+            b_eq=np.r_[1.0, target],
+            method="highs",
+        )
+        return "interpolated" if result.success else None
+
+    return classify
+
+
+def _mechanics_note(request: TrendRequest) -> dict[str, Any] | None:
+    name = request.outcome
+    powers: dict[str, int] = {}
+    geometry_selected_endpoint = set()
+    message = (
+        "Selected dimensions are part of the outcome's calculation. The fitted effect "
+        "can arise from the normalization itself even at identical measured force or "
+        "stiffness. Compare the fixed-direct-outcome arithmetic with the measured response."
+    )
+    if name.endswith("_moment_n_mm"):
+        powers = {"span_mm": 1}
+        base = name.replace("_moment_n_mm", "_force_n")
+    elif name.endswith("_stress_mpa") or name == "flexural_strength_mpa":
+        powers = {"span_mm": 1, "width_mm": -1, "depth_mm": -2}
+        base = (
+            "peak_force_n"
+            if name == "flexural_strength_mpa"
+            else name.replace("_nominal", "").replace("_stress_mpa", "_force_n")
+        )
+    elif name == "rigidity_n_mm2":
+        powers = {"span_mm": 3}
+        base = "slope_n_per_mm"
+    elif name == "modulus_mpa":
+        powers = {"span_mm": 3, "width_mm": -1, "depth_mm": -3}
+        base = "slope_n_per_mm"
+    elif name == "conventional_force_n":
+        base = "peak_force_n"
+    elif name == "slope_n_per_mm":
+        base = "slope_n_per_mm"
+    else:
+        return None
+    if name.startswith("conventional_") or name == "flexural_strength_mpa":
+        geometry_selected_endpoint.add("depth_mm")
+    if name in {"slope_n_per_mm", "rigidity_n_mm2", "modulus_mpa"}:
+        geometry_selected_endpoint.update(("depth_mm", "span_mm"))
+    selected = {request.focal_factor, request.moderator_factor, *request.covariates}
+    tested = sorted((powers.keys() | geometry_selected_endpoint) & selected)
+    if not tested:
+        return None
+    if selected & geometry_selected_endpoint:
+        message += (
+            " Geometry also determines a chord, conventional-deflection or qualification "
+            "endpoint for this outcome; the fixed-direct arithmetic does not capture "
+            "the effect of changing that endpoint."
+        )
+    return {
+        "message": message,
+        "dependencies": powers,
+        "selected_dependencies": tested,
+        "endpoint_geometry_dependencies": sorted(geometry_selected_endpoint),
+        "recommended_outcome": base,
+        "focal_power_at_fixed_direct_outcome": powers.get(request.focal_factor),
+    }
 
 
 def _grid_vector(
@@ -221,7 +469,7 @@ def analyze_flexure_trends(
 
     included: list[dict[str, Any]] = []
     excluded: list[dict[str, str]] = []
-    identity_seen: dict[tuple[str, str, str], str] = {}
+    identity_seen: dict[tuple[str, ...], str] = {}
     units: set[str] = set()
     for entry in upstream_payload["runs"]:
         if not isinstance(entry, dict) or not isinstance(entry.get("run_id"), str):
@@ -239,11 +487,15 @@ def analyze_flexure_trends(
         if row["evidence_type"] != request.evidence_type:
             excluded.append({"run_id": row["run_id"], "reason": "different_evidence_type"})
             continue
-        if row["specimen_id"] is None or row["print_run_id"] is None:
+        if not _known(row["specimen_id"]) or row["print_run_id"] is None:
             excluded.append(
                 {"run_id": row["run_id"], "reason": "missing_specimen_or_print_batch_id"}
             )
             continue
+        if request.source_origin != "synthetic" and not re.fullmatch(
+            r"[0-9a-f]{64}", _identity_text(row["raw_sha256"])
+        ):
+            raise ValueError(f"specimen {row['specimen_id']} lacks its sealed raw trace digest")
         if not row["eligible"] or row["value"] is None:
             excluded.append(
                 {
@@ -260,19 +512,15 @@ def analyze_flexure_trends(
                 f"outcome {request.outcome} has mixed or unexpected units in run {row['run_id']}"
             )
         units.add(str(row["unit"]))
-        duplicate_key = (
-            str(row["source_origin"]),
-            str(row["campaign_id"]),
-            str(row["specimen_id"]),
-        )
-        previous = identity_seen.get(duplicate_key)
-        if previous is not None:
-            raise ValueError(
-                f"specimen {row['specimen_id']} has multiple primary Runs "
-                f"({previous}, {row['run_id']}); choose one immutable reduction "
-                "per physical coupon"
-            )
-        identity_seen[duplicate_key] = row["run_id"]
+        for duplicate_key in _identity_keys(row):
+            previous = identity_seen.get(duplicate_key)
+            if previous is not None:
+                raise ValueError(
+                    f"specimen {row['specimen_id']} repeats {duplicate_key[0]} "
+                    f"({previous}, {row['run_id']}); choose one immutable reduction "
+                    "per physical coupon"
+                )
+            identity_seen[duplicate_key] = row["run_id"]
         row["batch_id"] = str(row["print_run_id"])
         included.append(row)
 
@@ -291,7 +539,13 @@ def analyze_flexure_trends(
         invalid = [
             name
             for name in factor_names
-            if name in NUMERIC_FACTORS and _finite_number(row.get(name)) is None
+            if (name in NUMERIC_FACTORS and _finite_number(row.get(name)) is None)
+            or (name in CATEGORICAL_FACTORS and not _known(row.get(name)))
+            or (
+                name in COUNT_FACTORS
+                and (count := _finite_number(row.get(name))) is not None
+                and not (count >= 0 and count.is_integer())
+            )
         ]
         if missing or invalid:
             row["row_exclusion_reason"] = "missing_or_invalid_factor:" + ",".join(
@@ -315,11 +569,22 @@ def analyze_flexure_trends(
         if len({row[name] for row in included}) < 2:
             raise ValueError(f"factor {name} does not vary in the selected specimens")
 
-    batch_levels = sorted({str(row["print_run_id"]) for row in included})
+    cohort_warnings = _validate_comparability(included, request)
+    batch_unknown = sum(not _known(row["print_run_id"]) for row in included)
+    batch_levels = sorted(
+        {str(row["print_run_id"]) for row in included if _known(row["print_run_id"])}
+    )
+    if batch_unknown:
+        cohort_warnings.append(
+            f"{batch_unknown} specimens lack a known print batch; neither cluster uncertainty "
+            "nor optional batch fixed effects can be applied to this cohort."
+        )
+    modeled_batches = batch_levels if not batch_unknown else []
+    mechanics_note = _mechanics_note(request)
     X, term_names, encoding = _design_matrix(
         included,
         request,
-        batch_levels=batch_levels,
+        batch_levels=modeled_batches,
     )
     y = np.log(np.asarray([row["value"] for row in included], dtype=float))
     rank = int(np.linalg.matrix_rank(X))
@@ -338,10 +603,10 @@ def analyze_flexure_trends(
     df = len(y) - X.shape[1]
     if df < 2:
         raise ValueError("too few residual degrees of freedom for uncertainty estimates")
-    bread = np.linalg.pinv(X.T @ X)
-    leverage = np.clip(np.diag(X @ bread @ X.T), 0.0, 0.999999)
-    adjusted = residual / (1.0 - leverage)
-    if len(batch_levels) >= 10:
+    inverse_design = np.linalg.pinv(X)
+    bread = inverse_design @ inverse_design.T
+    leverage = np.einsum("ij,ji->i", X, inverse_design)
+    if len(modeled_batches) >= 10:
         meat = np.zeros((X.shape[1], X.shape[1]), dtype=float)
         batch_ids = np.asarray([str(row["print_run_id"]) for row in included])
         for batch in batch_levels:
@@ -361,11 +626,17 @@ def analyze_flexure_trends(
         uncertainty_df = len(batch_levels) - 1
         batch_uncertainty = "estimated with print-batch clustered CR1 covariance"
     else:
+        if np.any(leverage >= 1.0 - 1e-10):
+            raise ValueError(
+                "HC3 intervals are undefined for a specimen with unit leverage; "
+                "add replicated conditions or remove the unsupported adjustment"
+            )
+        adjusted = residual / (1.0 - leverage)
         meat = X.T @ (X * (adjusted**2)[:, None])
         covariance = bread @ meat @ bread
         uncertainty_method = "HC3 heteroskedasticity-robust; t intervals with residual df"
         uncertainty_df = df
-        batch_uncertainty = "not estimated; fewer than 10 independent print batches"
+        batch_uncertainty = "not estimated; fewer than 10 complete known print batches"
     standard_errors = np.sqrt(np.maximum(np.diag(covariance), 0.0))
     critical = float(student_t.ppf(0.975, uncertainty_df))
     terms = [
@@ -384,11 +655,12 @@ def analyze_flexure_trends(
     condition_number = float(np.linalg.cond(X))
     warnings = [
         "Exploratory association model; interaction coefficients are not causal "
-        "effects unless the campaign design supports that interpretation."
+        "effects unless the campaign design supports that interpretation.",
+        *cohort_warnings,
     ]
-    if len(batch_levels) < 10:
+    if len(modeled_batches) < 10:
         warnings.append(
-            f"Only {len(batch_levels)} independent print batches are represented; "
+            f"{len(batch_levels)} known print-batch IDs are represented; "
             "intervals use HC3 specimen-level uncertainty and do not estimate "
             "batch-to-batch variation."
         )
@@ -396,91 +668,129 @@ def analyze_flexure_trends(
         warnings.append(
             "The design matrix is poorly conditioned; inspect factor scaling and confounding."
         )
-    focal_values = np.asarray([row[request.focal_factor] for row in included], dtype=float)
-    moderator_values = np.asarray([row[request.moderator_factor] for row in included], dtype=float)
-    focal_grid = np.linspace(
-        float(focal_values.min()), float(focal_values.max()), request.grid_points
+    reference_rows, reference_values, numeric_covariates = _reference_stratum(
+        included, request, modeled_batches
     )
-    moderator_grid = np.linspace(
-        float(moderator_values.min()), float(moderator_values.max()), request.grid_points
+    focal_name, moderator_name = request.focal_factor, request.moderator_factor
+    support = _support(reference_rows, [focal_name, moderator_name, *numeric_covariates])
+    fixed = [reference_values[key] for key in numeric_covariates]
+    focal_values = sorted({float(row[focal_name]) for row in reference_rows})
+    moderator_values = sorted({float(row[moderator_name]) for row in reference_rows})
+    focal_grid = (
+        focal_values
+        if focal_name in COUNT_FACTORS
+        else np.linspace(focal_values[0], focal_values[-1], request.grid_points)
     )
-    points = np.column_stack((focal_values, moderator_values))
-    if np.linalg.matrix_rank(points - points.mean(axis=0)) != 2:
-        raise ValueError("the two requested factors do not span a two-dimensional design")
-    try:
-        support_hull = Delaunay(points)
-    except QhullError as error:
-        raise ValueError(
-            "the selected factors do not define a usable common-support region"
-        ) from error
-    reference_batch = Counter(str(row["print_run_id"]) for row in included).most_common(1)[0][0]
+    moderator_grid = (
+        moderator_values
+        if moderator_name in COUNT_FACTORS
+        else np.linspace(moderator_values[0], moderator_values[-1], request.grid_points)
+    )
+    observed = Counter((row[focal_name], row[moderator_name]) for row in included)
+    reference_ids = {row["run_id"] for row in reference_rows}
+    observed_reference = Counter((row[focal_name], row[moderator_name]) for row in reference_rows)
+    observed_cells = [
+        {
+            "focal_value": focal,
+            "moderator_value": moderator,
+            "specimen_count": count,
+            "reference_specimen_count": observed_reference[focal, moderator],
+            "in_reference_stratum": (focal, moderator) in observed_reference,
+        }
+        for (focal, moderator), count in sorted(observed.items())
+    ]
     prediction_grid = []
-    for moderator in moderator_grid:
-        for focal in focal_grid:
-            point = np.asarray([[focal, moderator]])
-            if int(support_hull.find_simplex(point)[0]) < 0:
-                continue
-            row = _row_for_grid(
-                float(focal), float(moderator), request, included, encoding, batch_levels
-            )
-            row["print_run_id"] = reference_batch
-            vector = _grid_vector(row, request, term_names, encoding, batch_levels)
-            estimate = float(vector @ beta)
-            variance = float(vector @ covariance @ vector)
-            error = math.sqrt(max(variance, 0.0))
-            prediction_grid.append(
-                {
-                    request.focal_factor: float(focal),
-                    request.moderator_factor: float(moderator),
-                    "predicted_geometric_mean": math.exp(estimate),
-                    "ci_low": math.exp(estimate - critical * error),
-                    "ci_high": math.exp(estimate + critical * error),
-                    "unit": OUTCOME_UNITS[request.outcome],
-                }
-            )
-    conditional_effects = []
-    focal_scale = encoding["scales"][request.focal_factor]
-    moderator_center = encoding["centers"][request.moderator_factor]
-    moderator_scale = encoding["scales"][request.moderator_factor]
-    focal_center = (
-        float(focal_values.min()) + float(focal_values.max()) - request.effect_step
-    ) / 2.0
-    effect_z = request.effect_step / focal_scale
-    if focal_center < float(focal_values.min()) or focal_center + request.effect_step > float(
-        focal_values.max()
-    ):
-        raise ValueError("the declared focal-factor step exceeds the observed factor range")
-    for moderator in moderator_grid:
-        # Evaluate the finite contrast across exactly the declared step.
-        support_points = np.asarray(
-            [
-                [focal_center, float(moderator)],
-                [focal_center + request.effect_step, float(moderator)],
-            ]
-        )
-        if (support_hull.find_simplex(support_points) < 0).any():
+    grid_cells = (
+        sorted(observed_reference)
+        if focal_name in COUNT_FACTORS and moderator_name in COUNT_FACTORS
+        else [(focal, moderator) for moderator in moderator_grid for focal in focal_grid]
+    )
+    for focal, moderator in grid_cells:
+        kind = support([focal, moderator, *fixed])
+        if kind is None:
             continue
-        row = _row_for_grid(
-            float(focal_center), float(moderator), request, included, encoding, batch_levels
+        row = {**reference_values, focal_name: float(focal), moderator_name: float(moderator)}
+        vector = _grid_vector(row, request, term_names, encoding, modeled_batches)
+        estimate = float(vector @ beta)
+        variance = float(vector @ covariance @ vector)
+        error = math.sqrt(max(variance, 0.0))
+        prediction_grid.append(
+            {
+                focal_name: float(focal),
+                moderator_name: float(moderator),
+                "predicted_geometric_mean": math.exp(estimate),
+                "ci_low": math.exp(estimate - critical * error),
+                "ci_high": math.exp(estimate + critical * error),
+                "unit": OUTCOME_UNITS[request.outcome],
+                "reference_factor_cell_count": observed_reference[focal, moderator],
+                "observed_specimen_count": (
+                    sum(
+                        all(
+                            math.isclose(item[key], value, rel_tol=1e-8, abs_tol=1e-10)
+                            for key, value in zip(
+                                (focal_name, moderator_name, *numeric_covariates),
+                                (focal, moderator, *fixed),
+                                strict=True,
+                            )
+                        )
+                        for item in reference_rows
+                    )
+                    if kind == "observed"
+                    else 0
+                ),
+                "support_kind": kind,
+            }
         )
-        row["print_run_id"] = reference_batch
-        vector = _grid_vector(row, request, term_names, encoding, batch_levels)
+    conditional_effects = []
+    focal_scale = encoding["scales"][focal_name]
+    moderator_center = encoding["centers"][moderator_name]
+    moderator_scale = encoding["scales"][moderator_name]
+    focal_center = (focal_values[0] + focal_values[-1] - request.effect_step) / 2.0
+    if request.effect_step > (focal_values[-1] - focal_values[0]) + 1e-10:
+        raise ValueError("the declared focal-factor step exceeds the reference factor range")
+    if focal_name in COUNT_FACTORS:
+        pairs = [
+            (lo, hi)
+            for lo in focal_values
+            for hi in focal_values
+            if math.isclose(hi - lo, request.effect_step, abs_tol=1e-10)
+        ]
+        if not pairs:
+            raise ValueError("the declared step must connect observed levels of the count factor")
+        focal_start, focal_end = min(pairs, key=lambda pair: abs(pair[0] - focal_center))
+    else:
+        focal_start, focal_end = focal_center, focal_center + request.effect_step
+    effect_z = request.effect_step / focal_scale
+    for moderator in moderator_grid:
+        kinds = [support([focal, moderator, *fixed]) for focal in (focal_start, focal_end)]
+        if None in kinds:
+            continue
         contrast = np.zeros(len(beta), dtype=float)
-        contrast[term_names.index(f"{request.focal_factor} [standardized]")] = effect_z
-        contrast[term_names.index(f"{request.focal_factor} × {request.moderator_factor}")] = (
+        contrast[term_names.index(f"{focal_name} [standardized]")] = effect_z
+        contrast[term_names.index(f"{focal_name} × {moderator_name}")] = (
             effect_z * (float(moderator) - moderator_center) / moderator_scale
         )
         log_effect = float(contrast @ beta)
         error = math.sqrt(max(float(contrast @ covariance @ contrast), 0.0))
-        conditional_effects.append(
-            {
-                "moderator_value": float(moderator),
-                "focal_step": request.effect_step,
-                "percent_change": 100.0 * (math.exp(log_effect) - 1.0),
-                "ci_low_percent": 100.0 * (math.exp(log_effect - critical * error) - 1.0),
-                "ci_high_percent": 100.0 * (math.exp(log_effect + critical * error) - 1.0),
-            }
-        )
+        result = {
+            "moderator_value": float(moderator),
+            "focal_step": request.effect_step,
+            "focal_start": float(focal_start),
+            "focal_end": float(focal_end),
+            "support_kind": "interpolated" if "interpolated" in kinds else "observed",
+            "percent_change": 100.0 * math.expm1(log_effect),
+            "ci_low_percent": 100.0 * math.expm1(log_effect - critical * error),
+            "ci_high_percent": 100.0 * math.expm1(log_effect + critical * error),
+        }
+        if mechanics_note and isinstance(
+            mechanics_note["focal_power_at_fixed_direct_outcome"], int
+        ):
+            power = mechanics_note["focal_power_at_fixed_direct_outcome"]
+            if focal_start > 0 and focal_end > 0:
+                result["mechanics_fixed_direct_change_percent"] = 100.0 * (
+                    (focal_end / focal_start) ** power - 1.0
+                )
+        conditional_effects.append(result)
     if not conditional_effects or not prediction_grid:
         raise ValueError(
             "the selected factor combinations do not provide common support "
@@ -508,6 +818,20 @@ def analyze_flexure_trends(
         "included_specimens": included,
         "excluded_runs": excluded,
         "terms": terms,
+        "mechanics_note": mechanics_note,
+        "reference_settings": {
+            "covariates": {key: reference_values[key] for key in request.covariates},
+            "print_batch_id": reference_values.get("print_run_id"),
+            "specimen_count": len(reference_rows),
+            "run_ids": sorted(reference_ids),
+            "support_policy": (
+                "Joint reference stratum of categorical and count adjustments and any batch "
+                "fixed effect. Interpolation is constrained to the numeric convex hull at "
+                "exact observed count levels and fixed reference covariates."
+            ),
+        },
+        "design_encoding": encoding,
+        "observed_cells": observed_cells,
         "fit": {
             "r_squared_log_scale": r_squared,
             "adjusted_r_squared_log_scale": (
@@ -523,7 +847,11 @@ def analyze_flexure_trends(
             "uncertainty_degrees_of_freedom": uncertainty_df,
             "prediction_interval_included": False,
             "batch_uncertainty": batch_uncertainty,
-            "print_batch_fixed_effects": request.include_print_batch_fixed_effects,
+            "print_batch_fixed_effects": (
+                request.include_print_batch_fixed_effects and len(modeled_batches) > 1
+            ),
+            "print_batch_fixed_effects_requested": request.include_print_batch_fixed_effects,
+            "unknown_print_batch_specimen_count": batch_unknown,
             "prediction_grid_point_count": len(prediction_grid),
         },
         "conditional_effects": conditional_effects,

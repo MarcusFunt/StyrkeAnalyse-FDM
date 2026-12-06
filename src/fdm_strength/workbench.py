@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterator
+from datetime import datetime
 
 from fdm_strength.flexure import _normalise, validate_flexure_parameters
 from fdm_strength.flexure_campaign import STRATUM, summarize_flexure
@@ -13,6 +14,7 @@ from fdm_strength.runner_service import (
     RunSubmission,
     _decode_input,
     _validate_formal_image,
+    _validate_stage_operation,
 )
 from fdm_strength.stage_contract import StageContract
 from fdm_strength.stage_registry import STAGES, stage_for_operation
@@ -80,16 +82,22 @@ def capabilities(service: RunService) -> dict:
     operations = {}
     for stage in STAGES.values():
         try:
-            _validate_formal_image(service.executor.inspect_image(stage.image_reference))
+            image = service.executor.inspect_image(stage.image_reference)
+            _validate_formal_image(image)
         except Exception:
-            status = {
-                "ready": False,
-                "detail": f"Start Docker and check the {stage.stage_id} image.",
-            }
-        else:
-            status = {"ready": True, "detail": stage.stage_id}
+            for operation in stage.operations:
+                operations[operation] = {
+                    "ready": False,
+                    "detail": f"Start Docker and check the {stage.stage_id} image.",
+                }
+            continue
         for operation in stage.operations:
-            operations[operation] = status
+            try:
+                _validate_stage_operation(image, operation)
+            except ValueError as error:
+                operations[operation] = {"ready": False, "detail": str(error)}
+            else:
+                operations[operation] = {"ready": True, "detail": stage.stage_id}
     return {"status": "ok", "operations": operations}
 
 
@@ -234,6 +242,7 @@ def _catalog_run_summary(service: RunService, run) -> dict:
         "study_id": parameters.get("study_id") or parameters.get("campaign_id"),
         "group_id": parameters.get("group_id") or parameters.get("configuration_id"),
         "specimen_id": parameters.get("specimen_id"),
+        "title": parameters.get("title"),
         "material_form": material_form,
         "cohort": material_form,
         "evidence_type": parameters.get("evidence_type"),
@@ -248,58 +257,115 @@ def _catalog_run_summary(service: RunService, run) -> dict:
     }
 
 
-def list_catalog_runs(service: RunService, *, query: str, operation: str, offset: int) -> dict:
-    needle = query.casefold()
-    runs = sorted(
-        _records(service.runs),
-        key=lambda run: (run.created_at, run.id),
-        reverse=True,
-    )
+def _catalog_cursor(before: str, offset: int) -> tuple[datetime, str] | None:
+    if not before:
+        return None
+    if offset:
+        raise ValueError("use a catalogue cursor or an offset, not both")
+    stamp, separator, record_id = before.partition("|")
+    if len(before) > 85 or not separator or not UUID.fullmatch(record_id):
+        raise ValueError("invalid catalogue cursor")
+    try:
+        when = datetime.fromisoformat(stamp)
+    except ValueError as error:
+        raise ValueError("invalid catalogue cursor") from error
+    if when.utcoffset() is None:
+        raise ValueError("invalid catalogue cursor")
+    return when, record_id
+
+
+def _catalog_page(
+    records, *, page_key: str, offset: int, before: str, operation: str, status: str, meets
+) -> dict:
+    boundary = _catalog_cursor(before, offset)
+    ordered = sorted(records, key=lambda record: (record.created_at, record.id), reverse=True)
     results: list[dict] = []
     skipped = 0
-    for run in runs:
-        if operation and run.operation != operation:
+    cursor = None
+    for record in ordered:
+        if boundary is not None and (record.created_at, record.id) >= boundary:
             continue
-        summary = _catalog_run_summary(service, run)
-        if needle and not any(needle in str(value).casefold() for value in summary.values()):
+        if (operation and record.operation != operation) or (status and record.status != status):
+            continue
+        summary = meets(record)
+        if summary is None:
             continue
         if skipped < offset:
             skipped += 1
             continue
+        if len(results) == 40:
+            return {page_key: results, "next_offset": offset + 40, "next_cursor": cursor}
         results.append(summary)
-        if len(results) > 40:
-            break
-    return {
-        "runs": results[:40],
-        "next_offset": offset + 40 if len(results) > 40 else None,
+        cursor = f"{record.created_at.isoformat()}|{record.id}"
+    return {page_key: results, "next_offset": None, "next_cursor": None}
+
+
+def list_catalog_runs(
+    service: RunService,
+    *,
+    query: str,
+    operation: str,
+    offset: int = 0,
+    before: str = "",
+    status: str = "",
+    source_origin: str = "",
+    material_form: str = "",
+    evidence_type: str = "",
+    campaign_id: str = "",
+) -> dict:
+    needle = query.casefold()
+    cohort = {
+        "source_origin": source_origin,
+        "material_form": material_form,
+        "evidence_type": evidence_type,
+        "campaign_id": campaign_id,
     }
 
+    def matching_summary(run) -> dict | None:
+        summary = _catalog_run_summary(service, run)
+        if any(value and summary.get(key) != value for key, value in cohort.items()):
+            return None
+        if needle and not any(needle in str(value).casefold() for value in summary.values()):
+            return None
+        return summary
 
-def list_catalog_jobs(service: RunService, *, query: str, operation: str, offset: int) -> dict:
-    needle = query.casefold()
-    jobs = sorted(
-        _records(service.jobs),
-        key=lambda job: (job.created_at, job.id),
-        reverse=True,
+    return _catalog_page(
+        _records(service.runs),
+        page_key="runs",
+        offset=offset,
+        before=before,
+        operation=operation,
+        status=status,
+        meets=matching_summary,
     )
-    results = []
-    skipped = 0
-    for job in jobs:
-        if operation and job.operation != operation:
-            continue
+
+
+def list_catalog_jobs(
+    service: RunService,
+    *,
+    query: str,
+    operation: str,
+    offset: int = 0,
+    before: str = "",
+    status: str = "",
+) -> dict:
+    needle = query.casefold()
+
+    def matching_summary(job) -> dict | None:
         summary = job.model_dump(mode="json")
         if needle and not any(needle in str(value).casefold() for value in summary.values()):
-            continue
-        if skipped < offset:
-            skipped += 1
-            continue
-        results.append(summary)
-        if len(results) > 40:
-            break
-    return {
-        "jobs": results[:40],
-        "next_offset": offset + 40 if len(results) > 40 else None,
-    }
+            return None
+        return summary
+
+    return _catalog_page(
+        _records(service.jobs),
+        page_key="jobs",
+        offset=offset,
+        before=before,
+        operation=operation,
+        status=status,
+        meets=matching_summary,
+    )
 
 
 def compare_flexure_runs(service: RunService, payload: dict) -> dict:

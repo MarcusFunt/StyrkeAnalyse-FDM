@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchJson } from "./lib/runnerClient";
-import { ConditionalEffectChart, ResponseSurfaceChart, factorLabel, type TrendResult } from "./FlexureTrends";
+import { TrendReportView, type TrendResult } from "./FlexureTrends";
 import "./DataBrowser.css";
 
 type Tab = "runs" | "studies" | "attempts";
-type StatusFilter = string;
+type Cohort = { source_origin: string; material_form: string; evidence_type: string; campaign_id: string };
+const EMPTY_COHORT: Cohort = { source_origin: "", material_form: "", evidence_type: "", campaign_id: "" };
 
 type CatalogRun = {
   id: string;
@@ -15,6 +16,7 @@ type CatalogRun = {
   campaign_id?: string | null;
   study_id?: string | null;
   specimen_id?: string | null;
+  title?: string | null;
   material_form?: string | null;
   evidence_type?: string | null;
   cohort?: string | null;
@@ -78,8 +80,8 @@ type RunEnvelope = {
   error?: string;
 };
 
-type RunList = { runs: CatalogRun[]; next_offset: number | null };
-type JobList = { jobs: CatalogJob[]; next_offset: number | null };
+type RunList = { runs: CatalogRun[]; next_cursor: string | null };
+type JobList = { jobs: CatalogJob[]; next_cursor: string | null };
 
 const OPERATION_OPTIONS = [
   ["", "All operations"],
@@ -89,23 +91,32 @@ const OPERATION_OPTIONS = [
   ["tensile", "Tensile specimen"],
   ["fdm-l2-isotropic", "Isotropic FEM"],
 ] as const;
-const STATUS_OPTIONS: Array<[StatusFilter, string]> = [
-  ["all", "Any status"],
+const STATUS_OPTIONS: Array<[string, string]> = [
+  ["", "Any status"],
   ["succeeded", "Succeeded"],
   ["failed", "Failed"],
   ["queued", "Queued"],
   ["running", "Running"],
   ["cancelled", "Cancelled"],
 ];
+const TABS: Array<[Tab, string]> = [["runs", "Analysis runs"], ["studies", "Saved studies"], ["attempts", "Attempts"]];
+const COHORT_FIELDS: Array<[Exclude<keyof Cohort, "campaign_id">, string, string, Array<[string, string]>]> = [
+  ["source_origin", "Cohort origin", "Any origin", [
+    ["laboratory", "Laboratory"], ["published", "Published"], ["synthetic", "Synthetic"],
+  ]],
+  ["material_form", "Material / structure form", "Any material form", [
+    ["solid_fdm", "Solid FDM"], ["modified_pla", "Modified PLA"], ["injection_moulded", "Injection moulded"],
+    ["lattice", "Lattice"], ["other", "Other"], ["unknown", "Unclassified"],
+  ]],
+  ["evidence_type", "Evidence type", "Any evidence type", [
+    ["raw_measurement", "Raw measurement"], ["digitized_trace", "Digitized specimen trace"],
+  ]],
+];
 
 function formatDate(value?: string | null): string {
   if (!value) return "Date unavailable";
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
-}
-
-function formatNumber(value: number): string {
-  return Number.isFinite(value) ? value.toLocaleString("en-GB", { maximumSignificantDigits: 4 }) : "—";
 }
 
 function formatSize(bytes: number): string {
@@ -126,24 +137,50 @@ function isTrendResult(value: unknown): value is TrendResult {
     Array.isArray((value as { prediction_grid?: unknown }).prediction_grid);
 }
 
-function responseQuery(query: string, operation: string, offset: number): string {
-  const params = new URLSearchParams({ q: query, offset: String(offset) });
+function responseQuery(query: string, operation: string, status: string, cursor: string, cohort?: Cohort): string {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
   if (operation) params.set("operation", operation);
+  if (status) params.set("status", status);
+  if (cursor) params.set("before", cursor);
+  for (const [field, value] of Object.entries(cohort ?? {})) {
+    if (value) params.set(field, value);
+  }
   return params.toString();
 }
 
-function artifactReferences(run: RunDetail): Array<{ name: string; artifact: ArtifactReference }> {
-  const all: Array<{ name: string; artifact?: ArtifactReference | null }> = [
+function artifactExtension(mediaType: string): string {
+  const type = mediaType.split(";")[0].trim().toLowerCase();
+  if (type === "application/json" || type.endsWith("+json")) return ".json";
+  if (type === "text/csv") return ".csv";
+  if (type === "text/tab-separated-values") return ".tsv";
+  if (type === "text/plain") return ".txt";
+  if (type === "application/vnd.gmsh.msh") return ".msh";
+  if (type === "application/vnd.xdmf+xml") return ".xdmf";
+  if (type === "application/x-hdf5") return ".h5";
+  return ".bin";
+}
+
+function artifactReferences(run: RunDetail, sourceFilename?: string | null): Array<{ name: string; filename: string; artifact: ArtifactReference }> {
+  const all: Array<{ name: string; artifact?: ArtifactReference | null; nativeName?: string | null }> = [
     { name: "Run specification", artifact: run.spec_artifact },
-    ...(run.input_artifacts ?? []).map((artifact, index) => ({ name: `Input ${index + 1}`, artifact })),
-    ...(run.output_artifacts ?? []).map((artifact, index) => ({ name: `Output ${index + 1}`, artifact })),
     { name: "Result", artifact: run.result_artifact },
+    ...(run.input_artifacts ?? []).map((artifact, index) => ({
+      name: index === 0 && sourceFilename ? "Original input" : `Input ${index + 1}`,
+      artifact,
+      nativeName: index === 0 ? sourceFilename : null,
+    })),
+    ...(run.output_artifacts ?? []).map((artifact, index) => ({ name: `Output ${index + 1}`, artifact })),
   ];
   const seen = new Set<string>();
-  return all.flatMap(({ name, artifact }) => {
+  return all.flatMap(({ name, artifact, nativeName }) => {
     if (!artifact || seen.has(artifact.sha256)) return [];
     seen.add(artifact.sha256);
-    return [{ name, artifact }];
+    // Keep an original TXT/CSV/TSV/JSON basename when the source has one.
+    const basename = nativeName?.split(/[/\\]/).pop();
+    const safeBasename = basename && /^[a-z0-9 _().,+-]+\.(csv|tsv|txt|json)$/i.test(basename) ? basename : null;
+    const filename = safeBasename ?? `${name.toLowerCase().replaceAll(" ", "-")}-${artifact.sha256.slice(0, 8)}${artifactExtension(artifact.media_type)}`;
+    return [{ name, filename, artifact }];
   });
 }
 
@@ -162,43 +199,60 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
   const [operation, setOperation] = useState("");
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const [offset, setOffset] = useState(0);
-  const [previousOffsets, setPreviousOffsets] = useState<number[]>([]);
+  const [status, setStatus] = useState("");
+  const [cohort, setCohort] = useState<Cohort>(EMPTY_COHORT);
+  const [campaignInput, setCampaignInput] = useState("");
+  const [cursor, setCursor] = useState("");
+  const [previousCursors, setPreviousCursors] = useState<string[]>([]);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [runs, setRuns] = useState<CatalogRun[]>([]);
   const [jobs, setJobs] = useState<CatalogJob[]>([]);
   const [studies, setStudies] = useState<SavedStudy[]>([]);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [selectedRunId, setSelectedRunId] = useState("");
-  const [detail, setDetail] = useState<RunEnvelope | null>(null);
-  const [detailError, setDetailError] = useState("");
-  const [detailBusy, setDetailBusy] = useState(false);
+  const [visiblePageKey, setVisiblePageKey] = useState("");
+  const pageKey = JSON.stringify([tab, query, operation, status, cohort, cursor, refreshVersion]);
+  const pageLoading = busy || (tab !== "studies" && visiblePageKey !== pageKey);
+  const [detailState, setDetailState] = useState<{ id: string; payload?: RunEnvelope; error?: string } | null>(null);
+  const launcher = useRef<HTMLElement | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const catalogueHeading = useRef<HTMLHeadingElement>(null);
+
+  function resetPage() {
+    setCursor("");
+    setPreviousCursors([]);
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setQuery(queryInput.trim());
-      setOffset(0);
-      setPreviousOffsets([]);
-    }, queryInput ? 250 : 0);
+      setCohort((current) => ({ ...current, campaign_id: campaignInput.trim() }));
+      resetPage();
+    }, queryInput || campaignInput ? 250 : 0);
     return () => window.clearTimeout(timer);
-  }, [queryInput]);
+  }, [queryInput, campaignInput]);
+
+  useLayoutEffect(() => {
+    if (selectedRunId) closeButton.current?.focus();
+  }, [selectedRunId]);
 
   useEffect(() => {
-    if (!selectedRunId) {
-      setDetail(null);
-      setDetailError("");
-      return;
-    }
+    if (!selectedRunId) return;
     const controller = new AbortController();
-    setDetailBusy(true);
-    setDetailError("");
-    fetchJson<RunEnvelope>(`/api/runs/${encodeURIComponent(selectedRunId)}`, "Could not load the saved analysis.", { signal: controller.signal })
-      .then(setDetail)
-      .catch((cause) => { if (!controller.signal.aborted) setDetailError(cause.message); })
-      .finally(() => { if (!controller.signal.aborted) setDetailBusy(false); });
+    setDetailState(null);
+    const id = selectedRunId;
+    fetchJson<RunEnvelope>(`/api/runs/${encodeURIComponent(id)}`, "Could not load the saved analysis.", { signal: controller.signal })
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        if (payload.run?.id !== id) {
+          setDetailState({ id, error: "The server returned a different analysis record." });
+          return;
+        }
+        setDetailState({ id, payload });
+      })
+      .catch((cause) => { if (!controller.signal.aborted) setDetailState({ id, error: cause.message }); });
     return () => controller.abort();
   }, [selectedRunId, refreshVersion]);
 
@@ -209,21 +263,27 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
     setBusy(true);
     const endpoint = tab === "runs" ? "/api/catalog/runs" : "/api/catalog/jobs";
     const fallback = tab === "runs" ? "Could not load analysis runs." : "Could not load analysis attempts.";
-    const request = endpoint + "?" + responseQuery(query, operation, offset);
+    const request = endpoint + "?" + responseQuery(query, operation, status, cursor, tab === "runs" ? cohort : undefined);
     const loadPage = tab === "runs"
       ? fetchJson<RunList>(request, fallback, { signal: controller.signal }).then((payload) => {
+        if (controller.signal.aborted) return;
         setRuns(payload.runs ?? []);
-        setNextOffset(typeof payload.next_offset === "number" ? payload.next_offset : null);
+        setNextCursor(typeof payload.next_cursor === "string" ? payload.next_cursor : null);
       })
       : fetchJson<JobList>(request, fallback, { signal: controller.signal }).then((payload) => {
+        if (controller.signal.aborted) return;
         setJobs(payload.jobs ?? []);
-        setNextOffset(typeof payload.next_offset === "number" ? payload.next_offset : null);
+        setNextCursor(typeof payload.next_cursor === "string" ? payload.next_cursor : null);
       });
     loadPage
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); })
-      .finally(() => { if (!controller.signal.aborted) setBusy(false); });
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        setVisiblePageKey(pageKey);
+        setBusy(false);
+      });
     return () => controller.abort();
-  }, [tab, query, operation, offset, refreshVersion]);
+  }, [tab, query, operation, status, cohort, cursor, refreshVersion, pageKey]);
 
   useEffect(() => {
     if (tab !== "studies") return;
@@ -231,7 +291,7 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
     setBusy(true);
     setError("");
     fetchJson<{ studies: SavedStudy[] }>("/api/studies", "Could not load saved studies.", { signal: controller.signal })
-      .then((payload) => setStudies(payload.studies ?? []))
+      .then((payload) => { if (!controller.signal.aborted) setStudies(payload.studies ?? []); })
       .catch((cause) => { if (!controller.signal.aborted) setError(cause.message); })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
@@ -243,21 +303,12 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
   for (const value of [...runs.map((run) => run.operation), ...jobs.map((job) => job.operation)]) {
     if (value && !operationOptions.some(([known]) => known === value)) operationOptions.push([value, value]);
   }
-  const statusOptions: Array<[string, string]> = [...STATUS_OPTIONS];
-  for (const value of [...runs.map((run) => run.status), ...jobs.map((job) => job.status)]) {
-    if (value && !statusOptions.some(([known]) => known === value)) statusOptions.push([value, statusLabel(value)]);
-  }
-
+  const currentDetail = detailState?.id === selectedRunId ? detailState : null;
+  const detail = currentDetail?.payload;
+  const detailError = currentDetail?.error;
+  const detailBusy = Boolean(selectedRunId && !currentDetail);
   const trendReport = isTrendResult(detail?.result) ? detail.result : null;
 
-  const filteredRuns = useMemo(
-    () => status === "all" ? runs : runs.filter((run) => run.status === status),
-    [runs, status],
-  );
-  const filteredJobs = useMemo(
-    () => status === "all" ? jobs : jobs.filter((job) => job.status === status),
-    [jobs, status],
-  );
   const filteredStudies = useMemo(() => {
     const needle = query.toLocaleLowerCase();
     return studies.filter((study) => !needle || [
@@ -267,45 +318,73 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
 
   function changeTab(next: Tab) {
     setTab(next);
-    setOffset(0);
-    setPreviousOffsets([]);
-    setStatus("all");
+    resetPage();
+    setStatus("");
     setOperation("");
+    setCohort(EMPTY_COHORT);
+    setCampaignInput("");
     setError("");
+  }
+
+  function showDetails(id: string) {
+    if (id === selectedRunId) return;
+    if (!selectedRunId && document.activeElement instanceof HTMLElement) {
+      launcher.current = document.activeElement;
+    }
+    setDetailState(null);
+    setSelectedRunId(id);
+  }
+
+  function closeDetails() {
+    setSelectedRunId("");
+    setDetailState(null);
+    requestAnimationFrame(() => {
+      if (launcher.current?.isConnected) launcher.current.focus();
+      else catalogueHeading.current?.focus();
+      launcher.current = null;
+    });
   }
 
   function openRun(runId: string, operationName: string): void {
     if (operationName === "flexural" || operationName === "fdm-l2-isotropic") {
       onOpenRun(runId, operationName);
     } else {
-      setSelectedRunId(runId);
+      showDetails(runId);
     }
   }
 
   return <section className="panel data-browser" aria-labelledby="data-browser-heading">
     <div className="db-heading">
       <div>
-        <h2 id="data-browser-heading">Analysis catalogue</h2>
+        <h2 id="data-browser-heading" ref={catalogueHeading} tabIndex={-1}>Analysis catalogue</h2>
         <p>Find saved specimen runs, trend analyses, study workspaces and execution attempts.</p>
       </div>
-      <button className="button button-secondary" onClick={() => setRefreshVersion((value) => value + 1)}>Refresh catalogue</button>
+      <button className="button button-secondary" onClick={() => { resetPage(); setRefreshVersion((value) => value + 1); }}>Refresh catalogue</button>
     </div>
 
     <div className="db-tabs" role="tablist" aria-label="Analysis catalogue">
-      {([
-        ["runs", "Analysis runs"],
-        ["studies", "Saved studies"],
-        ["attempts", "Attempts"],
-      ] as Array<[Tab, string]>).map(([id, label]) =>
+      {TABS.map(([id, label], index) =>
         <button key={id} type="button" role="tab" aria-selected={tab === id}
-          aria-controls={`db-panel-${id}`} id={`db-tab-${id}`}
-          className={tab === id ? "db-tab active" : "db-tab"} onClick={() => changeTab(id)}>
+          aria-controls={tab === id ? `db-panel-${id}` : undefined} id={`db-tab-${id}`}
+          tabIndex={tab === id ? 0 : -1}
+          className={tab === id ? "db-tab active" : "db-tab"} onClick={() => changeTab(id)}
+          onKeyDown={(event) => {
+            const count = TABS.length;
+            const next = event.key === "ArrowRight" ? (index + 1) % count
+              : event.key === "ArrowLeft" ? (index + count - 1) % count
+                : event.key === "Home" ? 0 : event.key === "End" ? count - 1 : -1;
+            if (next === -1) return;
+            event.preventDefault();
+            const nextId = TABS[next][0];
+            changeTab(nextId);
+            document.getElementById(`db-tab-${nextId}`)?.focus();
+          }}>
           {label}
         </button>,
       )}
     </div>
 
-    <div className="db-controls">
+    <div className={tab === "runs" ? "db-controls db-cohort-controls" : "db-controls"}>
       <label className="field">
         <span>Search this catalogue</span>
         <input type="search" value={queryInput} onChange={(event) => setQueryInput(event.target.value)}
@@ -314,50 +393,67 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
       {tab !== "studies" && <>
         <label className="field">
           <span>Analysis operation</span>
-          <select value={operation} onChange={(event) => { setOperation(event.target.value); setOffset(0); setPreviousOffsets([]); }}>
+          <select value={operation} onChange={(event) => { setOperation(event.target.value); resetPage(); }}>
             {operationOptions.map(([value, label]) => <option key={value || "all"} value={value}>{label}</option>)}
           </select>
         </label>
         <label className="field">
           <span>Status</span>
-          <select value={status} onChange={(event) => { setStatus(event.target.value as StatusFilter); setOffset(0); setPreviousOffsets([]); }}>
-            {statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          <select aria-label="Status" value={status} onChange={(event) => { setStatus(event.target.value); resetPage(); }}>
+            {STATUS_OPTIONS.filter(([value]) => tab === "attempts" || ["", "succeeded", "failed"].includes(value))
+              .map(([value, label]) => <option key={value || "any"} value={value}>{label}</option>)}
           </select>
+        </label>
+      </>}
+      {tab === "runs" && <>
+        {COHORT_FIELDS.map(([key, label, any, options]) => <label className="field" key={key}>
+          <span>{label}</span>
+          <select aria-label={label} value={cohort[key]} onChange={(event) => {
+            setCohort((current) => ({ ...current, [key]: event.target.value }));
+            resetPage();
+          }}>
+            <option value="">{any}</option>
+            {options.map(([value, name]) => <option value={value} key={value}>{name}</option>)}
+          </select>
+        </label>)}
+        <label className="field">
+          <span>Exact campaign ID</span>
+          <input type="search" maxLength={256} placeholder="Case-sensitive ID" value={campaignInput} onChange={(event) => setCampaignInput(event.target.value)} />
         </label>
       </>}
     </div>
 
     {error && <p className="db-alert" role="alert">{error}</p>}
-    {busy && !error && <p className="db-loading" role="status">Loading catalogue…</p>}
+    {pageLoading && !error && <p className="db-loading" role="status">Loading catalogue…</p>}
 
     <div id={`db-panel-${tab}`} role="tabpanel" aria-labelledby={`db-tab-${tab}`}>
-      {tab === "runs" && !busy && !error && <>
+      {tab === "runs" && !pageLoading && !error && <>
         <div className="db-results-caption">
-          <span>{filteredRuns.length} run{filteredRuns.length === 1 ? "" : "s"} on this page</span>
+          <span>{runs.length} run{runs.length === 1 ? "" : "s"} on this page</span>
           <span>Trend analyses are saved as immutable runs with links to their source specimens.</span>
         </div>
-        {filteredRuns.length ? <div className="db-table-wrap" role="region" aria-label="Analysis runs" tabIndex={0}>
+        {runs.length ? <div className="db-table-wrap" role="region" aria-label="Analysis runs" tabIndex={0}>
           <table className="db-table">
             <thead><tr>
               <th scope="col">Created</th><th scope="col">Analysis / sample</th><th scope="col">Campaign / cohort</th>
               <th scope="col">Origin</th><th scope="col">Status</th><th scope="col">Open</th>
             </tr></thead>
-            <tbody>{filteredRuns.map((run) => <tr key={run.id} className={selectedRunId === run.id ? "selected" : undefined}>
+            <tbody>{runs.map((run) => <tr key={run.id} className={selectedRunId === run.id ? "selected" : undefined}>
               <td>{formatDate(run.created_at)}</td>
-              <td><strong>{run.operation}</strong><small>{run.specimen_id || run.source_filename || run.id}</small></td>
+              <td><strong>{run.operation}</strong><small>{run.specimen_id || run.title || run.source_filename || run.id}</small></td>
               <td>{run.campaign_id || "—"}<small>{run.study_id || "Study not recorded"}</small><small>{run.material_form || run.cohort || "Cohort not set"} · {run.evidence_type || "Evidence type unknown"}</small></td>
               <td>{run.source_origin || "Not recorded"}</td>
               <td><span className={`db-status ${run.status}`}>{statusLabel(run.status)}</span></td>
               <td className="db-row-actions">
-                <button className="text-button" onClick={() => setSelectedRunId(run.id)}>Details</button>
+                <button className="text-button" onClick={() => showDetails(run.id)}>Details</button>
                 <button className="text-button" onClick={() => openRun(run.id, run.operation)}>Open</button>
               </td>
             </tr>)}</tbody>
           </table>
-        </div> : <p className="db-empty">No analysis runs match the current filters.</p>}
+        </div> : <p className="db-empty">{cursor ? "No analysis runs remain on this page. Refresh to see the latest results." : "No analysis runs match the current filters."}</p>}
       </>}
 
-      {tab === "studies" && !busy && !error && <>
+      {tab === "studies" && !pageLoading && !error && <>
         {filteredStudies.length ? <div className="db-table-wrap" role="region" aria-label="Saved studies" tabIndex={0}>
           <table className="db-table">
             <thead><tr><th scope="col">Study</th><th scope="col">Source file</th><th scope="col">Last analysis</th><th scope="col">Saved</th><th scope="col">Open</th></tr></thead>
@@ -372,11 +468,11 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
         </div> : <p className="db-empty">No saved studies match this search.</p>}
       </>}
 
-      {tab === "attempts" && !busy && !error && <>
-        {filteredJobs.length ? <div className="db-table-wrap" role="region" aria-label="Analysis attempts" tabIndex={0}>
+      {tab === "attempts" && !pageLoading && !error && <>
+        {jobs.length ? <div className="db-table-wrap" role="region" aria-label="Analysis attempts" tabIndex={0}>
           <table className="db-table">
             <thead><tr><th scope="col">Updated</th><th scope="col">Operation</th><th scope="col">Attempt ID</th><th scope="col">Status</th><th scope="col">Result</th></tr></thead>
-            <tbody>{filteredJobs.map((job) => <tr key={job.id}>
+            <tbody>{jobs.map((job) => <tr key={job.id}>
               <td>{formatDate(job.updated_at || job.created_at)}</td>
               <td>{job.operation}</td>
               <td><code>{job.id}</code>{job.error && <small className="db-error-text">{job.error}</small>}</td>
@@ -386,40 +482,40 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
                 : <span>Not yet saved</span>}</td>
             </tr>)}</tbody>
           </table>
-        </div> : <p className="db-empty">No attempts match the current filters.</p>}
+        </div> : <p className="db-empty">{cursor ? "No attempts remain on this page. Refresh to see the latest results." : "No attempts match the current filters."}</p>}
       </>}
     </div>
 
-    {tab !== "studies" && (previousOffsets.length > 0 || nextOffset !== null) && <div className="db-pagination">
-      <button className="button button-secondary" disabled={busy || previousOffsets.length === 0}
+    {tab !== "studies" && !error && (previousCursors.length > 0 || nextCursor !== null) && <div className="db-pagination">
+      <button className="button button-secondary" disabled={pageLoading || previousCursors.length === 0}
         onClick={() => {
-          const priorOffset = previousOffsets[previousOffsets.length - 1];
-          setOffset(priorOffset);
-          setPreviousOffsets((previous) => previous.slice(0, -1));
+          const priorCursor = previousCursors[previousCursors.length - 1];
+          setCursor(priorCursor);
+          setPreviousCursors((previous) => previous.slice(0, -1));
         }}>Previous page</button>
-      <span>Page {previousOffsets.length + 1}</span>
-      <button className="button button-secondary" disabled={busy || nextOffset === null}
+      <span>Page {previousCursors.length + 1}</span>
+      <button className="button button-secondary" disabled={pageLoading || nextCursor === null}
         onClick={() => {
-          if (nextOffset === null) return;
-          setPreviousOffsets((previous) => [...previous, offset]);
-          setOffset(nextOffset);
+          if (nextCursor === null) return;
+          setPreviousCursors((previous) => [...previous, cursor]);
+          setCursor(nextCursor);
         }}>Next page</button>
     </div>}
 
     {selectedRunId && <div className="db-detail-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) setSelectedRunId("");
+      if (event.target === event.currentTarget) closeDetails();
     }}>
       <section className="db-detail" role="dialog" aria-modal="true" aria-labelledby="db-detail-title"
         tabIndex={-1} onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.stopPropagation();
-            setSelectedRunId("");
+            closeDetails();
             return;
           }
           if (event.key !== "Tab") return;
-          const controls = event.currentTarget.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-          );
+          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), a[href], summary, input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          )).filter((control) => control.getClientRects().length > 0);
           if (!controls.length) {
             event.preventDefault();
             return;
@@ -436,7 +532,7 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
         }}>
         <div className="db-detail-heading">
           <div><h3 id="db-detail-title">Analysis details</h3><code>{selectedRunId}</code></div>
-          <button type="button" autoFocus className="button button-secondary" onClick={() => setSelectedRunId("")}>Close</button>
+          <button type="button" ref={closeButton} className="button button-secondary" onClick={closeDetails}>Close</button>
         </div>
         {detailBusy && <p role="status">Loading run record and results…</p>}
         {detailError && <p className="db-alert" role="alert">{detailError}</p>}
@@ -450,24 +546,21 @@ export default function DataBrowser({ onOpenStudy, onOpenRun }: {
           </dl>
           {detail.run.error && <p className="db-alert" role="alert">{detail.run.error}</p>}
           {trendReport && <section className="db-trend-preview">
-            <h4>Conditional response results</h4>
-            <p>{trendReport.specimen_count} specimens · {trendReport.print_batch_count} production batches · {trendReport.outcome} ({trendReport.unit})</p>
-            <p>Each effect is the estimated change per {formatNumber(trendReport.effect_step)} {factorLabel(trendReport.focal_factor)}, conditional on {factorLabel(trendReport.moderator_factor)}. These are association estimates, not causal effects.</p>
-            <ConditionalEffectChart result={trendReport} />
-            <ResponseSurfaceChart result={trendReport} />
+            <TrendReportView result={trendReport} runId={detail.run.id} historical />
           </section>}
           <div className="db-detail-actions">
-            <button className="button button-primary" onClick={() => openRun(selectedRunId, detail.run!.operation)}>Open analysis</button>
+            {["flexural", "fdm-l2-isotropic"].includes(detail.run.operation) &&
+              <button className="button button-primary" onClick={() => openRun(detail.run!.id, detail.run!.operation)}>Open analysis</button>}
             {detail.run.upstream_run_ids?.map((id) =>
-              <button key={id} className="text-button" onClick={() => { setSelectedRunId(id); }}>
+              <button key={id} className="text-button" onClick={() => showDetails(id)}>
                 Source run {id.slice(0, 8)}
               </button>)}
           </div>
           <h4>Artifacts</h4>
           <ul className="db-artifacts">
-            {artifactReferences(detail.run).map(({ name, artifact }) => <li key={artifact.sha256}>
+            {artifactReferences(detail.run, detail.source_filename).map(({ name, filename, artifact }) => <li key={artifact.sha256}>
               <span><strong>{name}</strong><small>{artifact.media_type} · {formatSize(artifact.size_bytes)}</small></span>
-              <a className="button button-secondary" href={`/api/artifacts/${artifact.sha256}`} download={`${name.toLowerCase().replaceAll(" ", "-")}-${artifact.sha256.slice(0, 8)}`}>
+              <a className="button button-secondary" href={`/api/artifacts/${artifact.sha256}`} download={filename}>
                 Download
               </a>
             </li>)}

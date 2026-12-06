@@ -24,6 +24,7 @@ NUMERIC_FACTORS = {
     "conditioning_relative_humidity_pct",
     "conditioning_duration_hours",
 }
+COUNT_FACTORS = {"wall_count", "top_layers", "bottom_layers"}
 CATEGORICAL_FACTORS = {
     "orientation",
     "profile",

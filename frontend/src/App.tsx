@@ -1336,6 +1336,8 @@ export default function App() {
               <FlexurePage key={draftScope} visible={page === "flexure"} library={Boolean(route.library)}
                 requestedRun={route.runId ?? ""} draftScope={draftScope} attachedIds={attachedFlexure}
                 apiReady={readiness.status("flexural") === "ready"} runnerDetail={readiness.detail("flexural")}
+                trendApiReady={readiness.status("flexure-trends") === "ready"}
+                trendRunnerDetail={readiness.detail("flexure-trends")}
                 openEditor={() => navigate({ page: "flexure" }, false)}
                 openLibrary={() => navigate({ page: "flexure", library: true }, false)}
                 openRun={(id) => navigate({ page: "flexure", runId: id }, false)}

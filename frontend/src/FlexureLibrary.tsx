@@ -154,10 +154,10 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
 }
 
 export default function FlexureLibrary({ attachedIds, open, detach, follow, replay, retry, busy, version,
-  apiReady, hash, base64, download }: {
+  apiReady, trendRunnerDetail, hash, base64, download }: {
   attachedIds: string[]; open: (id: string) => void; detach: (id: string) => void;
   follow: (id: string) => void; replay: (id: string) => void; retry: (id: string) => void;
-  busy: boolean; version: string; apiReady: boolean;
+  busy: boolean; version: string; apiReady: boolean; trendRunnerDetail: string;
   hash: (buffer: ArrayBuffer) => Promise<string>; base64: (buffer: ArrayBuffer) => string;
   download: (name: string, body: string, mime: string) => void;
 }) {
@@ -203,14 +203,16 @@ export default function FlexureLibrary({ attachedIds, open, detach, follow, repl
         </form>
       </details>
     </section>
-    {recent.value && <FlexureTrends
-      runs={recent.value.runs}
+    <FlexureTrends
+      runs={recent.value?.runs ?? []}
+      pageLoading={!recent.value && !recent.error}
       busy={busy}
       apiReady={apiReady}
+      runnerDetail={trendRunnerDetail}
       hash={hash}
       base64={base64}
       download={download}
-    />}
+    />
     <RunHistory operation="flexural" busy={busy} onOpen={open} onFollow={follow} onReplay={replay} onRetry={retry} refreshKey={version} />
   </section>;
 }

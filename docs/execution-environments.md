@@ -359,3 +359,20 @@ stage registry, and persistent asynchronous local job queue are implemented.
 The queue has one worker; after a runner restart, queued/running jobs fail closed
 rather than being silently resumed. Development environments still bind-mount
 source; formal solver Runs use baked images and a data-only mount.
+
+
+### Mixed-version rollout: conditional flexure trends
+
+The updated experimental-reduction image advertises the label
+`fdm.stage.flexure-trends=2`. The runner checks it separately for the new
+operation both in readiness and before formal execution. A valid older stage
+image without this label can still run existing reduction operations; it must
+not be presented as ready for conditional trends. Build the reduction image,
+runner and GUI from the same tested clean revision. Check the per-operation
+`/api/runner-status` response and run an isolated trend smoke test before
+switching a live instance. Never relabel an old image to mark it compatible.
+
+The branch's early trend previews predate contract 2. They remain readable as
+immutable historical records but should not be used as evidence under the new
+rules. Refit the original specimen cohort in the new stage for a new result;
+do not overwrite the old one.

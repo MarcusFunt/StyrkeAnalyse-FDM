@@ -14,7 +14,11 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"] }, testMatch: /gui\.spec\.ts/ },
+    {
+      name: "desktop-chromium",
+      use: { ...devices["Desktop Chrome"] },
+      testMatch: /(?:gui|trend-review|catalog-review)\.spec\.ts/,
+    },
     {
       name: "mobile-chromium",
       use: { ...devices["Pixel 7"] },

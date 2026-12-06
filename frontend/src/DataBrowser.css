@@ -92,6 +92,14 @@
   padding: 15px 0 12px;
 }
 
+.db-cohort-controls {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.db-cohort-controls .field:first-child {
+  grid-column: span 2;
+}
+
 .db-controls .field {
   display: grid;
   min-width: 0;

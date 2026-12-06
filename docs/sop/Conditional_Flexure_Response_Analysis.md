@@ -12,7 +12,7 @@ This is an exploratory within-cohort interaction model. It is not a study-level 
 
 The new runner operation is flexure-trends. It accepts completed, immutable flexural specimen Runs and links each result back to its source Run, raw input digest, reduced result digest, and processing ID.
 
-A model request selects one:
+A model request selects a cohort within one study/campaign:
 
 - data origin: laboratory, published, or synthetic;
 - campaign;
@@ -20,7 +20,9 @@ A model request selects one:
 - evidence class: raw measurement or digitized specimen trace;
 - outcome, focal factor, moderator, and any declared covariates.
 
-The backend independently checks each selected Run against that cohort. It excludes rows from a different cohort, rows whose outcome is ineligible, non-positive outcomes, and rows with missing or invalid selected factors. The same physical specimen may have only one primary reduction in one analysis.
+The backend independently checks each selected Run against that cohort. It excludes rows with ineligible/non-positive outcomes or incomplete modeled factors. It enforces unique specimen and stable record identities; real specimen Runs must also have distinct source hashes. A flexure Run currently represents one native specimen trace. A multi-specimen source needs an explicit, audited extraction with distinct source records before those traces can be modeled.
+
+For real data, record a known material grade, study, protocol/version, instrument, fixture and displacement method. Published data also need a known original citation/dataset and geometry basis. Incompatible values cannot become comparable by giving them the same campaign name. Test span, rate, orientation or comparable covariates may vary only where the model explicitly treats the variation; inspect warnings for unknown metadata and uncontrolled geometry. Record a study-level contrast elsewhere, not by pooling independent studies here.
 
 The existing flexure Run schema is the canonical interface. Dataset-agnostic means that the model does not name Harvard, Kaolin, A01, or A02 and can operate on any dataset normalized to this schema. It does not mean that arbitrary spreadsheet formats are parsed automatically. A source-specific importer must still map its raw file and study conventions into specimen Runs with explicit provenance.
 
@@ -37,18 +39,20 @@ $$
 \beta_3 (x_i^* z_i^*) + \gamma^T W_i^* + \delta_{b(i)} + \epsilon_i
 $$
 
-Numeric terms are centered and scaled for numerical stability. Categorical adjustment covariates use reference-level indicator columns. Production-batch fixed effects are optional and default on when the design can identify them. The entered outcome remains in its recorded units; logarithms are used for estimation.
+Numeric terms are centered and scaled for numerical stability. Categorical adjustment covariates use reference-level indicator columns. Production-batch fixed effects are optional and default on; the fit rejects a design that cannot identify them. The entered outcome remains in its recorded units; logarithms are used for estimation.
 
 The interaction is reported as a finite contrast: the estimated percent change in the outcome for the declared focal-factor step, evaluated across moderator values that are supported by the observed data. For depth 1 mm and infill 10 percentage points, the result answers that specific contrast within this fitted cohort.
 
-The interface also displays a fitted geometric-mean response surface over a small grid. Grid cells outside the convex hull of observed focal-factor and moderator-factor values are omitted. Missing covariates, exact unit mismatches, rank deficiency, inadequate residual degrees of freedom, insufficient specimen counts, and factors without variation stop the run with an actionable error.
+The interface also displays a fitted geometric-mean surface. It selects a joint observed combination of categorical adjustments (and a batch when fitting batch fixed effects). It then holds numeric adjustments at that reference stratum's means. A grid cell or contrast endpoint is shown only if it can be formed from the joint numeric support of that same stratum. Measured settings and in-support interpolation are labeled separately. Discrete factor levels are not presented as observed intermediate values. The saved results include the chosen reference, observed-cell counts, support class, scaling and the exact contrast interval. Complete cases can still identify a fitted association without proving causality or enough replication.
+
+The default outcome is observed peak force. For geometric predictors and derived responses, the result records the geometry-only change at fixed direct outcome where applicable. E.g. at fixed force, the nominal stress contains inverse depth squared; at fixed slope, apparent modulus contains inverse depth cubed. Start with directly measured/as-tested quantities, and only then compare with geometry-normalized readings.
 
 ## Uncertainty and interpretation
 
 The charts show 95% confidence intervals for fitted mean contrasts, not prediction intervals for future specimens.
 
 - With at least 10 independent production-batch IDs, uncertainty uses a CR1 cluster-robust covariance and t critical values with batch_count minus one degrees of freedom.
-- With fewer than 10 batches, uncertainty uses HC3 heteroskedasticity-robust specimen-level covariance and the result warns that between-batch uncertainty is not estimated.
+- With fewer than 10 batches, uncertainty uses HC3 heteroskedasticity-robust specimen-level covariance. That does not account for dependence across coupons from the same print batch. A nominal batch label does not prove independence, and these intervals are exploratory rather than production-population uncertainty.
 - The model requires at least the declared specimen minimum, at least eight specimens, and five more observations than fitted coefficients.
 - A rank-deficient model is rejected; a design-matrix condition number above 1000 is flagged.
 
@@ -64,20 +68,20 @@ The GUI adds an Analysis catalogue with three views:
 - Saved studies: searchable desktop study workspaces.
 - Attempts: queued, running, failed, cancelled and completed execution attempts.
 
-Run details show linked source Run IDs and allow immutable input, output, result and specification artifacts to be downloaded. Historical conditional-response runs reopen with the conditional-effect plot and fitted response surface. The trend analysis itself is saved as a formal runner Run, so it remains visible after leaving the flexure page.
+Run details show linked source Run IDs and allow immutable input, output, result and specification artifacts to be downloaded. Historical conditional-response runs reopen in the same report as a fresh model, including diagnostics and exports. Pre-contract-2 reports display a legacy warning when support and reference metadata were not recorded. The trend analysis itself is saved as a formal runner Run, so it remains visible after leaving the flexure page.
 
 A completed trend result contains the model terms and robust intervals, conditional-effect grid, supported response-surface points and confidence limits, diagnostics, warnings, excluded rows, included specimen rows, metadata, units, source references and artifact hashes. The UI can export the result JSON, conditional-effects CSV and included-specimens CSV.
 
 ## Current limits and planned separate analyses
 
-The current operation permits at most 250 linked specimen Runs and analyzes one campaign, one origin, one material form and one evidence class at a time. This protects cohort separation but means the model does not pool independent studies or multiple campaigns.
+The current operation permits at most 250 linked specimen Runs and analyzes one comparable study/campaign, one grade, one origin, one material form and one evidence class at a time. This protects cohort separation but means the model does not pool independent studies or multiple campaigns.
 
 For published studies, a later meta-regression should use one study-level effect estimate and its sampling variance per independent contrast, account for dependence among contrasts, and keep group-summary data distinct from specimen-level traces. Do not feed multiple digitized curve points or multiple correlated contrasts to this specimen model as if they were independent samples.
 
 The selected model is deliberately modest: a first-order log-linear interaction. It does not automatically search all variables, choose a nonlinear response surface, estimate Shapley values, or rank causal importance. Fit one scientific contrast at a time, and only add covariates justified by the design and available sample size.
 
-## Implementation and verification state
+## Deployment and verification
 
-The feature is on branch codex/flexure-conditional-trends-browser-20261206, based on main at daba3de8921f2c49cabd66a7f087cfce115bf64f. It updates the formal runner pipeline, experimental-reduction image, API, GUI cohort metadata, saved-analysis catalogue and documentation.
+Conditional trends require experimental-reduction image contract 2. A previous reduction image can still be used for ordinary flexure if its existing provenance checks pass, but it does not advertise conditional trends. See [mixed-version rollout](../execution-environments.md#mixed-version-rollout-conditional-flexure-trends).
 
-Static verification on the branch: Ruff checks and formatting checks pass; the frontend TypeScript and production build pass; git diff --check passes. Isolated runner, exp-reduction and GUI images were built under codex-flexure-trends tags, with the edited working tree marked dirty; none was started or deployed. The full test suites were not run. No current dataset was fitted in this implementation pass, no experimental trend values are claimed, and no live deployment was changed. Statistical behavior still needs review with eligible specimen records and synthetic numerical benchmarks before scientific use.
+The software tests cover duplicate admissions, incompatible cohorts, conditional support, geometry arithmetic, fresh and historical reports, and catalogue paging. They do not establish calibration, material properties, or project measurements. The SOP's own matched flat/upright measurements and supervised pilot remain separate.

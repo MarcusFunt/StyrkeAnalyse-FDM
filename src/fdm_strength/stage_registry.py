@@ -68,8 +68,7 @@ _EXPERIMENTAL_REDUCTION = StageDefinition(
     stage_id="experimental-reduction",
     operations=("tensile", "campaign", "flexural", "flexure-trends"),
     image_reference=(
-        os.environ.get("FDM_EXPERIMENTAL_REDUCTION_IMAGE")
-        or "styrkeanalyse-fdm:exp-reduction"
+        os.environ.get("FDM_EXPERIMENTAL_REDUCTION_IMAGE") or "styrkeanalyse-fdm:exp-reduction"
     ),
     command=("python", "-m", "fdm_strength.exp_reduction_stage"),
     expected_outputs=("result.json", "provenance.json"),

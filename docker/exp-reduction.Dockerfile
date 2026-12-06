@@ -43,6 +43,7 @@ RUN groupadd --system --gid 10001 stage \
 LABEL org.opencontainers.image.revision=${GIT_COMMIT} \
       fdm.git.commit=${GIT_COMMIT} \
       fdm.git.dirty=${GIT_DIRTY} \
+      fdm.stage.flexure-trends=2 \
       fdm.base-image.reference=${FDM_BASE_IMAGE} \
       fdm.dependency-lock.sha256=${FDM_DEPENDENCY_LOCK_SHA256}
 

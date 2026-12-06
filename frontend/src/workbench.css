@@ -154,3 +154,15 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
 .flexure-trends > details { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 10px 0; }
 .flexure-trends > details[open] > summary { margin-bottom: 12px; }
 .flexure-trends .flex-scroller { margin: 8px 0; }
+.flex-trend-evidence { border: 1px solid var(--line); border-radius: 9px; background: #f7fafb; padding: 14px; margin-block: 12px; }
+.flex-trend-evidence h4 { margin: 0 0 8px; }
+.flex-trend-evidence details { padding-block: 7px; border-top: 1px solid var(--line); }
+.flex-trend-evidence code { overflow-wrap: anywhere; }
+.flex-trend-evidence summary { cursor: pointer; }
+.flex-trend-reference { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.flex-trend-reference dt { font-weight: 700; }
+.flex-trend-reference dd { margin: 0; overflow-wrap: anywhere; }
+.flex-trend-candidates { border: 0; padding: 0; margin: 10px 0; min-width: 0; }
+.flex-trend-candidates label, .flex-trend-plot-controls label { display: flex; align-items: baseline; gap: 8px; }
+.flex-trend-candidates input, .flex-trend-plot-controls input { flex-shrink: 0; }
+.flex-trend-report { min-width: 0; }

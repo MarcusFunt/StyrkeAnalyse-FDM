@@ -99,6 +99,7 @@ class StageImage:
     git_dirty: bool | None
     base_image_reference: str | None = None
     dependency_lock_sha256: str | None = None
+    flexure_trends_contract: str | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +159,7 @@ class DockerStageExecutor:
                 git_dirty=dirty.lower() == "true",
                 base_image_reference=base_image_reference,
                 dependency_lock_sha256=dependency_lock_sha256,
+                flexure_trends_contract=labels.get("fdm.stage.flexure-trends"),
             )
         finally:
             client.close()
@@ -561,6 +563,7 @@ class RunService:
         try:
             image = self.executor.inspect_image(image_reference or definition.image_reference)
             _validate_formal_image(image)
+            _validate_stage_operation(image, submission.operation)
         except Exception as error:
             failed_contract = StageContract(
                 schema_version=1,
@@ -1191,6 +1194,15 @@ def _validate_formal_image(image: StageImage) -> None:
         or re.fullmatch(r"[0-9a-f]{64}", image.dependency_lock_sha256) is None
     ):
         raise ValueError("formal stage image must record a dependency-lock hash")
+
+
+def _validate_stage_operation(image: StageImage, operation: str) -> None:
+    if operation == "flexure-trends" and image.flexure_trends_contract != "2":
+        raise ValueError(
+            "Conditional flexure trends require experimental-reduction image "
+            "contract 2. Rebuild the experimental-reduction image from this revision; "
+            "ordinary bending reduction can still use the existing image."
+        )
 
 
 def _decode_input(source: RunInputFile) -> bytes:

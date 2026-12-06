@@ -97,7 +97,9 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
             "/api/catalog/jobs",
         }:
             try:
-                options = parse_qs(url.query, max_num_fields=4)
+                options = parse_qs(
+                    url.query, max_num_fields=9 if path.startswith("/api/catalog/") else 4
+                )
                 offset = int(options.get("offset", ["0"])[0])
                 if not 0 <= offset <= 100_000:
                     raise ValueError("invalid result offset")
@@ -110,11 +112,25 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
                     payload = list_jobs(self.service, operation, offset)
                 elif path == "/api/catalog/runs":
                     payload = list_catalog_runs(
-                        self.service, query=query, operation=operation, offset=offset
+                        self.service,
+                        query=query,
+                        operation=operation,
+                        offset=offset,
+                        before=options.get("before", [""])[0],
+                        status=options.get("status", [""])[0].strip(),
+                        source_origin=options.get("source_origin", [""])[0].strip(),
+                        material_form=options.get("material_form", [""])[0].strip(),
+                        evidence_type=options.get("evidence_type", [""])[0].strip(),
+                        campaign_id=options.get("campaign_id", [""])[0].strip(),
                     )
                 else:
                     payload = list_catalog_jobs(
-                        self.service, query=query, operation=operation, offset=offset
+                        self.service,
+                        query=query,
+                        operation=operation,
+                        offset=offset,
+                        before=options.get("before", [""])[0],
+                        status=options.get("status", [""])[0].strip(),
                     )
             except ValueError as error:
                 self._send_json(400, {"error": str(error)})
