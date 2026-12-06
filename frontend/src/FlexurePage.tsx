@@ -252,7 +252,8 @@ export default function FlexurePage(props: Props) {
       {props.requestedRun && !opening && <button className="text-button" onClick={() => setOpenSequence(openSequence + 1)}>Retry opening this run</button>}
     </div>}
     {props.library && <FlexureLibrary attachedIds={props.attachedIds} open={props.openRun} detach={props.onDetach}
-      busy={busy || opening} version={(run?.id ?? jobId) + progress}
+      busy={busy || opening} version={(run?.id ?? jobId) + progress} apiReady={props.apiReady}
+      hash={props.hash} base64={props.base64} download={props.download}
       follow={(id) => void resolveAttempt(() => waitForRun(id, "Could not follow this attempt.", setProgress, trackJob))}
       replay={(id) => void resolveAttempt(() => submitRunAndWait({}, "Could not replay this run.", setProgress, trackJob, "/api/runs/" + id + "/replay"))}
       retry={(id) => void resolveAttempt(() => submitRunAndWait({}, "Could not retry this run.", setProgress, trackJob, "/api/runs/" + id + "/retry"))} />}

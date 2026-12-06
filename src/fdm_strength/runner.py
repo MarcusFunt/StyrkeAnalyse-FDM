@@ -18,6 +18,8 @@ from fdm_strength.workbench import (
     capabilities,
     check_flexure_upload,
     compare_flexure_runs,
+    list_catalog_jobs,
+    list_catalog_runs,
     list_flexure_runs,
     list_jobs,
     source_filename,
@@ -81,18 +83,32 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/runner-status":
             self._send_json(200, capabilities(self.service))
             return
-        if path in {"/api/flexure/runs", "/api/job-history"}:
+        if path in {
+            "/api/flexure/runs",
+            "/api/job-history",
+            "/api/catalog/runs",
+            "/api/catalog/jobs",
+        }:
             try:
                 options = parse_qs(url.query, max_num_fields=4)
                 offset = int(options.get("offset", ["0"])[0])
                 if not 0 <= offset <= 100_000:
                     raise ValueError("invalid result offset")
+                query = options.get("q", [""])[0].strip().casefold()[:256]
+                operation = options.get("operation", [""])[0].strip()[:100]
                 if path == "/api/flexure/runs":
                     ids = options["ids"][0].split(",") if options.get("ids") else []
-                    query = options.get("q", [""])[0].strip().casefold()[:256]
                     payload = list_flexure_runs(self.service, ids=ids, query=query, offset=offset)
+                elif path == "/api/job-history":
+                    payload = list_jobs(self.service, operation, offset)
+                elif path == "/api/catalog/runs":
+                    payload = list_catalog_runs(
+                        self.service, query=query, operation=operation, offset=offset
+                    )
                 else:
-                    payload = list_jobs(self.service, options.get("operation", [""])[0], offset)
+                    payload = list_catalog_jobs(
+                        self.service, query=query, operation=operation, offset=offset
+                    )
             except ValueError as error:
                 self._send_json(400, {"error": str(error)})
                 return
@@ -111,7 +127,7 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
             payload: dict[str, Any] = {"job": job.model_dump(mode="json")}
             if run is not None:
                 payload["run"] = run.model_dump(mode="json")
-                if run.operation == "flexural":
+                if run.operation in {"flexural", "flexure-trends"}:
                     payload["source_filename"] = source_filename(self.service, run)
             if result is not None:
                 payload["result"] = result
@@ -141,7 +157,7 @@ class RunnerRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(500, {"error": str(error)})
                 return
             payload: dict[str, Any] = {"run": run.model_dump(mode="json")}
-            if run.operation == "flexural":
+            if run.operation in {"flexural", "flexure-trends"}:
                 payload["source_filename"] = source_filename(self.service, run)
             if result is not None:
                 payload["result"] = result

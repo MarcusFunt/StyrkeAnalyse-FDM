@@ -166,6 +166,32 @@ class FlexureParameters(Record):
     specimen_record_id: Text
     geometry_basis: Literal["measured", "publication_reported", "inferred"] | None = None
     geometry_evidence_id: Text | None = None
+    evidence_type: Literal["raw_measurement", "digitized_trace"] = "raw_measurement"
+    study_id: Text | None = None
+    group_id: Text | None = None
+    material_form: Literal[
+        "solid_fdm", "modified_pla", "injection_moulded", "lattice", "other", "unknown"
+    ] = "unknown"
+    material_name: Text | None = None
+    material_batch_id: Text | None = None
+    nozzle_diameter_mm: Positive | None = None
+    layer_height_mm: Positive | None = None
+    infill_percent: Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] | None = None
+    infill_pattern: Text | None = None
+    wall_count: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    top_layers: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    bottom_layers: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    nozzle_temperature_c: Annotated[float, Field(allow_inf_nan=False)] | None = None
+    bed_temperature_c: Annotated[float, Field(allow_inf_nan=False)] | None = None
+    print_speed_mm_s: Positive | None = None
+    conditioning_id: Text | None = None
+    conditioning_temperature_c: Annotated[float, Field(allow_inf_nan=False)] | None = None
+    conditioning_relative_humidity_pct: (
+        Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)] | None
+    ) = None
+    conditioning_duration_hours: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    source_location: Text | None = None
+    source_record_id: Text | None = None
     published_source: PublishedSource | None = None
     csv: CsvFormat
     machine: Machine

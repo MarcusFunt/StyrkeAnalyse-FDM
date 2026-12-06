@@ -24,6 +24,8 @@ RUN uv venv --python /usr/local/bin/python /opt/venv \
 COPY src/fdm_strength/__init__.py /app/src/fdm_strength/__init__.py
 COPY src/fdm_strength/analytical.py /app/src/fdm_strength/analytical.py
 COPY src/fdm_strength/flexure.py /app/src/fdm_strength/flexure.py
+COPY src/fdm_strength/flexure_trend_models.py /app/src/fdm_strength/flexure_trend_models.py
+COPY src/fdm_strength/flexure_trends.py /app/src/fdm_strength/flexure_trends.py
 COPY src/fdm_strength/baseline.py /app/src/fdm_strength/baseline.py
 COPY src/fdm_strength/gui_analysis.py /app/src/fdm_strength/gui_analysis.py
 COPY src/fdm_strength/replicates.py /app/src/fdm_strength/replicates.py

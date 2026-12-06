@@ -116,10 +116,40 @@ def _flexure_summary(service: RunService, run) -> dict:
             field: settings.get(field)
             for field in (
                 "specimen_id",
+                "specimen_record_id",
+                "study_id",
+                "group_id",
                 "campaign_id",
                 "configuration_id",
                 "orientation",
                 "source_origin",
+                "evidence_type",
+                "material_form",
+                "material_name",
+                "material_batch_id",
+                "profile",
+                "geometry_basis",
+                "width_mm",
+                "depth_mm",
+                "span_mm",
+                "rate_mm_min",
+                "print_run_id",
+                "nozzle_diameter_mm",
+                "layer_height_mm",
+                "infill_percent",
+                "infill_pattern",
+                "wall_count",
+                "top_layers",
+                "bottom_layers",
+                "nozzle_temperature_c",
+                "bed_temperature_c",
+                "print_speed_mm_s",
+                "conditioning_id",
+                "conditioning_temperature_c",
+                "conditioning_relative_humidity_pct",
+                "conditioning_duration_hours",
+                "source_location",
+                "source_record_id",
             )
         },
     }
@@ -183,6 +213,92 @@ def list_jobs(service: RunService, operation: str, offset: int) -> dict:
     return {
         "jobs": [job.model_dump(mode="json") for job in jobs[offset : offset + 40]],
         "next_offset": offset + 40 if len(jobs) > offset + 40 else None,
+    }
+
+
+def _catalog_run_summary(service: RunService, run) -> dict:
+    parameters: dict = {}
+    try:
+        parameters = source_contract(service, run).parameters
+    except (OSError, ValueError):
+        pass
+    material_form = parameters.get("material_form")
+    return {
+        "id": run.id,
+        "operation": run.operation,
+        "status": run.status,
+        "created_at": run.created_at.isoformat(),
+        "error": run.error,
+        "source_origin": parameters.get("source_origin"),
+        "campaign_id": parameters.get("campaign_id"),
+        "study_id": parameters.get("study_id") or parameters.get("campaign_id"),
+        "group_id": parameters.get("group_id") or parameters.get("configuration_id"),
+        "specimen_id": parameters.get("specimen_id"),
+        "material_form": material_form,
+        "cohort": material_form,
+        "evidence_type": parameters.get("evidence_type"),
+        "source_filename": parameters.get("_source_filename"),
+        "upstream_run_ids": list(run.upstream_run_ids),
+        "artifact_count": (
+            1
+            + len(run.input_artifacts)
+            + len(run.output_artifacts)
+            + int(run.result_artifact is not None)
+        ),
+    }
+
+
+def list_catalog_runs(service: RunService, *, query: str, operation: str, offset: int) -> dict:
+    needle = query.casefold()
+    runs = sorted(
+        _records(service.runs),
+        key=lambda run: (run.created_at, run.id),
+        reverse=True,
+    )
+    results: list[dict] = []
+    skipped = 0
+    for run in runs:
+        if operation and run.operation != operation:
+            continue
+        summary = _catalog_run_summary(service, run)
+        if needle and not any(needle in str(value).casefold() for value in summary.values()):
+            continue
+        if skipped < offset:
+            skipped += 1
+            continue
+        results.append(summary)
+        if len(results) > 40:
+            break
+    return {
+        "runs": results[:40],
+        "next_offset": offset + 40 if len(results) > 40 else None,
+    }
+
+
+def list_catalog_jobs(service: RunService, *, query: str, operation: str, offset: int) -> dict:
+    needle = query.casefold()
+    jobs = sorted(
+        _records(service.jobs),
+        key=lambda job: (job.created_at, job.id),
+        reverse=True,
+    )
+    results = []
+    skipped = 0
+    for job in jobs:
+        if operation and job.operation != operation:
+            continue
+        summary = job.model_dump(mode="json")
+        if needle and not any(needle in str(value).casefold() for value in summary.values()):
+            continue
+        if skipped < offset:
+            skipped += 1
+            continue
+        results.append(summary)
+        if len(results) > 40:
+            break
+    return {
+        "jobs": results[:40],
+        "next_offset": offset + 40 if len(results) > 40 else None,
     }
 
 

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fdm_strength.experimental_reduction import analyze_uploaded_csv, reduce_campaign_workspace
 from fdm_strength.flexure import reduce_flexure
+from fdm_strength.flexure_trends import analyze_flexure_trends
 from fdm_strength.provenance import ProvenanceArtifact, StageProvenance
 from fdm_strength.stage_contract import load_stage_contract
 
@@ -35,6 +36,28 @@ def main(work_root: Path = Path("/work"), lock_path: Path = Path("/app/uv.lock")
             parameters = dict(contract.parameters)
             parameters.pop("_source_filename", None)
             result = reduce_flexure(source, parameters)
+        elif contract.operation == "flexure-trends":
+            request_source = inputs.get("request.json")
+            upstream_source = inputs.get("upstream-results.json")
+            if request_source is None or upstream_source is None:
+                raise ValueError(
+                    "flexure-trends stage requires request.json and upstream-results.json"
+                )
+            try:
+                request_payload = json.loads(request_source)
+                upstream_payload = json.loads(upstream_source)
+            except (UnicodeDecodeError, json.JSONDecodeError) as error:
+                raise ValueError("flexure-trends inputs must be valid UTF-8 JSON") from error
+            if not isinstance(request_payload, dict) or not isinstance(upstream_payload, dict):
+                raise ValueError("flexure-trends inputs must be JSON objects")
+            parameters = {
+                key: value
+                for key, value in contract.parameters.items()
+                if key != "_source_filename"
+            }
+            if request_payload != parameters:
+                raise ValueError("trend request input does not match the immutable Run parameters")
+            result = analyze_flexure_trends(request_payload, upstream_payload)
         elif contract.operation == "campaign":
             source = inputs.get("workspace.json")
             upstream_source = inputs.get("upstream-results.json")
@@ -137,6 +160,8 @@ def main(work_root: Path = Path("/work"), lock_path: Path = Path("/app/uv.lock")
                 runtime_versions={
                     "python": platform.python_version(),
                     "pydantic": importlib.metadata.version("pydantic"),
+                    "numpy": importlib.metadata.version("numpy"),
+                    "scipy": importlib.metadata.version("scipy"),
                 },
             ).model_dump(mode="json")
         else:

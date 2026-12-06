@@ -13,13 +13,15 @@ const field = (path: string, label: string, details?: Omit<Field, "path" | "labe
 const decimal = (path: string, label: string, optional = false) => field(path, label, { kind: "number", optional });
 const integer = (path: string, label: string, optional = false) => field(path, label, { kind: "integer", optional });
 const select = (path: string, label: string, choices: readonly string[]) => field(path, label, { choices });
+const optionalSelect = (path: string, label: string, choices: readonly string[]) =>
+  field(path, label, { choices, optional: true });
 const optional = (path: string, label: string) => field(path, label, { optional: true });
 
 const identity = [
   select("source_origin", "Data origin", ["laboratory", "synthetic", "published"]),
   field("campaign_id", "Campaign ID"), field("configuration_id", "Configuration ID"),
   field("specimen_id", "Specimen ID"), field("specimen_record_id", "Specimen record ID"),
-  field("raw_run_id", "Native test ID"), field("print_run_id", "Print batch ID"),
+  field("raw_run_id", "Native test ID"), field("print_run_id", "Production / print batch ID"),
   select("orientation", "Build orientation", ["flat", "upright", "unknown"]),
   select("profile", "Specimen profile", ["dense", "sparse", "span_diagnostic", "unknown"]),
   field("protocol_id", "Protocol ID"), field("protocol_version", "Protocol version"),
@@ -27,6 +29,38 @@ const identity = [
 const geometry = [
   decimal("span_mm", "Support span (mm)"), decimal("width_mm", "Width (mm)"),
   decimal("depth_mm", "Depth (mm)"), decimal("rate_mm_min", "Test rate (mm/min)"),
+];
+const evidenceMetadata = [
+  select("evidence_type", "Evidence type", ["raw_measurement", "digitized_trace"]),
+  optional("study_id", "Study ID (defaults to campaign ID)"),
+  optional("group_id", "Group ID (defaults to configuration ID)"),
+  select("material_form", "Material / structure form", [
+    "solid_fdm", "modified_pla", "injection_moulded", "lattice", "other", "unknown",
+  ]),
+  optional("material_name", "Material name"),
+  optional("material_batch_id", "Material batch ID"),
+  optionalSelect("geometry_basis", "Geometry basis", ["measured", "publication_reported", "inferred"]),
+  optional("geometry_evidence_id", "Geometry evidence reference"),
+  optional("source_location", "Source location or path"),
+  optional("source_record_id", "Source record ID"),
+];
+const processMetadata = [
+  decimal("nozzle_diameter_mm", "Nozzle diameter (mm)", true),
+  decimal("layer_height_mm", "Layer height (mm)", true),
+  decimal("infill_percent", "Infill (%)", true),
+  optional("infill_pattern", "Infill pattern"),
+  decimal("wall_count", "Wall count", true),
+  decimal("top_layers", "Top layers", true),
+  decimal("bottom_layers", "Bottom layers", true),
+  decimal("nozzle_temperature_c", "Nozzle temperature (°C)", true),
+  decimal("bed_temperature_c", "Bed temperature (°C)", true),
+  decimal("print_speed_mm_s", "Print speed (mm/s)", true),
+];
+const conditioningMetadata = [
+  optional("conditioning_id", "Conditioning protocol / batch ID"),
+  decimal("conditioning_temperature_c", "Conditioning temperature (°C)", true),
+  decimal("conditioning_relative_humidity_pct", "Relative humidity (%)", true),
+  decimal("conditioning_duration_hours", "Conditioning duration (hours)", true),
 ];
 const mapping = [
   select("csv.encoding", "Text encoding", ["utf-8-sig", "cp1252"]),
@@ -78,8 +112,6 @@ const publishedProvenance = [
   field("published_source.record_id", "Source file or record ID"),
   select("published_source.license_status", "Dataset license status", ["verified", "unverified", "unknown"]),
   optional("published_source.license_identifier", "Verified license identifier"),
-  select("geometry_basis", "Geometry basis", ["measured", "publication_reported", "inferred"]),
-  field("geometry_evidence_id", "Geometry evidence reference"),
 ];
 const materialEvents = (key: string) => [
   field(key + ".event_id", "Event ID"), integer(key + ".row", "Event source row"),
@@ -89,9 +121,12 @@ const materialEvents = (key: string) => [
 const groups = [
   { title: "Specimen and protocol", fields: identity },
   { title: "Geometry and test rate", fields: geometry },
+  { title: "Evidence, cohort and source lineage", fields: evidenceMetadata },
+  { title: "Print process", fields: processMetadata },
+  { title: "Conditioning", fields: conditioningMetadata },
   { title: "Map the native channels", fields: mapping },
   { title: "Declare the loading window", fields: windowFields },
-  { title: "Instrument, fixture and evidence", fields: instrumentation },
+  { title: "Instrument and fixture evidence", fields: instrumentation },
 ];
 
 export function canonicalizeDraft(draft: Draft): { metadata: Draft; issues: FieldIssue[] } {
@@ -126,6 +161,11 @@ function optionLabel(value: string) {
   return ({ "\t": "Tab", ",": "Comma (,)", ";": "Semicolon (;)", ".": "Dot (.)",
     "utf-8-sig": "UTF-8 (optional BOM)", cp1252: "Windows-1252", direct: "Direct midspan",
     corrected_crosshead: "Compliance-corrected crosshead", force_only: "Force only",
+    raw_measurement: "Raw measurement / specimen record",
+    digitized_trace: "Digitized specimen trace",
+    solid_fdm: "Solid FDM specimen",
+    modified_pla: "Modified PLA",
+    injection_moulded: "Injection-moulded polymer",
   } as Record<string, string>)[value] ?? value.replaceAll("_", " ");
 }
 
@@ -140,7 +180,8 @@ function FieldList({ specs, draft, issues, onEdit }: {
     const text = typeof value === "number" || typeof value === "string" ? String(value) : "";
     return <label className="field" key={path} htmlFor={id}>
       <span>{label}{allowEmpty ? <small> optional</small> : null}</span>
-      {choices ? <select {...state} value={text} onChange={(event) => onEdit(path, event.target.value)}>
+      {choices ? <select {...state} value={text} onChange={(event) =>
+        onEdit(path, allowEmpty && !event.target.value ? null : event.target.value)}>
         {!text && <option value="">Choose…</option>}
         {text && !choices.includes(text) && <option value={text}>{text}</option>}
         {choices.map((choice) => <option key={choice} value={choice}>{optionLabel(choice)}</option>)}

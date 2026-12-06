@@ -129,3 +129,28 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   .flex-workbench .button, .flexure-library .button { white-space: normal; }
   .flex-trace-jump .field { min-width: min(145px, 100%); }
 }
+
+.flex-trend-form > fieldset { display: grid; gap: 13px; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); border: 1px solid var(--line); border-radius: 9px; padding: 14px; min-width: 0; }
+.flex-trend-form > fieldset legend { font-weight: 700; padding: 0 6px; }
+.flex-trend-form .field select[multiple] { min-height: 120px; }
+
+.flex-trend-covariates small { color: var(--muted); line-height: 1.45; }
+.flex-trend-toggle { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; }
+.flex-trend-selection { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: #f7fafb; }
+.flex-trend-selection h4 { margin: 0; font-size: 14px; }
+.flex-trend-selection p { margin: 5px 0 10px; }
+.flex-trend-run-list { list-style: none; padding: 0; margin: 8px 0 0; max-height: 220px; overflow: auto; }
+.flex-trend-run-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 7px 0; font-size: 12px; }
+.flex-trend-run-list li span { overflow-wrap: anywhere; }
+.flex-trend-error { color: #962e2e !important; }
+.flex-trend-result-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.flex-trend-result-heading code { overflow-wrap: anywhere; }
+.flex-trend-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; margin: 12px 0; }
+.flex-trend-summary p { padding: 10px; border: 1px solid var(--line); border-radius: 8px; margin: 0; background: #f7fafb; }
+.flexure-trends > h4 { margin: 18px 0 6px; font-size: 14px; }
+.trend-chart { margin: 8px 0 15px; border: 1px solid var(--line); border-radius: 9px; padding: 8px; }
+.trend-chart svg { display: block; width: 100%; max-height: 380px; }
+.trend-chart figcaption { margin: 5px 7px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.flexure-trends > details { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin: 10px 0; }
+.flexure-trends > details[open] > summary { margin-bottom: 12px; }
+.flexure-trends .flex-scroller { margin: 8px 0; }

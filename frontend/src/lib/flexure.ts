@@ -93,6 +93,33 @@ export interface FlexureRunSummary {
   configuration_id?: string | null;
   orientation?: Orientation | null;
   source_origin?: Origin | null;
+  specimen_record_id?: string | null;
+  study_id?: string | null;
+  group_id?: string | null;
+  evidence_type?: "raw_measurement" | "digitized_trace" | null;
+  material_form?: "solid_fdm" | "modified_pla" | "injection_moulded" | "lattice" | "other" | "unknown" | null;
+  geometry_basis?: string | null;
+  width_mm?: number | null;
+  depth_mm?: number | null;
+  span_mm?: number | null;
+  rate_mm_min?: number | null;
+  print_run_id?: string | null;
+  nozzle_diameter_mm?: number | null;
+  layer_height_mm?: number | null;
+  infill_percent?: number | null;
+  infill_pattern?: string | null;
+  wall_count?: number | null;
+  top_layers?: number | null;
+  bottom_layers?: number | null;
+  nozzle_temperature_c?: number | null;
+  bed_temperature_c?: number | null;
+  print_speed_mm_s?: number | null;
+  conditioning_id?: string | null;
+  conditioning_temperature_c?: number | null;
+  conditioning_relative_humidity_pct?: number | null;
+  conditioning_duration_hours?: number | null;
+  source_location?: string | null;
+  source_record_id?: string | null;
 }
 
 export interface Preflight {
@@ -221,6 +248,16 @@ export function newMetadata(): Draft {
     raw_run_id: "", print_run_id: "", protocol_id: "", protocol_version: "",
     orientation: "flat",
     profile: "dense",
+    evidence_type: "raw_measurement",
+    study_id: "", group_id: "",
+    material_form: "unknown", material_name: "", material_batch_id: "",
+    geometry_basis: null, geometry_evidence_id: "",
+    source_location: "", source_record_id: "",
+    nozzle_diameter_mm: null, layer_height_mm: null, infill_percent: null, infill_pattern: "",
+    wall_count: null, top_layers: null, bottom_layers: null,
+    nozzle_temperature_c: null, bed_temperature_c: null, print_speed_mm_s: null,
+    conditioning_id: "", conditioning_temperature_c: null,
+    conditioning_relative_humidity_pct: null, conditioning_duration_hours: null,
     span_mm: null, width_mm: null, depth_mm: null, rate_mm_min: null,
     csv: { encoding: "utf-8-sig", delimiter: ",", decimal: ".", header_line: 1, time_unit: "s",
       force_unit: "N", compression: "positive", displacement_unit: "mm", downward: "positive",

@@ -65,7 +65,7 @@ class StageDefinition:
 
 _EXPERIMENTAL_REDUCTION = StageDefinition(
     stage_id="experimental-reduction",
-    operations=("tensile", "campaign", "flexural"),
+    operations=("tensile", "campaign", "flexural", "flexure-trends"),
     image_reference="styrkeanalyse-fdm:exp-reduction",
     command=("python", "-m", "fdm_strength.exp_reduction_stage"),
     expected_outputs=("result.json", "provenance.json"),

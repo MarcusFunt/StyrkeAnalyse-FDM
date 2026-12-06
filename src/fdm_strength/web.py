@@ -557,7 +557,13 @@ class GuiRequestHandler(BaseHTTPRequestHandler):
                 },
             )
             return
-        if path in {"/api/runner-status", "/api/job-history", "/api/flexure/runs"}:
+        if path in {
+            "/api/runner-status",
+            "/api/job-history",
+            "/api/flexure/runs",
+            "/api/catalog/runs",
+            "/api/catalog/jobs",
+        }:
             self._proxy_runner("GET", path + ("?" + url.query if url.query else ""))
             return
         if path == "/api/retention":

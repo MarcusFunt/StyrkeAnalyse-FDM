@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { fetchJson } from "./runnerClient";
 
 type State = "checking" | "ready" | "offline";
-type Operation = "flexural" | "tensile" | "campaign" | "fdm-l2-isotropic";
+type Operation = "flexural" | "flexure-trends" | "tensile" | "campaign" | "fdm-l2-isotropic";
 type Capability = { ready: boolean; detail: string };
 const operations: Array<[Operation, string]> = [
-  ["flexural", "Three-point bending"], ["tensile", "Tensile baseline"],
+  ["flexural", "Three-point bending"], ["flexure-trends", "Conditional flexure trends"], ["tensile", "Tensile baseline"],
   ["campaign", "Tensile campaign reduction"], ["fdm-l2-isotropic", "Isotropic tensile FEM"],
 ];
 
