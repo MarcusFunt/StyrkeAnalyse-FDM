@@ -36,7 +36,14 @@ LOGGER = logging.getLogger("fdm_strength.runner")
 
 
 class RunnerRequestHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
     service: RunService
+
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            self.close_connection = True
 
     def log_message(self, format: str, *args: object) -> None:
         LOGGER.info("%s - %s", self.address_string(), format % args)

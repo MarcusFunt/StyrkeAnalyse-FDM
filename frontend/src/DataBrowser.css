@@ -191,7 +191,7 @@
   max-width: 280px;
   margin-top: 4px;
   overflow-wrap: anywhere;
-  color: #71838a;
+  color: #52666d;
   font-size: 9px;
   line-height: 1.4;
 }
@@ -363,7 +363,7 @@
 }
 
 .db-detail-grid dt {
-  color: #75868b;
+  color: #52666d;
   font-size: 9px;
   font-weight: 700;
   text-transform: uppercase;

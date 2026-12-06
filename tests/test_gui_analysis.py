@@ -1,3 +1,4 @@
+import http.client
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -75,6 +76,33 @@ def test_analyze_tensile_rows_rejects_boolean_or_overflowing_dimensions(dimensio
             thickness_mm=dimensions[1],
             gauge_length_mm=dimensions[2],
         )
+
+
+def test_gui_api_reuses_an_http_connection_between_requests(tmp_path):
+    server = create_gui_server("127.0.0.1", 0, data_dir=tmp_path)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+    try:
+        connection.request("GET", "/api/health")
+        first = connection.getresponse()
+        assert first.status == 200
+        assert first.version == 11
+        first.read()
+        reused_socket = connection.sock
+        assert reused_socket is not None
+
+        connection.request("GET", "/api/health")
+        second = connection.getresponse()
+        assert second.status == 200
+        assert second.version == 11
+        second.read()
+        assert connection.sock is reused_socket
+    finally:
+        connection.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
 
 
 def test_gui_proxies_formal_run_submission_to_the_runner(monkeypatch):
