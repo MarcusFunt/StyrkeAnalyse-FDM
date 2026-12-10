@@ -106,7 +106,7 @@ const instrumentation = [
   optional("machine.filter_description", "Filter description"),
   optional("machine.sampling_evidence_id", "Sampling evidence reference"),
   optional("machine.peak_validation_sha256", "Independent comparison report SHA-256"),
-  optional("machine.peak_validation_reference_instrument", "Reference instrument ID"),
+  optional("machine.peak_validation_reference_instrument", "Independent reference device"),
   optional("machine.peak_validation_scope", "Validated acquisition setup and conditions"),
   optional("machine.peak_validation_reviewer", "Validation reviewer"),
   integer("machine.peak_validation_trials", "Independent comparison trials", true),
