@@ -4,7 +4,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 type RigFixture = Window & {
   rigHello: () => void;
-  rigSample: (changes?: {skip?:number; drops?:number; faults?:number}) => void;
+  rigSample: (changes?: {skip?:number; drops?:number; faults?:number; left?:number; right?:number; skew?:number}) => void;
   rigFeed: (line:string) => void;
   lastRigCommand?: string;
 };
@@ -34,8 +34,8 @@ async function mockRig(page: Page) {
     rig.rigSample = (changes = {}) => {
       seq += 1 + (changes.skip ?? 0); t += 100;
       drops += changes.drops ?? 0; faults += changes.faults ?? 0;
-      feed(JSON.stringify({type:"sample",seq,t_ms:t,left_t_ms:t,right_t_ms:t,left_age_ms:0,right_age_ms:0,
-        left_new:true,right_new:true,left_valid:true,right_valid:true,left_raw:100,right_raw:110,left_index:seq,
+      feed(JSON.stringify({type:"sample",seq,t_ms:t,left_t_ms:t,right_t_ms:t-(changes.skew ?? 0),left_age_ms:0,right_age_ms:changes.skew ?? 0,
+        left_new:true,right_new:true,left_valid:true,right_valid:true,left_raw:changes.left ?? 100,right_raw:changes.right ?? 110,left_index:seq,
         right_index:seq,left_faults:0,right_faults:0,encoder_ok:true,encoder_status:32,encoder_t_ms:t,
         position_valid:reference>0,encoder_raw:7,encoder_reference:reference,encoder_delta_counts:0,stop_latched:false,
         lower_endstop_open:false,lower_endstop_stable:true,lower_endstop_edges:1,tx_dropped:drops,format_faults:faults})+"\n");
@@ -167,6 +167,48 @@ test("export detects a missing stored frame key in a previously completed captur
   expect(bundle).toMatchObject({status:"incomplete",frames:3,frames_committed:2,
     stored_indices_contiguous:false,committed_frame_indices:[0,2]});
   await expect(page.getByRole("alert").filter({hasText:"Stored frame indices or count disagree"})).toBeVisible();
+});
+
+test("live graph shows calibrated support forces and blanks an out-of-sync total", async ({page}) => {
+  await mockRig(page);
+  await page.addInitScript(() => {
+    const stats = {mean:100,sd:0,min:100,max:100,count:10};
+    const cal = {zero:stats,loaded:{...stats,mean:200},countsPerKg:100,referenceMassKg:1,id:"test",createdAt:"test"};
+    localStorage.setItem("styrkeanalyse-loadrig-v2-0123456789abcdef01234567",JSON.stringify({
+      sensorIds:{left:"L-test",right:"R-test"},calibrations:{left:cal,right:cal},
+    }));
+  });
+  await openRig(page);
+  const graph = page.getByRole("region",{name:"Live load-cell force"});
+  await expect(graph.getByText("Confirm both sensor channels and calibrate to plot force in newtons.")).toBeVisible();
+  await page.getByRole("link",{name:/^Calibrate/}).click();
+  await page.getByRole("checkbox",{name:/verified these sensor IDs/}).check();
+  await page.getByRole("link",{name:/^Capture/}).click();
+  await page.evaluate(() => (window as unknown as RigFixture).rigSample({left:200,right:150}));
+  await expect(graph.getByRole("listitem").filter({hasText:"Left support"})).toContainText("9.81 N");
+  await expect(graph.getByRole("listitem").filter({hasText:"Right support"})).toContainText("4.90 N");
+  await expect(graph.getByRole("listitem").filter({hasText:"Total"})).toContainText("14.71 N");
+  await page.waitForTimeout(70);
+  await page.evaluate(() => (window as unknown as RigFixture).rigSample({left:200,right:150,skew:50}));
+  await expect(graph.getByRole("listitem").filter({hasText:"Total"})).toContainText("—");
+  await expect(graph.getByRole("listitem").filter({hasText:"Right support"})).toContainText("4.90 N");
+
+  await page.getByRole("link",{name:/^Calibrate/}).click();
+  const left = page.locator(".loadrig-cal-card").filter({has:page.getByLabel("left sensor ID")});
+  await left.getByRole("button",{name:"Tare for this session"}).click();
+  await expect(page.getByText("Collecting 10 distinct left readings…",{exact:true})).toBeVisible();
+  await page.evaluate(() => {
+    for(let i=0;i<10;i++) (window as unknown as RigFixture).rigSample({left:200,right:150});
+  });
+  await expect(page.getByText(/left tare: 200.0 counts/)).toBeVisible();
+  await page.getByRole("link",{name:/^Capture/}).click();
+  await page.waitForTimeout(70);
+  await page.evaluate(() => (window as unknown as RigFixture).rigSample({left:200,right:150}));
+  await expect(graph.getByRole("listitem").filter({hasText:"Left support"})).toContainText("0.00 N");
+  await expect(graph.getByRole("listitem").filter({hasText:"Total"})).toContainText("4.90 N");
+  await page.waitForTimeout(70);
+  await page.evaluate(() => (window as unknown as RigFixture).rigSample({left:300,right:150}));
+  await expect(graph.getByRole("listitem").filter({hasText:"Left support"})).toContainText("9.81 N");
 });
 
 test("lower endstop commissioning dry run works without USB and stops on a failed contact", async ({page}) => {

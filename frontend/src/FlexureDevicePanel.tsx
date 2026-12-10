@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./flexure-device.css";
 import { rigHref, rigPages, type RigPage } from "./loadRigPages";
+import LoadRigForceGraph, { FORCE_PLOT_LIMIT, FORCE_PLOT_MS, type ForcePlotFrame } from "./LoadRigForceGraph";
 import LoadRigHomingPreview from "./LoadRigHomingPreview";
 import {
   ADC_STALE_MS, CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, ENCODER_STALE_MS,
@@ -26,6 +27,7 @@ type Average = {
   timer: number; resolve: (s: Summary)=>void; reject: (e: Error)=>void;
 };
 type PendingZero = { id: number; timer: number; reference?: number };
+const NO_FORCE_CAL = {left:null, right:null};
 const z = () => ({ left: null, right: null } as Record<Channel, number | null>);
 const zz = () => ({ left: null, right: null } as Record<Channel, Summary | null>);
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
@@ -38,6 +40,8 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [fresh, setFresh] = useState(false);
+  const [plotFrames, setPlotFrames] = useState<ForcePlotFrame[]>([]);
+  const plotBuffer = useRef<ForcePlotFrame[]>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [latest, setLatest] = useState<DeviceSample | null>(null);
   const [sessionZero, setSessionZero] = useState(z);
@@ -62,6 +66,8 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const displayedAt = useRef(0);
   const api = typeof navigator === "undefined" ? undefined : (navigator as SerialNavigator).serial;
   const secure = typeof window !== "undefined" && window.isSecureContext;
+
+  function clearPlot() { plotBuffer.current = []; setPlotFrames([]); }
 
   function rejectAverage(reason: string) {
     const work = average.current;
@@ -163,6 +169,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     rejectAverage(reason);
     if (notify) {
       forgetZero();
+      clearPlot();
       setFresh(false); setLatest(null); setDevice(null); setConfirmed(false); setState("Disconnected");
     } else {
       if (pendingZero.current) window.clearTimeout(pendingZero.current.timer);
@@ -204,6 +211,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   }, []);
 
   function updateProfile(update: Profile) {
+    clearPlot();
     setProfile(update);
     if (!device) return;
     try { localStorage.setItem(profileKey(device.id), JSON.stringify(update)); }
@@ -252,19 +260,29 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       setMessage(sample.position_valid ? "Encoder reference accepted by the Black Pill." : "Reference set, but the encoder no longer has a valid position.");
     }
     const previous = session.last;
-    if (previous && !clockAdvance(previous, sample)) {
+    const plotAdvance = previous && clockAdvance(previous, sample);
+    if (previous && !plotAdvance) {
+      clearPlot();
       finishCapture("Device reset or sequence/time discontinuity; start a new capture.");
       rejectAverage("Calibration interrupted by a device reset or stream discontinuity.");
       setSessionZero(z());
       setZeroes(zz());
       setConfirmed(false);
     }
+    const now = performance.now();
+    const buffer = plotBuffer.current;
+    const tail = buffer.at(-1);
+    const hostGap = Boolean(tail && now - session.receivedAt > HOST_STALE_MS);
+    const elapsedMs = tail ? tail.elapsedMs + (plotAdvance ? plotAdvance.millis : 0) : 0;
+    buffer.push({elapsedMs, sample, breakBefore:hostGap || Boolean(plotAdvance && plotAdvance.missed)});
+    while (buffer[0].elapsedMs < elapsedMs-FORCE_PLOT_MS || buffer.length > FORCE_PLOT_LIMIT) buffer.shift();
     session.last = sample;
-    session.receivedAt = performance.now();
+    session.receivedAt = now;
     // Fast stream to storage; live React updates no more than 20 Hz.
     if (session.receivedAt - displayedAt.current >= 50 || !previous) {
       displayedAt.current = session.receivedAt;
       setLatest(sample);
+      setPlotFrames(buffer.slice());
       setFresh(true);
       setState("Connected");
       setFrameCount(active.current?.meta.frames ?? 0);
@@ -390,7 +408,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       });
       if (token !== lifetime.current || s !== serial.current) return;
       if (mode === "zero") setZeroes(v => ({...v, [side]:result}));
-      if (mode === "tare") setSessionZero(v => ({...v, [side]:result.mean}));
+      if (mode === "tare") { clearPlot(); setSessionZero(v => ({...v, [side]:result.mean})); }
       if (mode === "load" && kg && ref) {
         const fit = calibrate(ref, result, kg);
         updateProfile({...profile, calibrations:{...profile.calibrations,[side]:fit}});
@@ -464,6 +482,10 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const travel = fresh && latest?.position_valid && encoderAge <= ENCODER_STALE_MS && scale !== null
     ? latest.encoder_delta_counts * scale * profile.sign / COUNTS_PER_REVOLUTION : null;
   const locked = busy || recording || saving;
+  const forceGraph = <LoadRigForceGraph frames={plotFrames} fresh={fresh}
+    calibrations={confirmed ? profile.calibrations : NO_FORCE_CAL}
+    zero={{left:sessionZero.left ?? profile.calibrations.left?.zero.mean ?? null,
+      right:sessionZero.right ?? profile.calibrations.right?.zero.mean ?? null}} />;
   const selectedCapture = saved.find(item => item.context.id === selected);
   const currentPage = rigPages.find(entry => entry.id === page)!;
   const pageHeading = useRef<HTMLHeadingElement>(null);
@@ -529,11 +551,13 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       <small>Continuity indication only; it does not establish a home position or enable motion.</small>
     </article>
     </div>
+    {forceGraph}
     </>}
     {page === "homing" && <LoadRigHomingPreview />}
     {page === "calibrate" && <div className="loadrig-details">
       {!device && <p className="loadrig-warning">Connect the Black Pill on <a href={rigHref("setup")}>Setup</a> to calibrate.</p>}
-      <p>Identify the fitted sensors before applying any saved calibration. Check independently known loads before using force for analysis.</p>
+      <p>Confirm the channels, then calibrate each installed support separately: capture unloaded zero, enter a known mass in kg and capture it with the load applied to that support alone. Check with an independent known load before using force for analysis.</p>
+      <p>Tare resets the force baseline for this session without changing calibration. Tare both supports unloaded, with the fixture installed and before the specimen or loading nose applies a force.</p>
       <div className="loadrig-cal-grid">
         {(["left","right"] as const).map(side => <div className="loadrig-cal-card" key={side}>
           <label>{side} sensor ID <input value={profile.sensorIds[side]} maxLength={64} disabled={!device || locked} onChange={e => {
@@ -550,7 +574,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
         </div>)}
       </div>
       <label className="loadrig-confirm"><input type="checkbox" checked={confirmed} disabled={!device || locked || !profile.sensorIds.left.trim() || !profile.sensorIds.right.trim() || profile.sensorIds.left.trim()===profile.sensorIds.right.trim()}
-        onChange={e => { setConfirmed(e.target.checked); if (!e.target.checked) { setSessionZero(z()); setZeroes(zz()); } }} />
+        onChange={e => { clearPlot(); setConfirmed(e.target.checked); if (!e.target.checked) { setSessionZero(z()); setZeroes(zz()); } }} />
         I verified these sensor IDs and channels against the actual rig.</label>
       <div className="loadrig-control-grid">
         <label>Known mass (kg) <input type="number" min="0.001" step="any" value={mass} disabled={locked} onChange={e=>setMass(e.target.value)}/></label>
@@ -573,6 +597,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
         </select></label>
         <button className="button button-secondary" type="button" disabled={!selectedCapture || recording || saving} onClick={()=>void exportCapture()}>Download capture bundle</button>
       </div>
+      {forceGraph}
       {selectedCapture && !recording && !saving && <p className={captureHasKnownLoss(selectedCapture) ? "loadrig-warning" : "loadrig-note"}>
         {selectedCapture.missed} missing sample frames · {selectedCapture.malformed} malformed lines ·{" "}
         {selectedCapture.tx_drops ?? "unrecorded"} device transmit drops ·{" "}

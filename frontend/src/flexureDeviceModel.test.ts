@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captureCsv, clockAdvance, currentForce, emptyProfile, JsonLines, parseHello, parseSample,
+import { captureCsv, pairedForces, clockAdvance, currentForce, emptyProfile, JsonLines, parseHello, parseSample,
   type CaptureContext, type DeviceSample } from "./flexureDeviceModel";
 
 const hello = { type: "hello", protocol: "fdm-loadrig", protocol_version: 2, motion_enabled: false,
@@ -54,3 +54,19 @@ describe("sensor-only protocol", () => {
   });
 });
 const GRAVITY=9.80665;
+
+describe("live force pairing", () => {
+  it("uses each cell's offset and signed scale before computing the sum", () => {
+    const cells = {left:cal,right:{...cal,countsPerKg:-200}};
+    expect(pairedForces({...sample,left_raw:140,right_raw:70},cells,{left:40,right:170},25))
+      .toEqual({left:9.80665,right:4.903325,total:14.709975});
+  });
+  it("keeps individual readings but leaves an unpaired total blank", () => {
+    const read = {...sample,right_age_ms:26};
+    const cells = ctx.profile.calibrations;
+    expect(pairedForces(read,cells,ctx.zero,25)).toEqual({left:9.80665,right:9.80665,total:null});
+    expect(pairedForces({...sample,left_new:false,right_new:false},cells,ctx.zero,25).total).toBeNull();
+    expect(pairedForces({...sample,right_age_ms:351},cells,ctx.zero,25)).toEqual({left:9.80665,right:null,total:null});
+    expect(pairedForces(sample,{left:cal,right:null},ctx.zero,25).total).toBeNull();
+  });
+});

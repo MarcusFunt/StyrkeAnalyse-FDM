@@ -135,6 +135,17 @@ export function currentForce(sample: DeviceSample, channel: Channel, calibration
   const force = (sample[`${channel}_raw`] - zeroRaw) / calibration.countsPerKg * GRAVITY_M_S2;
   return Number.isFinite(force) ? force : null;
 }
+export function pairedForces(
+  sample: DeviceSample, calibrations: Profile["calibrations"], zero: Record<Channel, number | null>, maxSkewMs: number,
+) {
+  const left = currentForce(sample, "left", calibrations.left, zero.left);
+  const right = currentForce(sample, "right", calibrations.right, zero.right);
+  // Ages remain comparable even when the device millisecond clock wraps.
+  const skew = Math.abs(sample.left_age_ms - sample.right_age_ms);
+  const total = left !== null && right !== null && skew <= maxSkewMs && (sample.left_new || sample.right_new)
+    ? left + right : null;
+  return {left, right, total};
+}
 export interface CaptureContext {
   id: string; deviceId: string; firmware: string; startedAt: string;
   profile: Profile; zero: Record<Channel, number | null>; pairSkewMs: number;
@@ -170,11 +181,8 @@ export function captureCsv(rows: CaptureFrame[], c: CaptureContext) {
   for (const row of rows) {
     if (!row.sample || row.elapsedMs === null) continue;
     const s = row.sample;
-    const l = currentForce(s, "left", c.profile.calibrations.left, c.zero.left);
-    const r = currentForce(s, "right", c.profile.calibrations.right, c.zero.right);
-    // Compare channel ages, not raw times; ages stay ordered across millis wrap.
+    const {left:l, right:r, total:paired} = pairedForces(s, c.profile.calibrations, c.zero, c.pairSkewMs);
     const skew = Math.abs(s.left_age_ms - s.right_age_ms);
-    const paired = l !== null && r !== null && skew <= c.pairSkewMs && (s.left_new || s.right_new) ? l + r : null;
     const travel = mm !== null && s.position_valid && ((s.t_ms - s.encoder_t_ms) >>> 0) <= ENCODER_STALE_MS
       ? s.encoder_delta_counts * c.profile.sign * mm / COUNTS_PER_REVOLUTION : null;
     output.push([row.elapsedMs / 1000,s.t_ms,s.seq,s.left_raw,s.right_raw,s.left_t_ms,s.right_t_ms,s.left_valid,s.right_valid,
