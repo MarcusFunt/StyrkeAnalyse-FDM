@@ -277,6 +277,15 @@ test("lower endstop commissioning dry run works without USB and stops on a faile
   await expect(page.getByRole("alert").filter({hasText:"No verified contact within the creep travel limit."})).toBeVisible({timeout:10000});
 });
 
+test("shaft mismatch stops simulated homing and reports a suspected missed step", async ({page}) => {
+  await page.goto("/#/flexure/rig/homing");
+  await page.getByLabel("Simulation scenario").selectOption("missed-step");
+  await page.getByRole("button",{name:"Run simulated startup and unloaded home"}).click();
+  await expect(page.getByRole("alert")).toContainText(/MOTOR_POSITION_MISMATCH.*suspected missed step.*1\.0 full steps/i);
+  await expect(page.getByRole("status").filter({hasText:"Stopped on fault"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Simulate specimen insertion and verify contact"})).toBeDisabled();
+});
+
 test("rig pages are deep-linkable, separate from analysis, and fit a phone", async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   await page.goto("/#/flexure");

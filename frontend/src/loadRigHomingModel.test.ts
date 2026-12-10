@@ -49,6 +49,26 @@ describe("simulated startup, lower endstop home and contact check",()=>{
     expect(s.reason).toMatch(reason);
     expect(advanceHoming(s,simulateObservation(s,"normal"))).toBe(s);
   });
+  it("reports one missing full step even while the shaft still moves, then latches motion off",()=>{
+    const {s,trace}=run("missed-step");
+    expect(s.phase).toBe("fault");
+    expect(s.reason).toMatch(/MOTOR_POSITION_MISMATCH.*suspected missed step.*1\.0 full steps/i);
+    expect(s.command).toBe(0);
+    expect(trace.slice(-3).every(f=>f.phase==="fault" || f.command<0)).toBe(true);
+    expect(advanceHoming(s,simulateObservation(s,"normal"))).toBe(s);
+  });
+  it("does not latch a one-sample discrepancy, or use downstream travel for the shaft comparison",()=>{
+    expect(run("encoder-spike").s.phase).toBe("done");
+    const {trace}=run("normal");
+    const seek=trace.find(f=>f.phase==="seek" && f.command<0)!;
+    let s=seek;
+    for(let i=0;i<5;i++){
+      const o=simulateObservation(s,"normal");
+      s=advanceHoming(s,{...o,pos:seek.previous.pos});
+    }
+    expect(s.phase).toBe("seek");
+    expect(s.command).toBeLessThan(0);
+  });
   it("does not accept motion during lost communication or invalid timing",()=>{
     const {trace}=run("normal");
     const s=trace.find(f=>f.phase==="seek"&&f.command<0)!;

@@ -15,22 +15,32 @@ const MAX_SKEW_MS = 25;
 const HOME_TOLERANCE_MM = 0.15;
 const STALL_MS = 750;
 const BASELINE_LIMIT_N = 0.08;
+const SIM_FULL_STEPS_PER_REV = 200;
+const SIM_MICROSTEPS = 16;
+const SIM_PULSES_PER_REV = SIM_FULL_STEPS_PER_REV * SIM_MICROSTEPS;
+const SIM_MM_PER_REV = 1.25;
+const ENCODER_COUNTS_PER_REV = 4096;
+const SHAFT_ERROR_COUNTS = 10;
+const SHAFT_FAULT_SAMPLES = 3;
 
 const methods = {
   unloaded: [1000, -900], scale: [1020, -870], contactOffset: 2,
 } as const;
 export type Scenario = "normal" | "open-at-start" | "never-hits" | "never-releases" |
-  "no-specimen" | "bad-calibration" | "missing-load" | "overload" | "wrong-direction" | "encoder-lost" | "unbalanced-contact";
+  "no-specimen" | "bad-calibration" | "missing-load" | "overload" | "wrong-direction" | "encoder-lost" | "unbalanced-contact" | "missed-step" | "encoder-spike";
 export type Phase = "startup" | "cal-zero" | "cal-span" | "cal-verify" | "seek" | "release" |
   "reseek" | "clearance" | "parked" | "contact-baseline" | "contact-seek" | "done" | "fault";
 export type Observation = { t: number; pos: number; limitOpen: boolean; plausiblePosition: boolean; alive: boolean;
+  // Shaft counts are already unwrapped; issuedPulses is signed STEP-edge count.
+  shaftCounts: number; issuedPulses: number;
+  motorDemandPulses: number; motorRotorPulses: number;
   left: number; right: number; leftIndex: number; rightIndex: number; skewMs: number; ages: [number, number]; stop: boolean };
 type Pair = [number, number];
 export type HomingState = {
   phase: Phase; since: number; enteredPos: number; previous: Observation; lastMotion: number; command: number;
   clearance: number; samples: Pair[]; seenPair: Pair | null; lastPairAt: number; zero: Pair | null; sensitivity: Pair | null;
   firstHit: number | null; datum: number | null; baseline: Pair | null;
-  consecutive: number; log: string[]; reason: string; force: Pair | null;
+  consecutive: number; shaftErrorStreak: number; log: string[]; reason: string; force: Pair | null;
 };
 export function validClearance(mm: number) { return Number.isFinite(mm) && mm >= 3 && mm <= 15; }
 const limits: Partial<Record<Phase, number>> = {
@@ -50,7 +60,7 @@ function mean(data: Pair[]): Pair {
 export function newHoming(clearance: number, o: Observation): HomingState {
   if (!validClearance(clearance)) throw new Error("Simulation clearance must be from 3 to 15 mm.");
   return {phase:"startup",since:o.t,enteredPos:o.pos,previous:o,lastMotion:o.t,command:0,clearance,samples:[],
-    seenPair:null,lastPairAt:o.t,zero:null,sensitivity:null,firstHit:null,datum:null,baseline:null,consecutive:0,
+    seenPair:null,lastPairAt:o.t,zero:null,sensitivity:null,firstHit:null,datum:null,baseline:null,consecutive:0,shaftErrorStreak:0,
     log:[stageName.startup],reason:"",force:null};
 }
 function transition(s: HomingState, phase: Phase, message = stageName[phase]): HomingState {
@@ -67,12 +77,25 @@ export function insertSpecimen(s: HomingState) {
 export function advanceHoming(s: HomingState, o: Observation): HomingState {
   if (s.phase === "done" || s.phase === "fault") return s;
   if (!Number.isFinite(o.t) || !Number.isFinite(o.pos) || o.t <= s.previous.t || o.t - s.previous.t > MAX_TICK_GAP ||
-      o.stop || !o.alive || !o.plausiblePosition) return fault(s,"Stop, connection, timing or position invalid.");
+      o.stop || !o.alive || !o.plausiblePosition || !Number.isSafeInteger(o.shaftCounts) || !Number.isSafeInteger(o.issuedPulses)) return fault(s,"Stop, connection, timing or position invalid.");
   const delta = o.pos - s.previous.pos;
   if (s.command && delta * s.command < -0.0001) return fault(s,"Measured motion is opposite the commanded direction.");
   if (!s.command && Math.abs(delta) > 0.001) return fault(s,"Unexpected motion while stopped.");
   const lastMotion = Math.abs(delta) > 0.0001 ? o.t : s.lastMotion;
-  s = {...s,previous:o,lastMotion};
+  // These are two observations of the motor shaft, not of nut or nose travel.
+  // Never re-zero the residual at a direction reversal or phase transition.
+  const expected = o.issuedPulses * ENCODER_COUNTS_PER_REV / SIM_PULSES_PER_REV;
+  const shaftError = o.shaftCounts - expected;
+  const bad = Math.abs(shaftError) >= SHAFT_ERROR_COUNTS;
+  const sign = Math.sign(shaftError);
+  const shaftErrorStreak = !bad ? 0 :
+    Math.sign(s.shaftErrorStreak) === sign ? s.shaftErrorStreak + sign : sign;
+  s = {...s,previous:o,lastMotion,shaftErrorStreak};
+  if (Math.abs(shaftErrorStreak) >= SHAFT_FAULT_SAMPLES) {
+    const degrees = 360 * shaftError / ENCODER_COUNTS_PER_REV;
+    const steps = shaftError * SIM_FULL_STEPS_PER_REV / ENCODER_COUNTS_PER_REV;
+    return fault(s,`MOTOR_POSITION_MISMATCH: suspected missed step. Shaft error: ${degrees.toFixed(2)}° (${Math.abs(steps).toFixed(1)} full steps); expected ${expected.toFixed(1)} counts, measured ${o.shaftCounts}.`);
+  }
   const duration = limits[s.phase];
   if (duration !== undefined && o.t-s.since > duration) return fault(s,`${stageName[s.phase]} timed out.`);
   if (s.command && o.t - lastMotion > STALL_MS) return fault(s,"No position change while motion was commanded.");
@@ -175,7 +198,19 @@ export function advanceHoming(s: HomingState, o: Observation): HomingState {
 }
 
 export function simulateObservation(state: HomingState | null, scenario: Scenario): Observation {
-  const pos = state ? state.previous.pos + state.command*TICK_MS/1000*(scenario==="wrong-direction" ? -1 : 1) : 6;
+  const previous = state?.previous;
+  const direction = scenario==="wrong-direction" ? -1 : 1;
+  const travel = (state?.command ?? 0)*TICK_MS/1000;
+  const motorDemandPulses = (previous?.motorDemandPulses ?? 0) + travel*SIM_PULSES_PER_REV/SIM_MM_PER_REV;
+  const issuedPulses = Math.round(motorDemandPulses);
+  const pulseDelta = issuedPulses-(previous?.issuedPulses ?? 0);
+  // Drop one full step on the unloaded seek, far from switch or force transitions.
+  const inject = state?.phase==="seek" && (previous?.issuedPulses ?? 0)>-640 && issuedPulses<=-640;
+  const lost = scenario==="missed-step" && inject ? Math.sign(pulseDelta)*SIM_MICROSTEPS : 0;
+  const motorRotorPulses = (previous?.motorRotorPulses ?? 0) + direction*pulseDelta-lost;
+  const shaftCounts = Math.round(motorRotorPulses*ENCODER_COUNTS_PER_REV/SIM_PULSES_PER_REV) +
+    (scenario==="encoder-spike" && inject ? 21 : 0);
+  const pos = previous ? previous.pos+direction*travel-lost*SIM_MM_PER_REV/SIM_PULSES_PER_REV : 6;
   const t = (state?.previous.t ?? 0)+TICK_MS;
   const phase = state?.phase ?? "startup";
   const nominal=phase==="cal-span" ? GRAVITY_M_S2 : phase==="cal-verify" ? GRAVITY_M_S2/2 : 0;
@@ -187,7 +222,7 @@ export function simulateObservation(state: HomingState | null, scenario: Scenari
   }
   const open = scenario==="never-hits" ? false : scenario==="open-at-start" ? true :
     scenario==="never-releases" && state?.firstHit!==null && state?.firstHit!==undefined ? true : pos<=0;
-  return {t,pos,limitOpen:open,plausiblePosition:scenario!=="encoder-lost" || phase!=="seek",alive:true,
+  return {t,pos,issuedPulses,motorDemandPulses,motorRotorPulses,shaftCounts,limitOpen:open,plausiblePosition:scenario!=="encoder-lost" || phase!=="seek",alive:true,
     left:methods.unloaded[0]+methods.scale[0]*force[0],right:methods.unloaded[1]+methods.scale[1]*force[1],
     leftIndex:t/TICK_MS,rightIndex:t/TICK_MS,skewMs:7,ages:[0,scenario==="missing-load" && phase==="contact-seek" ? 500 : 7],stop:false};
 }

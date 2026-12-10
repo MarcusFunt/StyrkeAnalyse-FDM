@@ -206,7 +206,8 @@ struct VirtualFixture {
       const double total=fractured ? 7.2 : load;
       const double right=total*loadPermille/1000.0;
       const double left=total-right;
-      // The encoder sees screw travel, not the lost motion or specimen deflection.
+      // AS5600 is on the motor shaft. This model assumes rigid motor-to-screw coupling;
+      // nut play is downstream and does not change the measured motor angle.
       const long angle=std::lround(screwMm*4096.0/1.25);
       Wire.angle=static_cast<uint16_t>((angle%4096L+4096L)%4096L);
       for (unsigned side=0;side<2;++side) {
