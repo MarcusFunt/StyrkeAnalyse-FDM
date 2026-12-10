@@ -61,6 +61,15 @@ test("narrow flexure results expose trace rows and metric evidence", async ({ pa
   await peak.focus();
   await page.keyboard.press("Enter");
   await expect(result.locator("#flex-trace-row-6")).toBeFocused();
-  await expect(result.getByRole("region", { name: /Normalized trace rows/ })).toHaveAttribute("tabindex", "0");
+  const trace = result.getByRole("region", { name: /Normalized trace rows/ });
+  await expect(trace).toHaveAttribute("tabindex", "0");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // Keep the full set of columns reachable inside the scrollable region.
+  await trace.focus();
+  await expect(trace).toBeFocused();
+  expect(await trace.evaluate((region) => {
+    region.scrollLeft = region.scrollWidth;
+    return region.scrollLeft;
+  })).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

@@ -253,7 +253,7 @@ export default function FlexurePage(props: Props) {
       {run && !props.library && !props.rig && <button className="button button-secondary" onClick={showResult}>View result</button>}
     </div>
     {props.rig && props.visible && <FlexureDevicePanel download={props.download} page={props.rig} />}
-    <div hidden={Boolean(props.rig)}>
+    <div className="flex-workbench-content" hidden={Boolean(props.rig)}>
     {!props.apiReady && <p className="flex-notice">{props.runnerDetail}</p>}
     {progress && <p role="status" className="flex-progress">{progressLabels[progress]} {jobId && <small>Attempt {jobId}</small>}</p>}
     {error && <div role="alert" className="flex-notice flex-validation"><strong>{error}</strong>
