@@ -513,3 +513,8 @@ Use the full preserved dossier and its source register as research authority; us
 - Added a test-only bridge from the GUI's mock USB port to the real firmware source compiled as a host process. The browser exercised startup, diagnostics, both known-weight calibrations, both tares, virtual home and contact, live force, clean export, firmware reboot during a second recording and local recovery. Homing remained virtual and sent no driver commands.
 - Both ARM targets rebuilt reproducibly. Inspected vector placement, DFU suffix, and startup GPIO calls; checksums and limits are in firmware/blackpill_f401cc/PREFLASH_VALIDATION.md. No production firmware changes, flash, wiring, hardware calibration or powered motion.
 - Production frontend build, 90 unit tests, all ten focused Chromium tests and host checks passed locally. Full GitHub CI remains a separate check.
+
+### EVT-20261210-as5600-offset-calibration-012
+
+- Added an offline periodic angle-compensation prototype for a fixed AS5600 mount. Fit a two-harmonic residual curve against an independent shaft reference; require a full turn in both directions and separate CW/CCW held-out runs that improve beyond the reference uncertainty. Respect magnet status, raw-export integrity and explicit device/mount identity. Keep firmware, live zero, homing, displacement analysis and native exports unchanged.
+- Synthetic software tests recovered a known injected 1.353° RMS periodic error to 0.025° RMS on each held-out direction, preserved turn count at wrap, and rejected direction disagreement, incomplete coverage and mismatched or damaged captures. This is not a measured error or calibration of the actual encoder. See docs/sop/AS5600_Offset_Compensation.md.
