@@ -1,11 +1,13 @@
-export const STORAGE_KEY = "styrkeanalyse-blackpill-profile-v1";
+export const GRAVITY_M_S2 = 9.80665;
+export const COUNTS_PER_REVOLUTION = 4096;
 export const CALIBRATION_SAMPLES = 10;
 export const MAX_CAPTURE_SAMPLES = 50000;
-export const MAX_MOVE_STEPS = 2000;
-export const MAX_STEP_RATE_SPS = 300;
-export const MAX_MOVE_DURATION_MS = 5000;
-export const COUNTS_PER_REVOLUTION = 4096;
-export const GRAVITY_M_S2 = 9.80665;
+export const HOST_STALE_MS = 500;
+export const ADC_STALE_MS = 350;
+export const ENCODER_STALE_MS = 100;
+export const MAX_RX_LINE = 1024;
+export const MAX_PAIR_SKEW_MS = 25;
+const UINT32_MAX = 0xffffffff;
 
 export type Channel = "left" | "right";
 export type PortLike = {
@@ -15,205 +17,152 @@ export type PortLike = {
   setSignals(signals: { dataTerminalReady?: boolean }): Promise<void>;
   close(): Promise<void>;
 };
-export type SerialApi = { requestPort(): Promise<PortLike> };
-export type SerialNavigator = Navigator & { serial?: SerialApi };
+export type SerialNavigator = Navigator & { serial?: { requestPort(): Promise<PortLike> } };
+export type Props = { download: (name: string, body: string, mime: string) => void };
 
-export interface ChannelCalibration {
-  zeroRaw: number | null;
-  loadedRaw: number | null;
-  referenceMassKg: number | null;
-  countsPerKg: number | null;
-  calibrationId: string | null;
-  createdAt: string | null;
+export const unsigned = ["seq", "t_ms", "left_t_ms", "right_t_ms", "left_age_ms", "right_age_ms",
+  "left_index", "right_index", "left_faults", "right_faults", "encoder_t_ms", "encoder_reference", "tx_dropped", "format_faults"] as const;
+export const bools = ["left_new", "right_new", "left_valid", "right_valid", "encoder_ok", "position_valid", "stop_latched"] as const;
+export type DeviceSample = Record<typeof unsigned[number], number> & Record<typeof bools[number], boolean> & {
+  left_raw: number; right_raw: number; encoder_status: number; encoder_raw: number; encoder_delta_counts: number;
+};
+export function isObject(x: unknown): x is Record<string, unknown> {
+  return typeof x === "object" && x !== null && !Array.isArray(x);
 }
-
-export interface DeviceConfig {
-  calibrations: Record<Channel, ChannelCalibration>;
-  referenceMassKg: string;
-  screwPitchMmPerRev: string;
-  encoderSign: 1 | -1;
-  jogSteps: string;
-  jogRateSps: string;
+function integer(x: unknown, min: number, max: number): x is number {
+  return typeof x === "number" && Number.isInteger(x) && x >= min && x <= max;
 }
-
-export interface DeviceSample {
-  seq: number;
-  t_ms: number;
-  left_t_ms: number;
-  right_t_ms: number;
-  left_new: boolean;
-  right_new: boolean;
-  left_age_ms: number;
-  right_age_ms: number;
-  left_raw: number;
-  right_raw: number;
-  encoder_ok: boolean;
-  position_valid: boolean;
-  encoder_raw: number;
-  encoder_delta_counts: number;
-  driver_armed: boolean;
-  moving: boolean;
-  remaining_steps: number;
-}
-
-export interface CaptureContext {
-  calibrations: Record<Channel, ChannelCalibration>;
-  zeroRaw: Record<Channel, number | null>;
-  screwPitchMmPerRev: number | null;
-  encoderSign: 1 | -1;
-}
-
-export interface CapturedSample {
-  sample: DeviceSample;
-  rawLine: string;
-}
-
-export interface CaptureWaiter {
-  channel: Channel;
-  remaining: number;
-  total: number;
-  timer: number;
-  resolve: (average: number) => void;
-  reject: (error: Error) => void;
-}
-
-export interface Props {
-  download: (name: string, body: string, mime: string) => void;
-}
-
-export function emptyCalibration(): ChannelCalibration {
-  return { zeroRaw: null, loadedRaw: null, referenceMassKg: null, countsPerKg: null, calibrationId: null, createdAt: null };
-}
-
-export function defaultConfig(): DeviceConfig {
-  return {
-    calibrations: { left: emptyCalibration(), right: emptyCalibration() },
-    referenceMassKg: "1.000",
-    screwPitchMmPerRev: "",
-    encoderSign: 1,
-    jogSteps: "100",
-    jogRateSps: "100",
-  };
-}
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-export function storedCalibration(value: unknown): ChannelCalibration {
-  const result = emptyCalibration();
-  if (!isObject(value)) return result;
-  const finite = (key: string) => typeof value[key] === "number" && Number.isFinite(value[key]) ? value[key] as number : null;
-  return {
-    zeroRaw: finite("zeroRaw"),
-    loadedRaw: finite("loadedRaw"),
-    referenceMassKg: finite("referenceMassKg"),
-    countsPerKg: finite("countsPerKg"),
-    calibrationId: typeof value.calibrationId === "string" ? value.calibrationId : null,
-    createdAt: typeof value.createdAt === "string" ? value.createdAt : null,
-  };
-}
-
-export function readConfig(): DeviceConfig {
-  const fallback = defaultConfig();
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
-    const value: unknown = JSON.parse(raw);
-    if (!isObject(value)) return fallback;
-    const calibrations = isObject(value.calibrations) ? value.calibrations : {};
-    const text = (key: string, defaultValue: string) => typeof value[key] === "string" ? value[key] as string : defaultValue;
-    return {
-      calibrations: { left: storedCalibration(calibrations.left), right: storedCalibration(calibrations.right) },
-      referenceMassKg: text("referenceMassKg", fallback.referenceMassKg),
-      screwPitchMmPerRev: text("screwPitchMmPerRev", fallback.screwPitchMmPerRev),
-      encoderSign: value.encoderSign === -1 ? -1 : 1,
-      jogSteps: text("jogSteps", fallback.jogSteps),
-      jogRateSps: text("jogRateSps", fallback.jogRateSps),
-    };
-  } catch {
-    return fallback;
-  }
-}
-
-export function finiteNumber(value: string): number | null {
-  const parsed = Number(value);
-  return value.trim() !== "" && Number.isFinite(parsed) ? parsed : null;
-}
-
-export function csvCell(value: unknown): string {
-  return `"${String(value ?? "").replaceAll('"', '""')}"`;
-}
-
 export function parseSample(value: Record<string, unknown>): DeviceSample | null {
-  const numericFields = ["seq", "t_ms", "left_t_ms", "right_t_ms", "left_age_ms", "right_age_ms", "left_raw", "right_raw", "encoder_raw", "encoder_delta_counts", "remaining_steps"];
-  if (numericFields.some((key) => typeof value[key] !== "number" || !Number.isFinite(value[key]))) return null;
-  return {
-    seq: value.seq as number,
-    t_ms: value.t_ms as number,
-    left_t_ms: value.left_t_ms as number,
-    right_t_ms: value.right_t_ms as number,
-    left_new: value.left_new === true,
-    right_new: value.right_new === true,
-    left_age_ms: value.left_age_ms as number,
-    right_age_ms: value.right_age_ms as number,
-    left_raw: value.left_raw as number,
-    right_raw: value.right_raw as number,
-    encoder_ok: value.encoder_ok === true,
-    position_valid: value.position_valid === true,
-    encoder_raw: value.encoder_raw as number,
-    encoder_delta_counts: value.encoder_delta_counts as number,
-    driver_armed: value.driver_armed === true,
-    moving: value.moving === true,
-    remaining_steps: value.remaining_steps as number,
-  };
+  if (!unsigned.every(k => integer(value[k], 0, UINT32_MAX)) || !bools.every(k => typeof value[k] === "boolean")) return null;
+  if (!integer(value.left_raw, -8388608, 8388607) || !integer(value.right_raw, -8388608, 8388607)
+    || !integer(value.encoder_raw, 0, 4095) || !integer(value.encoder_status, -1, 255)
+    || !integer(value.encoder_delta_counts, -2147483648, 2147483647)) return null;
+  if (value.position_valid && !value.encoder_ok || value.encoder_ok && ((value.encoder_status & 0x38) !== 0x20)) return null;
+  return value as unknown as DeviceSample;
 }
 
-export function currentKg(sample: DeviceSample | null, channel: Channel, calibration: ChannelCalibration, zeroRaw: number | null): number | null {
-  if (!sample || calibration.countsPerKg === null || calibration.countsPerKg === 0 || zeroRaw === null) return null;
-  const age = channel === "left" ? sample.left_age_ms : sample.right_age_ms;
-  if (age > 250) return null;
-  const raw = channel === "left" ? sample.left_raw : sample.right_raw;
-  return (raw - zeroRaw) / calibration.countsPerKg;
+export function parseHello(value: Record<string, unknown>) {
+  if (value.protocol !== "fdm-loadrig" || value.protocol_version !== 2 || value.motion_enabled !== false ||
+      typeof value.device_id !== "string" || !/^[0-9a-f]{24}$/.test(value.device_id) ||
+      typeof value.firmware_version !== "string" || !/^[0-9a-z.-]{1,32}$/i.test(value.firmware_version)) return null;
+  return { id: value.device_id, firmware: value.firmware_version };
 }
 
-export function captureCsv(rows: CapturedSample[], context: CaptureContext): string {
-  const header = [
-    "time_s", "device_time_ms", "sequence", "left_raw", "right_raw", "left_new", "right_new",
-    "left_age_ms", "right_age_ms", "left_force_n", "right_force_n", "force_total_n",
-    "encoder_ok", "encoder_position_valid", "encoder_raw", "encoder_delta_counts",
-    "crosshead_position_mm", "driver_armed", "moving", "remaining_steps",
-    "left_session_zero_raw", "right_session_zero_raw",
-    "left_calibration_zero_raw", "right_calibration_zero_raw",
-    "left_loaded_raw", "right_loaded_raw", "left_reference_mass_kg", "right_reference_mass_kg",
-    "left_counts_per_kg", "right_counts_per_kg", "left_calibration_id", "right_calibration_id",
-    "left_calibration_created_at", "right_calibration_created_at", "screw_pitch_mm_per_rev", "encoder_sign", "raw_json",
-  ];
-  const originMs = rows[0]?.sample.t_ms ?? 0;
-  const data = rows.map(({ sample, rawLine }) => {
-    const leftKg = currentKg(sample, "left", context.calibrations.left, context.zeroRaw.left);
-    const rightKg = currentKg(sample, "right", context.calibrations.right, context.zeroRaw.right);
-    const leftForce = leftKg === null ? null : leftKg * GRAVITY_M_S2;
-    const rightForce = rightKg === null ? null : rightKg * GRAVITY_M_S2;
-    const totalForce = leftForce === null || rightForce === null ? null : leftForce + rightForce;
-    const crosshead = context.screwPitchMmPerRev === null || !sample.position_valid
-      ? null
-      : sample.encoder_delta_counts * context.encoderSign * context.screwPitchMmPerRev / COUNTS_PER_REVOLUTION;
-    const cells: unknown[] = [
-      ((sample.t_ms - originMs) >>> 0) / 1000, sample.t_ms, sample.seq, sample.left_raw, sample.right_raw,
-      sample.left_new, sample.right_new, sample.left_age_ms, sample.right_age_ms,
-      leftForce, rightForce, totalForce, sample.encoder_ok, sample.position_valid, sample.encoder_raw,
-      sample.encoder_delta_counts, crosshead, sample.driver_armed, sample.moving, sample.remaining_steps,
-      context.zeroRaw.left, context.zeroRaw.right,
-      context.calibrations.left.zeroRaw, context.calibrations.right.zeroRaw,
-      context.calibrations.left.loadedRaw, context.calibrations.right.loadedRaw,
-      context.calibrations.left.referenceMassKg, context.calibrations.right.referenceMassKg,
-      context.calibrations.left.countsPerKg, context.calibrations.right.countsPerKg,
-      context.calibrations.left.calibrationId, context.calibrations.right.calibrationId,
-      context.calibrations.left.createdAt, context.calibrations.right.createdAt,
-      context.screwPitchMmPerRev, context.encoderSign, rawLine,
-    ];
-    return cells.map(csvCell).join(",");
-  });
-  return [header.map(csvCell).join(","), ...data].join("\r\n") + "\r\n";
+export function clockAdvance(previous: DeviceSample, current: DeviceSample) {
+  // Modulo works across genuine rollover without turning a reboot into 49 days.
+  const millis = (current.t_ms - previous.t_ms) >>> 0;
+  const sequence = (current.seq - previous.seq) >>> 0;
+  // A larger device gap is a capture continuity break regardless of cause.
+  return sequence && sequence < 0x80000000 && millis <= 10000
+    ? { millis, missed: sequence - 1 } : null;
+}
+
+export class JsonLines {
+  private text = "";
+  private discard = false;
+  push(chunk: string) {
+    const lines: string[] = [];
+    let dropped = 0;
+    for (const c of chunk) {
+      if (c === "\n") {
+        if (this.discard) ++dropped;
+        else if (this.text.trim()) lines.push(this.text.replace(/\r$/, ""));
+        this.text = "";
+        this.discard = false;
+      } else if (!this.discard) {
+        if (this.text.length === MAX_RX_LINE) { this.text = ""; this.discard = true; }
+        else this.text += c;
+      }
+    }
+    return { lines, dropped };
+  }
+  unfinished() { return this.discard || this.text.length > 0; }
+}
+export type Summary = { mean: number; sd: number; min: number; max: number; count: number };
+export function describe(raw: number[]): Summary {
+  if (raw.length < 2) throw new Error("At least two independent conversions are required.");
+  const mean = raw.reduce((a, b) => a + b, 0) / raw.length;
+  return { mean, sd: Math.sqrt(raw.reduce((a, b) => a + (b - mean) ** 2, 0) / (raw.length - 1)),
+    min: Math.min(...raw), max: Math.max(...raw), count: raw.length };
+}
+export type Calibration = {
+  zero: Summary; loaded: Summary; referenceMassKg: number; countsPerKg: number; id: string; createdAt: string;
+};
+export function calibrate(zero: Summary, loaded: Summary, kg: number): Calibration {
+  const change = loaded.mean - zero.mean;
+  if (!Number.isFinite(kg) || kg <= 0 || !Number.isFinite(change / kg) ||
+      Math.abs(change) <= 10 * Math.max(1, zero.sd, loaded.sd))
+    throw new Error("Reference change is too small relative to noise. Check the bridge, loading and settling.");
+  return { zero, loaded, referenceMassKg: kg, countsPerKg: change / kg, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+}
+export type Profile = {
+  sensorIds: Record<Channel, string>; calibrations: Record<Channel, Calibration | null>;
+  mmPerEncoderRev: string; sign: 1 | -1;
+};
+export function emptyProfile(): Profile {
+  return { sensorIds: { left: "", right: "" }, calibrations: { left: null, right: null }, mmPerEncoderRev: "", sign: 1 };
+}
+export function profileKey(id: string) { return "styrkeanalyse-loadrig-v2-" + id; }
+export function getProfile(id: string): Profile {
+  const fallback = emptyProfile();
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(profileKey(id)) ?? "null");
+    if (!isObject(v) || !isObject(v.sensorIds) || !isObject(v.calibrations)) return fallback;
+    for (const side of ["left", "right"] as const) {
+      if (typeof v.sensorIds[side] === "string") fallback.sensorIds[side] = v.sensorIds[side].slice(0, 64);
+      const c = v.calibrations[side];
+      if (isObject(c) && isObject(c.zero) && isObject(c.loaded) &&
+          typeof c.zero.mean === "number" && Number.isFinite(c.zero.mean) &&
+          typeof c.countsPerKg === "number" && Number.isFinite(c.countsPerKg) && c.countsPerKg !== 0)
+        fallback.calibrations[side] = c as Calibration;
+    }
+    if (typeof v.mmPerEncoderRev === "string") fallback.mmPerEncoderRev = v.mmPerEncoderRev;
+    fallback.sign = v.sign === -1 ? -1 : 1;
+    return fallback;
+  } catch { return fallback; }
+}
+export function positive(value: string) {
+  const x = Number(value);
+  return x > 0 && Number.isFinite(x) ? x : null;
+}
+export function currentForce(sample: DeviceSample, channel: Channel, calibration: Calibration | null, zeroRaw: number | null) {
+  if (!sample[`${channel}_valid`] || sample[`${channel}_age_ms`] > ADC_STALE_MS || !calibration || zeroRaw === null) return null;
+  const force = (sample[`${channel}_raw`] - zeroRaw) / calibration.countsPerKg * GRAVITY_M_S2;
+  return Number.isFinite(force) ? force : null;
+}
+export interface CaptureContext {
+  id: string; deviceId: string; firmware: string; startedAt: string;
+  profile: Profile; zero: Record<Channel, number | null>; pairSkewMs: number;
+}
+export type CaptureFrame = { line: string; elapsedMs: number | null; sample: DeviceSample | null };
+export type CaptureMeta = {
+  context: CaptureContext; status: "recording" | "completed" | "incomplete";
+  reason: string; frames: number; malformed: number; missed: number;
+};
+
+function csvCell(x: unknown) { return '"' + String(x ?? "").replaceAll('"', '""') + '"'; }
+export const captureColumns = [
+  "time_s","device_time_ms","sequence","left_raw","right_raw","left_t_ms","right_t_ms","left_valid","right_valid",
+  "left_new","right_new","left_force_n","right_force_n","pair_skew_ms","force_total_n_estimate",
+  "encoder_raw","encoder_t_ms","position_valid","encoder_reference","encoder_delta_counts","crosshead_position_mm_estimate",
+  "left_index","right_index","tx_dropped","format_faults","raw_json",
+];
+export function captureCsv(rows: CaptureFrame[], c: CaptureContext) {
+  const output = [captureColumns.map(csvCell).join(",")];
+  const mm = positive(c.profile.mmPerEncoderRev);
+  for (const row of rows) {
+    if (!row.sample || row.elapsedMs === null) continue;
+    const s = row.sample;
+    const l = currentForce(s, "left", c.profile.calibrations.left, c.zero.left);
+    const r = currentForce(s, "right", c.profile.calibrations.right, c.zero.right);
+    // Compare channel ages, not raw times; ages stay ordered across millis wrap.
+    const skew = Math.abs(s.left_age_ms - s.right_age_ms);
+    const paired = l !== null && r !== null && skew <= c.pairSkewMs && (s.left_new || s.right_new) ? l + r : null;
+    const travel = mm !== null && s.position_valid && ((s.t_ms - s.encoder_t_ms) >>> 0) <= ENCODER_STALE_MS
+      ? s.encoder_delta_counts * c.profile.sign * mm / COUNTS_PER_REVOLUTION : null;
+    output.push([row.elapsedMs / 1000,s.t_ms,s.seq,s.left_raw,s.right_raw,s.left_t_ms,s.right_t_ms,s.left_valid,s.right_valid,
+      s.left_new,s.right_new,l,r,skew,paired,s.encoder_raw,s.encoder_t_ms,s.position_valid,s.encoder_reference,
+      s.encoder_delta_counts,travel,s.left_index,s.right_index,s.tx_dropped,s.format_faults,row.line].map(csvCell).join(","));
+  }
+  return output.join("\r\n") + "\r\n";
 }

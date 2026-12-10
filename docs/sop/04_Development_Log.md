@@ -464,3 +464,10 @@ Use the full preserved dossier and its source register as research authority; us
 - PASS: in the **Verify** workflow, the Python package tests, 69 existing frontend tests, TypeScript/Vite frontend build, both Windows LF/CRLF verification jobs, and the pinned experimental-reduction image build completed successfully.
 - The remaining FEM/runner image and broader verification steps were still running when this entry was added. This CI does not flash a board or exercise Web Serial with hardware.
 - No physical load-cell calibration, force check, TMC motion check or endstop/emergency-stop validation is claimed. The 69 frontend tests are existing project tests; no new tests were added for the device panel.
+
+### EVT-20261210-blackpill-sensor-only-002 - review corrections
+
+- Supersedes the original draft's jog and PA6 EN claims. EN is PB0 in the new application and stays inactive; PA6 must be disconnected from ENN on previously wired kits. No powered move commands remain. Do not supply motor VM during bring-up. External ENN pull-up and physical reset/power-off checks are still required.
+- Protocol 2 gates the client on a strict sensor-only hello and correlates encoder-zero acknowledgments and reference IDs. Adds per-channel converter timing/fault status, bounded HX711 clock highs and conservative settling, AS5600 field/read checks and invalidation on gaps or improbable changes, explicit device/wire loss evidence, and no display of frozen readings as fresh.
+- Capture export pairs only within an explicit time-skew rule, distinguishes resets from clock rollover, and keeps append-only batches with raw JSONL, checksum and calibration snapshots. No readiness or approved laboratory calibration inferred from the draft profile. Each physical channel mapping must be confirmed.
+- Added host firmware and frontend protocol checks, pinned the firmware platform/core, and added both firmware environments to CI. Validation below remains software-only; no flash, physical calibration, sensor timing under real USB load, nor powered rig tests.

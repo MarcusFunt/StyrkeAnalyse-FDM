@@ -1,550 +1,474 @@
 import { useEffect, useRef, useState } from "react";
 import "./flexure-device.css";
 import {
-  CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, MAX_CAPTURE_SAMPLES, MAX_MOVE_DURATION_MS,
-  GRAVITY_M_S2, MAX_MOVE_STEPS, MAX_STEP_RATE_SPS, STORAGE_KEY, captureCsv, currentKg, emptyCalibration,
-  finiteNumber, isObject, parseSample, readConfig,
-  type CaptureContext, type CaptureWaiter, type CapturedSample, type Channel,
-  type ChannelCalibration, type DeviceSample, type DeviceConfig, type PortLike,
-  type Props, type SerialNavigator,
+  ADC_STALE_MS, CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, ENCODER_STALE_MS,
+  HOST_STALE_MS, MAX_CAPTURE_SAMPLES, MAX_PAIR_SKEW_MS, JsonLines,
+  calibrate, captureCsv, clockAdvance, currentForce, describe, emptyProfile, getProfile, isObject,
+  parseHello, parseSample, positive, profileKey,
+  type CaptureFrame, type CaptureMeta, type Channel, type DeviceSample, type PortLike, type Profile, type Props, type SerialNavigator, type Summary,
 } from "./flexureDeviceModel";
+import { listCaptures, loadCapture, saveCapture } from "./flexureCaptureStore";
 
-export default function FlexureDevicePanel({ download }: Props) {
-  const [config, setConfig] = useState<DeviceConfig>(readConfig);
-  const [connection, setConnection] = useState("Disconnected");
-  const [connected, setConnected] = useState(false);
-  const [firmware, setFirmware] = useState("");
-  const [latest, setLatest] = useState<DeviceSample | null>(null);
-  const [driverArmed, setDriverArmed] = useState(false);
-  const [moving, setMoving] = useState(false);
-  const [supervised, setSupervised] = useState(false);
-  const [captureBusy, setCaptureBusy] = useState(false);
-  const [captureMessage, setCaptureMessage] = useState("");
-  const [captureActive, setCaptureActive] = useState(false);
-  const [capturedCount, setCapturedCount] = useState(0);
+type PortSession = {
+  port: PortLike; reader: ReadableStreamDefaultReader<Uint8Array> | null; opening: boolean;
+  closed: boolean; identity: ReturnType<typeof parseHello>; last: DeviceSample | null; receivedAt: number;
+  handshake: number; ready: boolean;
+};
+type ActiveCapture = {
+  meta: CaptureMeta; batch: CaptureFrame[]; last: DeviceSample | null;
+  elapsed: number; nextSave: number; pending: number;
+};
+type Average = {
+  channel: Channel; readings: number[]; lastIndex: number | null;
+  timer: number; resolve: (s: Summary)=>void; reject: (e: Error)=>void;
+};
+type PendingZero = { id: number; timer: number; reference?: number };
+const z = () => ({ left: null, right: null } as Record<Channel, number | null>);
+const zz = () => ({ left: null, right: null } as Record<Channel, Summary | null>);
+const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
+
+export default function FlexureDevicePanel({download}: Props) {
+  const [profile, setProfile] = useState(emptyProfile);
+  const [device, setDevice] = useState<ReturnType<typeof parseHello>>(null);
+  const [state, setState] = useState("Disconnected");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const portRef = useRef<PortLike | null>(null);
-  const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
-  const readerTaskRef = useRef<Promise<void> | null>(null);
-  const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const helloSeenRef = useRef(false);
-  const waitersRef = useRef<CaptureWaiter[]>([]);
-  const recordingRef = useRef(false);
-  const capturedRowsRef = useRef<CapturedSample[]>([]);
-  const rawLinesRef = useRef<string[]>([]);
-  const captureContextRef = useRef<CaptureContext | null>(null);
-  const latestRef = useRef<DeviceSample | null>(null);
-
-  const serialApi = (typeof navigator !== "undefined" ? (navigator as SerialNavigator).serial : undefined);
+  const [fresh, setFresh] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [latest, setLatest] = useState<DeviceSample | null>(null);
+  const [sessionZero, setSessionZero] = useState(z);
+  const [zeroes, setZeroes] = useState(zz);
+  const [mass, setMass] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [frameCount, setFrameCount] = useState(0);
+  const [saved, setSaved] = useState<CaptureMeta[]>([]);
+  const [selected, setSelected] = useState("");
+  const [storageReady, setStorageReady] = useState(false);
+  const [zeroBusy, setZeroBusy] = useState(false);
+  const lifetime = useRef(0);
+  const connecting = useRef(false);
+  const serial = useRef<PortSession | null>(null);
+  const active = useRef<ActiveCapture | null>(null);
+  const storageQueue = useRef<Promise<void>>(Promise.resolve());
+  const average = useRef<Average | null>(null);
+  const pendingZero = useRef<PendingZero | null>(null);
+  const commandId = useRef(0);
+  const displayedAt = useRef(0);
+  const api = typeof navigator === "undefined" ? undefined : (navigator as SerialNavigator).serial;
   const secure = typeof window !== "undefined" && window.isSecureContext;
 
-  useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(config)); }
-    catch { /* The live controls continue to work for this tab if storage is unavailable. */ }
-  }, [config]);
+  function rejectAverage(reason: string) {
+    const work = average.current;
+    if (!work) return;
+    average.current = null;
+    window.clearTimeout(work.timer);
+    work.reject(new Error(reason));
+  }
+  function forgetZero() {
+    if (pendingZero.current) window.clearTimeout(pendingZero.current.timer);
+    pendingZero.current = null;
+    setZeroBusy(false);
+  }
+  function refreshCaptures(token = lifetime.current) {
+    return listCaptures().then(items => {
+      if (token !== lifetime.current) return;
+      setSaved(items);
+      setSelected(current => items.some(item => item.context.id === current) ? current : (items[0]?.context.id ?? ""));
+      setStorageReady(true);
+    }).catch(cause => {
+      if (token === lifetime.current) { setStorageReady(false); setError(`Capture storage unavailable: ${errorMessage(cause)}`); }
+    });
+  }
+  function flush(c: ActiveCapture) {
+    const batch = c.batch.splice(0, c.batch.length);
+    const first = c.nextSave;
+    c.nextSave += batch.length;
+    const metadata = structuredClone(c.meta);
+    const token = lifetime.current;
+    ++c.pending;
+    storageQueue.current = storageQueue.current.then(async () => {
+      await saveCapture(metadata, batch, first);
+    }).catch(cause => {
+      if (active.current === c) active.current = null;
+      if (token === lifetime.current) {
+        setError(`Capture storage failed. Earlier committed batches may still be recoverable: ${errorMessage(cause)}`);
+        setRecording(false);
+        void refreshCaptures(token);
+      }
+    }).finally(() => { --c.pending; });
+    return storageQueue.current;
+  }
+  function finishCapture(reason: string, complete = false, notify = true) {
+    const c = active.current;
+    if (!c) return;
+    active.current = null;
+    c.meta.status = complete ? "completed" : "incomplete";
+    c.meta.reason = reason;
+    if (notify) { setRecording(false); setMessage(reason); }
+    const token = lifetime.current;
+    void flush(c).then(() => { if (notify) void refreshCaptures(token); });
+  }
+  function append(c: ActiveCapture, frame: CaptureFrame) {
+    c.batch.push(frame);
+    ++c.meta.frames;
+    if (c.meta.frames >= MAX_CAPTURE_SAMPLES) { finishCapture("Capture ended at the frame limit; download the recorded portion."); return; }
+    if (c.pending >= 12) { finishCapture("Storage fell behind; recording stopped rather than dropping frames."); return; }
+    if (c.batch.length >= 32) void flush(c);
+  }
+
+  async function closeSession(s: PortSession, reason: string, notify = true) {
+    if (s.closed) return;
+    s.closed = true;
+    if (serial.current === s) serial.current = null;
+    window.clearTimeout(s.handshake);
+    finishCapture(reason, false, notify);
+    rejectAverage(reason);
+    if (notify) {
+      forgetZero();
+      setFresh(false); setLatest(null); setDevice(null); setConfirmed(false); setState("Disconnected");
+    } else {
+      if (pendingZero.current) window.clearTimeout(pendingZero.current.timer);
+      pendingZero.current = null;
+    }
+    try { await s.reader?.cancel(); } catch { /* Port already removed. */ }
+    if (!s.opening) {
+      try { await s.port.setSignals({dataTerminalReady:false}); } catch { /* Port already removed. */ }
+      try { await s.port.close(); } catch { /* Reader finally also attempts close. */ }
+    }
+  }
 
   useEffect(() => {
+    const token = ++lifetime.current;
+    void refreshCaptures(token);
+    const watch = window.setInterval(() => {
+      const session = serial.current;
+      if (session?.ready && session.receivedAt && performance.now() - session.receivedAt > HOST_STALE_MS) {
+        setFresh(false);
+        setLatest(null);
+        setState("Stale: no sensor frames");
+        finishCapture("Capture interrupted: USB sensor frames stopped.");
+        rejectAverage("No fresh USB sensor frames.");
+      }
+      const c = active.current;
+      if (c?.batch.length) void flush(c);
+    }, 250);
+    function onPageHide() {
+      finishCapture("Page closed while recording.", false, false);
+    }
+    window.addEventListener("pagehide", onPageHide);
     return () => {
-      const port = portRef.current;
-      const reader = readerRef.current;
-      const readerTask = readerTaskRef.current;
-      portRef.current = null;
-      readerRef.current = null;
-      readerTaskRef.current = null;
-      recordingRef.current = false;
-      rejectPendingCaptures("The USB device panel was closed during calibration.");
-      if (!port) return;
-      void (async () => {
-        try {
-          await writeQueueRef.current;
-          if (port.writable) {
-            const writer = port.writable.getWriter();
-            await writer.write(new TextEncoder().encode('{"cmd":"stop"}\n'));
-            writer.releaseLock();
-          }
-        } catch { /* Best effort: jog moves are finite and firmware-capped. */ }
-        try { await reader?.cancel(); } catch { /* Port may already be closed. */ }
-        try { await readerTask; } catch { /* Reader loop already ended. */ }
-        try { await port.setSignals({ dataTerminalReady: false }); } catch { /* Already disconnected. */ }
-        try { await port.close(); } catch { /* Port may already be closed. */ }
-      })();
+      ++lifetime.current;
+      window.clearInterval(watch);
+      window.removeEventListener("pagehide", onPageHide);
+      const s = serial.current;
+      if (s) void closeSession(s, "Acquisition panel closed.", false);
     };
   }, []);
 
-  function updateConfig(patch: Partial<DeviceConfig>) {
-    setConfig((current) => ({ ...current, ...patch }));
+  function updateProfile(update: Profile) {
+    setProfile(update);
+    if (!device) return;
+    try { localStorage.setItem(profileKey(device.id), JSON.stringify(update)); }
+    catch (cause) { setError(`Draft profile could not be saved: ${errorMessage(cause)}`); }
   }
-
-  function rejectPendingCaptures(reason: string) {
-    for (const waiter of waitersRef.current.splice(0)) {
-      window.clearTimeout(waiter.timer);
-      waiter.reject(new Error(reason));
+  function handleLine(line: string, session: PortSession) {
+    let candidate: unknown;
+    try { candidate = JSON.parse(line); } catch { /* Mark malformed below. */ }
+    const c = active.current;
+    if (!isObject(candidate)) {
+      if (c) { ++c.meta.malformed; append(c, {line, sample:null, elapsedMs:null}); }
+      return;
     }
-  }
-
-  const sessionZeroRef = useRef<Record<Channel, number | null>>({ left: null, right: null });
-  const [sessionZero, setSessionZero] = useState<Record<Channel, number | null>>({ left: null, right: null });
-  sessionZeroRef.current = sessionZero;
-
-  function handleLine(line: string) {
-    const clean = line.trim();
-    if (!clean) return;
-    if (recordingRef.current) {
-      if (rawLinesRef.current.length < MAX_CAPTURE_SAMPLES * 2) rawLinesRef.current.push(clean);
-      else {
-        recordingRef.current = false;
-        setCaptureActive(false);
-        setCaptureMessage("Capture reached its in-memory limit and was stopped. Download the saved portion now.");
-      }
-    }
-    let value: unknown;
-    try { value = JSON.parse(clean); }
-    catch { return; }
-    if (!isObject(value)) return;
-    if (value.type === "hello") {
-      if (value.protocol !== "fdm-loadrig" || value.protocol_version !== 1) {
-        setError("The connected device speaks an unsupported protocol version.");
+    if (candidate.type === "hello") {
+      const identity = parseHello(candidate);
+      if (!identity || (session.identity && (session.identity.id !== identity.id || session.identity.firmware !== identity.firmware))) {
+        setError("Wrong firmware or device changed. Flash the matching USB sensor-only image before recording.");
+        void closeSession(session, "Device identity or protocol mismatch.");
         return;
       }
-      if (!helloSeenRef.current) {
-        helloSeenRef.current = true;
-        setFirmware(typeof value.firmware_version === "string" ? value.firmware_version : "unknown");
-        setConnection("Connected");
-        setMessage("Black Pill is connected. Sensor values are raw until calibrated.");
+      if (!session.ready) {
+        session.ready = true;
+        session.identity = identity;
+        window.clearTimeout(session.handshake);
+        setState("Connected; waiting for samples");
+        setDevice(identity);
+        setProfile(getProfile(identity.id));
       }
+      if (c) append(c, {line, sample:null, elapsedMs:null});
       return;
     }
-    if (value.type === "ack" || value.type === "sample") {
-      if (typeof value.driver_armed === "boolean") setDriverArmed(value.driver_armed);
-      if (typeof value.moving === "boolean") setMoving(value.moving);
-    }
-    if (value.type !== "sample") {
-      if (value.type === "error") setError(typeof value.message === "string" ? value.message : "Device reported an error.");
-      if (value.type === "event" && value.event === "button_stop") setMessage("PB12 stopped the step pulses; the driver remains enabled.");
+    if (!session.ready) return;
+    if (candidate.type === "ack" && candidate.cmd === "ZERO" && pendingZero.current &&
+        candidate.id === pendingZero.current.id && typeof candidate.ok === "boolean" && typeof candidate.reason === "string") {
+      if (candidate.ok && typeof candidate.encoder_reference === "number") pendingZero.current.reference = candidate.encoder_reference;
+      else { forgetZero(); setError(`Encoder reference rejected: ${candidate.reason}`); }
       return;
     }
-
-    const sample = parseSample(value);
-    if (!sample) return;
-    latestRef.current = sample;
-    setLatest(sample);
-    if (recordingRef.current) {
-      if (capturedRowsRef.current.length >= MAX_CAPTURE_SAMPLES) {
-        recordingRef.current = false;
-        setCaptureActive(false);
-        setCaptureMessage("Capture reached 50,000 samples and was stopped. Download the saved portion now.");
+    const sample = candidate.type === "sample" ? parseSample(candidate) : null;
+    if (!sample) {
+      if (c) { ++c.meta.malformed; append(c, {line, sample:null, elapsedMs:null}); }
+      return;
+    }
+    if (pendingZero.current?.reference !== undefined && sample.encoder_reference === pendingZero.current.reference) {
+      forgetZero();
+      setMessage(sample.position_valid ? "Encoder reference accepted by the Black Pill." : "Reference set, but the encoder no longer has a valid position.");
+    }
+    const previous = session.last;
+    if (previous && !clockAdvance(previous, sample)) {
+      finishCapture("Device reset or sequence/time discontinuity; start a new capture.");
+      rejectAverage("Calibration interrupted by a device reset or stream discontinuity.");
+      setSessionZero(z());
+      setZeroes(zz());
+      setConfirmed(false);
+    }
+    session.last = sample;
+    session.receivedAt = performance.now();
+    // Fast stream to storage; live React updates no more than 20 Hz.
+    if (session.receivedAt - displayedAt.current >= 50 || !previous) {
+      displayedAt.current = session.receivedAt;
+      setLatest(sample);
+      setFresh(true);
+      setState("Connected");
+      setFrameCount(active.current?.meta.frames ?? 0);
+    }
+    const current = active.current;
+    if (current) {
+      const advance = current.last && clockAdvance(current.last, sample);
+      if (current.last && (!advance || current.last.encoder_reference !== sample.encoder_reference)) {
+        finishCapture("Device time or encoder reference changed; capture ended.");
       } else {
-        capturedRowsRef.current.push({ sample, rawLine: clean });
-        setCapturedCount(capturedRowsRef.current.length);
+        current.elapsed += advance ? advance.millis : 0;
+        current.meta.missed += advance ? advance.missed : 0;
+        current.last = sample;
+        append(current, {line, sample, elapsedMs:current.elapsed});
       }
     }
 
-    for (let index = waitersRef.current.length - 1; index >= 0; index -= 1) {
-      const waiter = waitersRef.current[index];
-      const fresh = waiter.channel === "left" ? sample.left_new : sample.right_new;
-      if (!fresh) continue;
-      waiter.total += waiter.channel === "left" ? sample.left_raw : sample.right_raw;
-      waiter.remaining -= 1;
-      if (waiter.remaining === 0) {
-        window.clearTimeout(waiter.timer);
-        waitersRef.current.splice(index, 1);
-        waiter.resolve(waiter.total / CALIBRATION_SAMPLES);
+    const a = average.current;
+    if (!a) return;
+    const side = a.channel;
+    if (sample[`${side}_new`] && sample[`${side}_valid`] && sample[`${side}_age_ms`] <= ADC_STALE_MS &&
+        sample[`${side}_index`] !== a.lastIndex) {
+      a.lastIndex = sample[`${side}_index`];
+      a.readings.push(sample[`${side}_raw`]);
+      if (a.readings.length === CALIBRATION_SAMPLES) {
+        window.clearTimeout(a.timer);
+        average.current = null;
+        a.resolve(describe(a.readings));
       }
     }
   }
 
   async function connect() {
-    setError("");
-    setMessage("");
-    if (!secure) {
-      setError("USB serial requires a secure page. Open this GUI on the USB-connected PC through localhost or HTTPS.");
-      return;
-    }
-    if (!serialApi) {
-      setError("Web Serial is unavailable here. Use desktop Chrome or Edge on the computer connected to the Black Pill.");
-      return;
-    }
-    setConnection("Choose the Black Pill USB serial port…");
-    let openedPort: PortLike | null = null;
+    if (!api || !secure || connecting.current || serial.current) return;
+    connecting.current = true;
+    const token = lifetime.current;
+    setError(""); setMessage(""); setState("Choose USB port…"); setFresh(false);
+    setLatest(null); setDevice(null); setConfirmed(false); setSessionZero(z()); setZeroes(zz());
+    let session: PortSession | null = null;
     try {
-      const port = await serialApi.requestPort();
-      await port.open({ baudRate: 115200 });
-      openedPort = port;
-      await port.setSignals({ dataTerminalReady: true });
-      if (!port.readable) throw new Error("USB serial opened without a readable stream.");
-      portRef.current = port;
-      setConnected(true);
-      setFirmware("");
-      helloSeenRef.current = false;
-      setLatest(null);
-      latestRef.current = null;
-      setDriverArmed(false);
-      setMoving(false);
-      setSessionZero({ left: null, right: null });
-      setConnection("Connected; waiting for firmware…");
+      const port = await api.requestPort();
+      if (token !== lifetime.current) return;
+      session = {port, reader:null, opening:true, closed:false, identity:null, last:null, receivedAt:0, handshake:0, ready:false};
+      serial.current = session;
+      await port.open({baudRate:115200});
+      session.opening = false;
+      if (session.closed || token !== lifetime.current) return;
+      await port.setSignals({dataTerminalReady:true});
+      if (session.closed || token !== lifetime.current) return;
+      if (!port.readable) throw new Error("USB port has no readable stream.");
       const reader = port.readable.getReader();
-      readerRef.current = reader;
-      const readerTask = (async () => {
-        const decoder = new TextDecoder();
-        let buffer = "";
-        try {
-          while (portRef.current === port) {
-            const result = await reader.read();
-            if (result.done) {
-              buffer += decoder.decode();
-              if (buffer.trim()) handleLine(buffer);
-              break;
-            }
-            buffer += decoder.decode(result.value, { stream: true });
-            let newline = buffer.indexOf("\n");
-            while (newline >= 0) {
-              handleLine(buffer.slice(0, newline));
-              buffer = buffer.slice(newline + 1);
-              newline = buffer.indexOf("\n");
-            }
-            if (buffer.length > 4096) buffer = "";
-          }
-        } catch (cause) {
-          if (portRef.current === port) setError(cause instanceof Error ? `USB stream stopped: ${cause.message}` : "USB stream stopped.");
-        } finally {
-          try { reader.releaseLock(); } catch { /* The reader can already be released. */ }
-          if (readerRef.current === reader) readerRef.current = null;
-          if (portRef.current === port) {
-            portRef.current = null;
-            setConnected(false);
-            setConnection("Disconnected");
-            rejectPendingCaptures("The USB connection ended during calibration.");
-            recordingRef.current = false;
-            setCaptureActive(false);
-            setDriverArmed(false);
-            setMoving(false);
-            try { await port.close(); } catch { /* Already closed by the host. */ }
+      session.reader = reader;
+      setState("Handshaking…");
+      session.handshake = window.setTimeout(() => {
+        if (session && !session.ready) { setError("No compatible sensor-only hello received."); void closeSession(session, "Handshake timed out."); }
+      }, 3500);
+      const decoder = new TextDecoder(), parser = new JsonLines();
+      try {
+        while (!session.closed) {
+          const item = await reader.read();
+          if (item.done || session.closed) break;
+          const {lines, dropped} = parser.push(decoder.decode(item.value, {stream:true}));
+          if (active.current) active.current.meta.malformed += dropped;
+          for (const line of lines) {
+            if (session.closed) break;
+            handleLine(line, session);
           }
         }
-      })();
-      readerTaskRef.current = readerTask;
+        if (parser.unfinished() && active.current) ++active.current.meta.malformed;
+      } finally { reader.releaseLock(); }
     } catch (cause) {
-      if (openedPort && portRef.current === openedPort) {
-        portRef.current = null;
-        readerRef.current = null;
-        readerTaskRef.current = null;
+      if (token === lifetime.current && !session?.closed) setError(errorMessage(cause));
+    } finally {
+      connecting.current = false;
+      if (session) {
+        session.opening = false;
+        session.reader = null;
+        if (!session.closed) await closeSession(session, "USB session ended.", token === lifetime.current);
+        else { try { await session.port.close(); } catch { /* already closed */ } }
+      } else if (token === lifetime.current) setState("Disconnected");
+    }
+  }
+
+  async function zeroEncoder() {
+    const s = serial.current;
+    if (!s?.ready || !s.port.writable || !fresh || !latest?.encoder_ok || active.current || pendingZero.current) return;
+    const token = lifetime.current;
+    const id = (commandId.current % 999999999) + 1;
+    commandId.current = id;
+    const timer = window.setTimeout(() => {
+      if (pendingZero.current?.id === id) {
+        setError("Encoder zero or its new reference was not confirmed. Reconnect before using position.");
+        void closeSession(s, "Encoder reference timed out.");
       }
-      if (openedPort) {
-        try { await openedPort.close(); } catch { /* Port may not have opened fully. */ }
+    }, 1500);
+    pendingZero.current = {id, timer};
+    setError(""); setZeroBusy(true);
+    try {
+      const writer = s.port.writable.getWriter();
+      try { await writer.write(new TextEncoder().encode(`ZERO ${id}\n`)); }
+      finally { writer.releaseLock(); }
+    } catch (cause) {
+      if (token === lifetime.current && pendingZero.current?.id === id) { forgetZero(); setError(errorMessage(cause)); }
+    }
+  }
+
+  async function reference(side: Channel, mode: "zero" | "load" | "tare") {
+    const s = serial.current;
+    if (!s?.ready || !fresh || !confirmed || active.current || average.current) return;
+    const token = lifetime.current;
+    const kg = positive(mass);
+    const ref = zeroes[side];
+    if (mode === "load" && (!kg || !ref)) { setError("Capture unloaded zero and enter a known positive mass first."); return; }
+    setBusy(true); setError(""); setMessage(`Collecting ${CALIBRATION_SAMPLES} distinct ${side} readings…`);
+    try {
+      const result = await new Promise<Summary>((resolve, reject) => {
+        const timer = window.setTimeout(() => rejectAverage("Timed out waiting for distinct valid conversions."), 15000);
+        average.current = {channel:side, readings:[], lastIndex:s.last?.[`${side}_index`] ?? null, timer, resolve, reject};
+      });
+      if (token !== lifetime.current || s !== serial.current) return;
+      if (mode === "zero") setZeroes(v => ({...v, [side]:result}));
+      if (mode === "tare") setSessionZero(v => ({...v, [side]:result.mean}));
+      if (mode === "load" && kg && ref) {
+        const fit = calibrate(ref, result, kg);
+        updateProfile({...profile, calibrations:{...profile.calibrations,[side]:fit}});
+        setSessionZero(v => ({...v,[side]:ref.mean}));
       }
-      setConnected(false);
-      setConnection("Disconnected");
-      setError(cause instanceof Error ? cause.message : "Could not open the selected USB serial port.");
-    }
-  }
-
-  async function sendCommand(command: Record<string, string | number>) {
-    const port = portRef.current;
-    if (!port?.writable) throw new Error("The USB serial port is not connected.");
-    const operation = writeQueueRef.current.then(async () => {
-      if (portRef.current !== port || !port.writable) throw new Error("The USB serial port is not connected.");
-      const writer = port.writable.getWriter();
-      try {
-        await writer.write(new TextEncoder().encode(JSON.stringify(command) + "\n"));
-      } finally { writer.releaseLock(); }
-    });
-    writeQueueRef.current = operation.catch(() => undefined);
-    return operation;
-  }
-
-  async function disconnect() {
-    const port = portRef.current;
-    const reader = readerRef.current;
-    const readerTask = readerTaskRef.current;
-    if (!port) return;
-    setError("");
-    try { await sendCommand({ cmd: "stop" }); } catch { /* Continue with close if the device has gone away. */ }
-    portRef.current = null;
-    readerRef.current = null;
-    readerTaskRef.current = null;
-    setConnected(false);
-    setConnection("Disconnected");
-    setDriverArmed(false);
-    setMoving(false);
-    recordingRef.current = false;
-    setCaptureActive(false);
-    rejectPendingCaptures("The USB device was disconnected during calibration.");
-    try { await reader?.cancel(); } catch { /* Already ended. */ }
-    try { await readerTask; } catch { /* Reader loop already ended. */ }
-    try { await port.setSignals({ dataTerminalReady: false }); } catch { /* Already closed or disconnected. */ }
-    try { await port.close(); } catch { /* Host already closed it. */ }
-  }
-
-  function requestAverage(channel: Channel): Promise<number> {
-    if (!portRef.current) return Promise.reject(new Error("Connect to the Black Pill first."));
-    return new Promise((resolve, reject) => {
-      const waiter: CaptureWaiter = {
-        channel, remaining: CALIBRATION_SAMPLES, total: 0, timer: 0, resolve, reject,
-      };
-      waiter.timer = window.setTimeout(() => {
-        waitersRef.current = waitersRef.current.filter((item) => item !== waiter);
-        reject(new Error(`Timed out waiting for ${channel} HX711 samples. Check its DOUT/SCK wiring and RATE setting.`));
-      }, 15000);
-      waitersRef.current.push(waiter);
-    });
-  }
-
-  async function captureZero(channel: Channel) {
-    setCaptureBusy(true);
-    setError("");
-    setCaptureMessage(`Collecting ${CALIBRATION_SAMPLES} fresh ${channel} readings with no reference load…`);
-    try {
-      const average = await requestAverage(channel);
-      setConfig((current) => ({
-        ...current,
-        calibrations: {
-          ...current.calibrations,
-          [channel]: { ...emptyCalibration(), zeroRaw: average },
-        },
-      }));
-      setSessionZero((current) => ({ ...current, [channel]: average }));
-      setCaptureMessage(`${channel} calibration zero captured (${Math.round(average)} raw counts).`);
+      setMessage(`${side} ${mode}: ${result.mean.toFixed(1)} counts (SD ${result.sd.toFixed(1)}, n=${result.count}). Draft only.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not capture the zero reference.");
-      setCaptureMessage("");
-    } finally { setCaptureBusy(false); }
+      if (token === lifetime.current) { setError(errorMessage(cause)); setMessage(""); }
+    } finally { if (token === lifetime.current) setBusy(false); }
   }
 
-  async function captureKnownLoad(channel: Channel) {
-    const massKg = finiteNumber(config.referenceMassKg);
-    const zeroRaw = config.calibrations[channel].zeroRaw;
-    if (zeroRaw === null) {
-      setError(`Capture the ${channel} zero reference first.`);
-      return;
-    }
-    if (massKg === null || massKg <= 0) {
-      setError("Enter a positive known reference mass in kilograms.");
-      return;
-    }
-    setCaptureBusy(true);
-    setError("");
-    setCaptureMessage(`Collecting ${CALIBRATION_SAMPLES} ${channel} readings with the known mass on that cell only…`);
-    try {
-      const loadedRaw = await requestAverage(channel);
-      const countsPerKg = (loadedRaw - zeroRaw) / massKg;
-      if (!Number.isFinite(countsPerKg) || countsPerKg === 0) throw new Error("The reference produced no measurable change. Check load-cell wiring and reference placement.");
-      const now = new Date();
-      const calibration: ChannelCalibration = {
-        zeroRaw, loadedRaw, referenceMassKg: massKg, countsPerKg,
-        calibrationId: `draft-${now.getTime()}-${channel}`,
-        createdAt: now.toISOString(),
-      };
-      setConfig((current) => ({ ...current, calibrations: { ...current.calibrations, [channel]: calibration } }));
-      setSessionZero((current) => ({ ...current, [channel]: zeroRaw }));
-      setCaptureMessage(`${channel} one-point calibration saved as a draft (${countsPerKg.toFixed(1)} counts/kg).`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not capture the known-mass reading.");
-      setCaptureMessage("");
-    } finally { setCaptureBusy(false); }
-  }
-
-  async function tareBoth() {
-    setCaptureBusy(true);
-    setError("");
-    setCaptureMessage(`Capturing a live zero for both channels using ${CALIBRATION_SAMPLES} fresh readings each…`);
-    try {
-      const [left, right] = await Promise.all([requestAverage("left"), requestAverage("right")]);
-      setSessionZero({ left, right });
-      setCaptureMessage("Live tare captured. This is a session zero, not a calibration approval.");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not tare both channels.");
-      setCaptureMessage("");
-    } finally { setCaptureBusy(false); }
-  }
-
-  async function jog(sign: 1 | -1) {
-    const steps = Number(config.jogSteps);
-    const rate = Number(config.jogRateSps);
-    if (!Number.isInteger(steps) || steps < 1 || steps > MAX_MOVE_STEPS) {
-      setError(`Jog steps must be an integer from 1 to ${MAX_MOVE_STEPS}.`);
-      return;
-    }
-    if (!Number.isInteger(rate) || rate < 5 || rate > MAX_STEP_RATE_SPS) {
-      setError(`Step rate must be an integer from 5 to ${MAX_STEP_RATE_SPS} steps/s.`);
-      return;
-    }
-    if (steps * 1000 > rate * MAX_MOVE_DURATION_MS) {
-      setError(`This jog would take longer than ${MAX_MOVE_DURATION_MS / 1000} seconds. Raise the rate or reduce the step count.`);
-      return;
-    }
-    setError("");
-    try { await sendCommand({ cmd: "move", steps: sign * steps, rate_sps: rate }); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not send the jog command."); }
-  }
-
-  async function command(name: string, body: Record<string, string | number> = { cmd: name }) {
-    setError("");
-    try { await sendCommand(body); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : `Could not send ${name}.`); }
-  }
-
-  function startCapture() {
-    if (!latestRef.current) return;
-    capturedRowsRef.current = [];
-    rawLinesRef.current = [];
-    const pitch = finiteNumber(config.screwPitchMmPerRev);
-    captureContextRef.current = {
-      calibrations: structuredClone(config.calibrations),
-      zeroRaw: {
-        left: sessionZeroRef.current.left ?? config.calibrations.left.zeroRaw,
-        right: sessionZeroRef.current.right ?? config.calibrations.right.zeroRaw,
-      },
-      screwPitchMmPerRev: pitch !== null && pitch > 0 ? pitch : null,
-      encoderSign: config.encoderSign,
+  function start() {
+    if (!storageReady || !device || !fresh || active.current || pendingZero.current || average.current || !serial.current?.last) return;
+    const id = crypto.randomUUID();
+    const snapshot = structuredClone(profile);
+    if (!confirmed) snapshot.calibrations = {left:null, right:null};
+    const c: ActiveCapture = {
+      meta: {context:{id, deviceId:device.id, firmware:device.firmware, startedAt:new Date().toISOString(),
+        profile:snapshot, zero:{left:sessionZero.left ?? snapshot.calibrations.left?.zero.mean ?? null,
+        right:sessionZero.right ?? snapshot.calibrations.right?.zero.mean ?? null}, pairSkewMs:MAX_PAIR_SKEW_MS},
+        status:"recording", reason:"If recovered without a stop marker, treat this capture as incomplete.", frames:0, malformed:0, missed:0},
+      batch:[], last:null, elapsed:0, nextSave:0, pending:0,
     };
-    recordingRef.current = true;
-    setCapturedCount(0);
-    setCaptureMessage("Raw USB frames and current settings are being recorded in this browser session.");
-    setCaptureActive(true);
+    active.current = c;
+    setError(""); setMessage(""); setFrameCount(0); setSelected(id); setRecording(true);
+    void flush(c);
   }
-
-  function stopCapture() {
-    recordingRef.current = false;
-    setCaptureActive(false);
-    setCaptureMessage(`Capture stopped with ${capturedRowsRef.current.length.toLocaleString()} samples.`);
+  async function exportCapture() {
+    const meta = saved.find(v => v.context.id === selected);
+    if (!meta || recording) return;
+    try {
+      const frames = await loadCapture(selected);
+      const raw = frames.map(v => v.line).join("\n") + (frames.length ? "\n" : "");
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)))]
+        .map(n => n.toString(16).padStart(2, "0")).join("");
+      const result = meta.status === "recording" ? {...meta, status:"incomplete"} : meta;
+      const bundle = {schema_version:2, experimental_status:"draft_raw_capture", ...result,
+        frames_committed:frames.length, raw_jsonl_sha256:hash, raw_jsonl:raw, csv:captureCsv(frames, meta.context)};
+      download(`loadrig-${selected}.json`, JSON.stringify(bundle, null, 2), "application/json");
+    } catch (cause) { setError(`Export failed: ${errorMessage(cause)}`); }
   }
-
-  function downloadRawStream() {
-    if (rawLinesRef.current.length === 0) return;
-    download(`blackpill-usb-stream-${new Date().toISOString().replaceAll(":", "-")}.jsonl`, rawLinesRef.current.join("\n") + "\n", "application/x-ndjson");
-  }
-
-  function downloadCsv() {
-    const context = captureContextRef.current;
-    if (!context || capturedRowsRef.current.length === 0) return;
-    download(`blackpill-capture-${new Date().toISOString().replaceAll(":", "-")}.csv`, captureCsv(capturedRowsRef.current, context), "text/csv");
-  }
-
-  function downloadProfile() {
-    download("blackpill-device-profile.json", JSON.stringify({
-      schema_version: 1,
-      saved_at: new Date().toISOString(),
-      status: "draft",
-      ...config,
-      session_zero_raw: sessionZeroRef.current,
-    }, null, 2), "application/json");
-  }
-
-  const leftKg = currentKg(latest, "left", config.calibrations.left, sessionZero.left ?? config.calibrations.left.zeroRaw);
-  const rightKg = currentKg(latest, "right", config.calibrations.right, sessionZero.right ?? config.calibrations.right.zeroRaw);
-  const leftN = leftKg === null ? null : leftKg * GRAVITY_M_S2;
-  const rightN = rightKg === null ? null : rightKg * GRAVITY_M_S2;
-  const pitch = finiteNumber(config.screwPitchMmPerRev);
-  const travelMm = latest?.position_valid && pitch !== null && pitch > 0
-    ? latest.encoder_delta_counts * config.encoderSign * pitch / COUNTS_PER_REVOLUTION
-    : null;
-  const serialSupported = Boolean(serialApi);
-  const deviceReady = connected && firmware !== "";
-
+  const encoderAge = latest ? (latest.t_ms - latest.encoder_t_ms) >>> 0 : Infinity;
+  const scale = positive(profile.mmPerEncoderRev);
+  const travel = fresh && latest?.position_valid && encoderAge <= ENCODER_STALE_MS && scale !== null
+    ? latest.encoder_delta_counts * scale * profile.sign / COUNTS_PER_REVOLUTION : null;
+  const locked = busy || recording;
   return <section className="panel loadrig-panel" aria-labelledby="loadrig-heading">
     <div className="loadrig-heading">
-      <div>
-        <p className="loadrig-kicker">USB SENSOR + MOTION INTERFACE</p>
-        <h2 id="loadrig-heading">Black Pill live device</h2>
-        <p>Read both HX711 channels and the AS5600, capture a raw run, calibrate the force channels, and send bounded STEP/DIR jogs.</p>
-      </div>
-      <span className={connected ? "loadrig-status connected" : "loadrig-status"} role="status">{connection}</span>
+      <div><p className="loadrig-kicker">USB SENSOR ACQUISITION</p><h2 id="loadrig-heading">Black Pill live device</h2>
+      <p>Sensor-only firmware. The TMC2209 cannot be enabled by this application. Keep motor power disconnected.</p></div>
+      <span className={fresh ? "loadrig-status connected" : "loadrig-status"} role="status">{state}</span>
     </div>
-
-    {!secure && <p className="loadrig-warning">Web Serial needs a secure page. Open the GUI on the USB-connected computer through <code>localhost</code> or HTTPS.</p>}
-    {secure && !serialSupported && <p className="loadrig-warning">This browser does not expose Web Serial. Use desktop Chrome or Edge on the computer connected to the Black Pill.</p>}
+    {!secure && <p className="loadrig-warning">Open this page via localhost or HTTPS on the USB-connected PC.</p>}
+    {secure && !api && <p className="loadrig-warning">Web Serial needs a supported desktop browser such as Chrome or Edge.</p>}
     {error && <p className="loadrig-error" role="alert">{error}</p>}
     {message && <p className="loadrig-note" role="status">{message}</p>}
-    {captureMessage && <p className="loadrig-note" role="status">{captureMessage}</p>}
-
     <div className="loadrig-toolbar">
-      {!connected
-        ? <button className="button button-primary" type="button" disabled={!secure || !serialSupported} onClick={() => void connect()}>Connect USB device</button>
-        : <button className="button button-secondary" type="button" onClick={() => void disconnect()}>Disconnect</button>}
-      <span>{firmware ? `Firmware ${firmware} · protocol v1` : "Select the USB CDC port for the Black Pill."}</span>
-      <button className="button button-secondary" type="button" disabled={captureBusy} onClick={downloadProfile}>Download device profile</button>
+      <button className="button button-primary" type="button" disabled={!secure || !api || state !== "Disconnected"} onClick={() => void connect()}>Connect USB device</button>
+      <button className="button button-secondary" type="button" disabled={state === "Disconnected" || state === "Choose USB port…"}
+        onClick={() => { const s = serial.current; if (s) void closeSession(s,"USB disconnected."); }}>Disconnect</button>
+      {device && <small>Firmware {device.firmware} · protocol 2 · board {device.id}</small>}
     </div>
-
-    <div className="loadrig-readings" aria-live="polite">
-      {(["left", "right"] as const).map((channel) => {
-        const kg = channel === "left" ? leftKg : rightKg;
-        const force = channel === "left" ? leftN : rightN;
-        const raw = channel === "left" ? latest?.left_raw : latest?.right_raw;
-        const age = channel === "left" ? latest?.left_age_ms : latest?.right_age_ms;
-        const rawLabel = age === undefined || age >= 999999 ? "—" : Math.round(raw ?? 0).toLocaleString();
-        const calibration = config.calibrations[channel];
-        return <article className="loadrig-reading" key={channel}>
-          <div><h3>{channel === "left" ? "Left support" : "Right support"}</h3><span>{calibration.countsPerKg === null ? "Raw only" : "Draft calibration"}</span></div>
-          <strong>{kg === null ? "—" : kg.toFixed(3)} <small>kg-equivalent</small></strong>
-          <p>{force === null ? "Force: not calibrated" : `Force: ${force.toFixed(2)} N`} · raw {rawLabel}</p>
-          <small>Sample age: {age === undefined || age >= 999999 ? "—" : `${age} ms`}</small>
+    <div className="loadrig-readings">
+      {(["left","right"] as const).map(side => {
+        const valid = fresh && latest?.[`${side}_valid`] && latest[`${side}_age_ms`] <= ADC_STALE_MS;
+        const cal = profile.calibrations[side];
+        const force = valid && confirmed && latest ? currentForce(latest,side,cal,sessionZero[side] ?? cal?.zero.mean ?? null) : null;
+        return <article className="loadrig-reading" key={side}>
+          <div><h3>{side === "left" ? "Left support" : "Right support"}</h3><span>{valid ? "Fresh" : "No valid reading"}</span></div>
+          <strong>{force === null ? "—" : force.toFixed(2)} <small>N (draft)</small></strong>
+          <p>Raw: {valid ? latest?.[`${side}_raw`] : "—"} counts</p>
         </article>;
       })}
-      <article className="loadrig-reading encoder">
-        <div><h3>Screw encoder</h3><span>{latest?.position_valid ? "Relative position valid" : "Position not referenced"}</span></div>
-        <strong>{travelMm === null ? "—" : travelMm.toFixed(3)} <small>mm travel estimate</small></strong>
-        <p>Angle raw: {latest?.encoder_ok ? latest.encoder_raw : "—"} · relative counts: {latest?.position_valid ? latest.encoder_delta_counts : "—"}</p>
-        <small>AS5600 is single-turn; zero is relative to firmware start or the last zero command.</small>
+      <article className="loadrig-reading encoder"><div><h3>Encoder</h3><span>{fresh && latest?.encoder_ok ? "Magnet valid" : "Not valid"}</span></div>
+        <strong>{travel?.toFixed(3) ?? "—"} <small>mm travel estimate</small></strong>
+        <p>Raw: {fresh && latest?.encoder_ok ? latest.encoder_raw : "—"} · {fresh && latest?.position_valid ? "Referenced" : "Needs zero"}</p>
+        <button className="button button-secondary" type="button" disabled={locked || zeroBusy || !fresh || !latest?.encoder_ok}
+          onClick={() => void zeroEncoder()}>Zero relative encoder</button>
       </article>
     </div>
-
-    <details className="loadrig-details" open>
-      <summary>Force calibration and tare</summary>
-      <p className="loadrig-help">For each channel, capture zero with no applied load, then place a known reference mass on that cell alone. The result is a one-point draft calibration saved in this browser. Check it with independent known loads before using it as research evidence.</p>
+    <details className="loadrig-details"><summary>Draft calibration and travel settings</summary>
+      <p>Identify the fitted sensors before applying any saved calibration. Check independently known loads before using force for analysis.</p>
       <div className="loadrig-cal-grid">
-        <label className="loadrig-field"><span>Known reference mass</span><div><input aria-label="Known reference mass in kilograms" type="number" min="0.01" step="0.01" value={config.referenceMassKg} onChange={(event) => updateConfig({ referenceMassKg: event.target.value })} /><small>kg</small></div></label>
-        {(["left", "right"] as const).map((channel) => {
-          const calibration = config.calibrations[channel];
-          return <div className="loadrig-cal-card" key={channel}>
-            <h3>{channel === "left" ? "Left HX711" : "Right HX711"}</h3>
-            <p>Zero: {calibration.zeroRaw === null ? "not captured" : `${Math.round(calibration.zeroRaw).toLocaleString()} counts`}</p>
-            <p>Sensitivity: {calibration.countsPerKg === null ? "not calibrated" : `${calibration.countsPerKg.toFixed(1)} counts/kg`}</p>
-            {calibration.calibrationId && <small>{calibration.calibrationId} · draft</small>}
-            <div className="loadrig-actions">
-              <button className="button button-secondary" type="button" disabled={!deviceReady || captureBusy} onClick={() => void captureZero(channel)}>Capture zero</button>
-              <button className="button button-secondary" type="button" disabled={!deviceReady || captureBusy || calibration.zeroRaw === null} onClick={() => void captureKnownLoad(channel)}>Capture known mass</button>
-            </div>
-          </div>;
-        })}
+        {(["left","right"] as const).map(side => <div className="loadrig-cal-card" key={side}>
+          <label>{side} sensor ID <input value={profile.sensorIds[side]} maxLength={64} disabled={!device || locked} onChange={e => {
+            const id = e.target.value;
+            setConfirmed(false); setZeroes(zz()); setSessionZero(z());
+            updateProfile({...profile, sensorIds:{...profile.sensorIds,[side]:id},calibrations:{...profile.calibrations,[side]:null}});
+          }} /></label>
+          <p>{profile.calibrations[side] ? "Draft sensitivity saved" : "Raw only"}</p>
+          <div className="loadrig-actions">
+            <button type="button" disabled={locked || !fresh || !confirmed} onClick={() => void reference(side,"zero")}>Capture unloaded zero</button>
+            <button type="button" disabled={locked || !fresh || !confirmed || !zeroes[side] || !positive(mass)} onClick={() => void reference(side,"load")}>Capture known mass</button>
+            <button type="button" disabled={locked || !fresh || !confirmed || !profile.calibrations[side]} onClick={() => void reference(side,"tare")}>Tare for this session</button>
+          </div>
+        </div>)}
       </div>
-      <div className="loadrig-actions">
-        <button className="button button-secondary" type="button" disabled={!deviceReady || captureBusy} onClick={() => void tareBoth()}>Tare both for this session</button>
-        <span>Tare changes the live zero only; it does not change the stored sensitivity.</span>
-      </div>
-    </details>
-
-    <details className="loadrig-details">
-      <summary>Actuator jog controls</summary>
-      <p className="loadrig-warning">No travel endstops are connected in this build. Jog only while supervising with the path clear. The button and software Stop are not a hardware emergency stop. Disabling the driver releases holding torque.</p>
-      <label className="loadrig-confirm"><input type="checkbox" checked={supervised} onChange={(event) => setSupervised(event.target.checked)} /> I have checked the travel path and will supervise motion.</label>
+      <label className="loadrig-confirm"><input type="checkbox" checked={confirmed} disabled={!device || locked || !profile.sensorIds.left.trim() || !profile.sensorIds.right.trim() || profile.sensorIds.left.trim()===profile.sensorIds.right.trim()}
+        onChange={e => { setConfirmed(e.target.checked); if (!e.target.checked) { setSessionZero(z()); setZeroes(zz()); } }} />
+        I verified these sensor IDs and channels against the actual rig.</label>
       <div className="loadrig-control-grid">
-        <label className="loadrig-field"><span>Jog size</span><div><input type="number" min="1" max={MAX_MOVE_STEPS} step="1" value={config.jogSteps} onChange={(event) => updateConfig({ jogSteps: event.target.value })} /><small>steps</small></div></label>
-        <label className="loadrig-field"><span>Step rate</span><div><input type="number" min="5" max={MAX_STEP_RATE_SPS} step="1" value={config.jogRateSps} onChange={(event) => updateConfig({ jogRateSps: event.target.value })} /><small>steps/s</small></div></label>
-        <label className="loadrig-field"><span>Lead screw pitch</span><div><input type="number" min="0.01" step="0.01" value={config.screwPitchMmPerRev} onChange={(event) => updateConfig({ screwPitchMmPerRev: event.target.value })} placeholder="measure first" /><small>mm/rev</small></div></label>
-        <label className="loadrig-field"><span>Encoder sign</span><select value={config.encoderSign} onChange={(event) => updateConfig({ encoderSign: event.target.value === "-1" ? -1 : 1 })}><option value="1">counts = positive travel</option><option value="-1">invert travel sign</option></select></label>
+        <label>Known mass (kg) <input type="number" min="0.001" step="any" value={mass} disabled={locked} onChange={e=>setMass(e.target.value)}/></label>
+        <label>Measured mm per encoder revolution <input type="number" min="0.0001" step="any" value={profile.mmPerEncoderRev} disabled={locked || !device}
+          onChange={e=>updateProfile({...profile,mmPerEncoderRev:e.target.value})}/></label>
+        <label>Encoder sign <select value={profile.sign} disabled={locked || !device} onChange={e=>updateProfile({...profile,sign:e.target.value==="-1" ? -1 : 1})}>
+          <option value="1">Positive</option><option value="-1">Invert</option></select></label>
       </div>
-      <div className="loadrig-actions">
-        <button className="button button-primary" type="button" disabled={!deviceReady || !supervised || driverArmed || moving} onClick={() => void command("arm")}>Arm driver</button>
-        <button className="button button-secondary" type="button" disabled={!deviceReady || !driverArmed || moving} onClick={() => void command("zero_encoder")}>Zero relative encoder</button>
-        <button className="button button-secondary" type="button" disabled={!deviceReady || !driverArmed || moving} onClick={() => void jog(-1)}>Jog −</button>
-        <button className="button button-secondary" type="button" disabled={!deviceReady || !driverArmed || moving} onClick={() => void jog(1)}>Jog +</button>
-        <button className="button button-danger" type="button" disabled={!deviceReady || !moving} onClick={() => void command("stop")}>Stop pulses, keep torque</button>
-        <button className="button button-secondary" type="button" disabled={!deviceReady || !driverArmed} onClick={() => void command("disarm")}>Disable driver</button>
-      </div>
-      <p className="loadrig-help">Each jog is capped in firmware at ±{MAX_MOVE_STEPS.toLocaleString()} steps, {MAX_STEP_RATE_SPS} steps/s, and 5 seconds. Positive command sets DIR high; verify which physical direction that means before loading a specimen. Current is set with RP1.</p>
     </details>
-
-    <details className="loadrig-details">
-      <summary>Record a live capture</summary>
-      <p className="loadrig-help">Capture keeps the raw USB JSON lines and raw HX711/encoder values. The CSV also contains force estimates when draft calibrations exist and screw-travel estimates when pitch is entered. It does not create approved calibration or flexure metadata.</p>
+    <details className="loadrig-details" open><summary>Record and recover captures</summary>
+      <p>Saved locally in this browser in small batches. Download the draft bundle before clearing browser data. It includes raw JSONL, CSV and the frozen calibration and tare.</p>
       <div className="loadrig-actions">
-        {!captureActive
-          ? <button className="button button-primary" type="button" disabled={!deviceReady || latest === null} onClick={startCapture}>Start capture</button>
-          : <button className="button button-danger" type="button" onClick={stopCapture}>Stop capture</button>}
-        <span>{captureActive ? `Recording ${capturedCount.toLocaleString()} samples…` : `${capturedCount.toLocaleString()} samples retained in this tab.`}</span>
-        <button className="button button-secondary" type="button" disabled={captureActive || capturedCount === 0} onClick={downloadCsv}>Download CSV</button>
-        <button className="button button-secondary" type="button" disabled={captureActive || rawLinesRef.current.length === 0} onClick={downloadRawStream}>Download raw USB JSONL</button>
+        {recording ? <button className="button button-danger" type="button" onClick={()=>finishCapture("Operator ended capture.",true)}>Stop capture</button>
+          : <button className="button button-primary" type="button" disabled={!storageReady || !fresh || zeroBusy || busy} onClick={start}>Start capture</button>}
+        {recording && <span>{frameCount.toLocaleString()} frames during this capture</span>}
+        <label>Saved capture <select value={selected} disabled={!saved.length || recording} onChange={e=>setSelected(e.target.value)}>
+          {!saved.length && <option value="">None</option>}
+          {saved.map(item=><option value={item.context.id} key={item.context.id}>{item.context.startedAt} · {item.status==="recording" ? "incomplete or active elsewhere" : item.status}</option>)}
+        </select></label>
+        <button className="button button-secondary" type="button" disabled={!saved.some(item => item.context.id === selected) || recording} onClick={()=>void exportCapture()}>Download capture bundle</button>
       </div>
     </details>
   </section>;

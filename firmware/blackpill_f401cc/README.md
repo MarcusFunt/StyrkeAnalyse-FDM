@@ -1,68 +1,35 @@
-# STM32F401 Black Pill load-rig firmware
+# STM32F401 Black Pill sensor-only load-rig firmware
 
-This target is for the STM32F401CCU6 Black Pill shown in the project wiring guide. It uses the STM32 Arduino core through PlatformIO, native USB CDC for the computer connection, two HX711 inputs, an AS5600 encoder and STEP/DIR/EN control of the TMC2209. The firmware does not use Wi-Fi or the TMC2209 UART.
+**Wiring change: move the TMC2209 ENN signal wire from PA6 to PB0.** No other signal moves. Leave PA6 disconnected from ENN; STM32F401 ROM boot mode assigns PA6 to SPI1 MISO. Keep an ENN-to-3.3 V VIO pull-up (for example 10 kΩ if none is already present); verify the actual carrier holds ENN high when the MCU pin is high impedance. The software does not prove a safe physical startup. Keep motor VM completely disconnected during bring-up, flashing and reset, and do not install a motion-enabled image on this basis.
 
-## Build and USB-C flash
+This image never asserts ENN or emits a STEP edge, and it has no arm/move commands. PB12 is only a software status input that latches a flag until reset. It is not a hardware emergency stop. Powered motion, travel/force interlocks, motor current, physical stop behavior and the mechanism's response to loss of holding torque are not qualified.
 
-Install PlatformIO Core, then from the repository root:
+## USB-C
+
+Use a known data cable and power the Black Pill only from USB-C. Leave the external 5 V header unwired. From the repository root:
 
 ```sh
-pio run -d firmware/blackpill_f401cc -e blackpill_f401cc
+pio run -d firmware/blackpill_f401cc
 pio run -d firmware/blackpill_f401cc -e blackpill_f401cc -t upload
 ```
 
-The default upload environment uses the STM32 ROM USB DFU bootloader. Use a USB-C cable with data wires. To enter DFU, hold **BOOT0**, tap **NRST**, then release **BOOT0**; start the upload while the board enumerates as an STM32 DFU device. After upload, tap **NRST** to boot the application. Normal operation then appears as a USB CDC serial port. The `115200` setting is a host convention for CDC, not the physical USB bit rate.
+The first command builds both targets only. Use upload only with a verified Black Pill F401CC and motor VM disconnected. ROM DFU: hold BOOT0, tap NRST, release BOOT0, verify that the DFU device enumerates, then upload and reset into application CDC. If DFU is unavailable, the `blackpill_f401cc_stlink` environment uses SWD; do not parallel a programmer's power output with USB. Enumeration, actual boot pin states, and a physical flash must be verified on your board, not inferred from a compile.
 
-If the ROM DFU path or the board's USB connector is troublesome, use the included ST-Link environment:
+| Board header | Signal | Check |
+| --- | --- | --- |
+| PB8 / PB9 | Left HX711 DOUT / PD_SCK | Separate converter and timestamp; channel A, gain 128. |
+| PB13 / PB14 | Right HX711 DOUT / PD_SCK | Read the physical RATE strap; not controlled from firmware. After any boot or recovery, wait for valid settled readings. |
+| PB6 / PB7 | AS5600 SCL / SDA | 3.3 V pull-ups and defined DIR per actual module; no OTP writes. |
+| PB15 / PA1 / **PB0** | TMC2209 STEP / DIR / ENN | STEP held low, DIR not driven for motion, ENN held high in application. No motor VM in this build's bench procedure. |
+| PB12 | Momentary button to GND | Latches a reported flag only. |
+| 3V3 / GND | Logic power / common reference | Confirm HX711 DVDD/AVDD and bridge E+ to E− on the exact MH modules. Chip-compatible logic does not establish bridge datasheet excitation or accuracy. |
 
-```sh
-pio run -d firmware/blackpill_f401cc -e blackpill_f401cc_stlink -t upload
-```
+## Protocol v2
 
-Connect SWDIO, SWCLK and GND; connect target-voltage reference as required by the programmer. The Black Pill remains powered from USB-C. Do not connect an ST-Link 3.3 V power output in parallel with another supply unless that programmer explicitly supports it. An optional NRST connection can help recover a board that is not running application firmware.
+The application accepts two LF-terminated ASCII commands: `STATUS <id>` and `ZERO <id>`, with an integer identifier from 1 to 999999999. It does not accept protocol v1 or actuator commands. A `ZERO` ACK reports the new encoder reference ID; the client waits for a sample carrying that reference before relying on it. Zero is relative (not homing) and is cleared by reconnect/reference loss. Require good magnet status and re-zero after ambiguous gaps. Firmware's 4 rev/s plausibility check is the assumed hand-turn envelope, not approved motor speed.
 
-## Wiring used by this firmware
+With DTR active, output is JSONL: an immediate and periodically repeated hello, samples when either ADC updates or at the 100 ms heartbeat, and command ACKs. DTR loss clears queued frames and invalidates the encoder reference. Samples retain independent observed-ready timestamps and indices, signed raw counts, freshness/saturation status, AS5600 status and time, and explicit transport/format fault counters. RX and TX work are bounded; complete records can span USB packets. Validity screening is not a substitute for scope verification, wiring checks or physical calibration.
 
-| Black Pill pin | Connects to | Notes |
-|---|---|---|
-| PB8 | Left HX711 DT/DOUT | Digital data input |
-| PB9 | Left HX711 SCK | Firmware clocks one 24-bit read and selects channel A, gain 128 |
-| PB13 | Right HX711 DT/DOUT | Digital data input |
-| PB14 | Right HX711 SCK | Same timing and gain as left channel |
-| PB6 | AS5600 SCL | I2C1 clock, 100 kHz |
-| PB7 | AS5600 SDA | I2C1 data |
-| PB15 | TMC2209 STEP | Bounded step pulses |
-| PA1 | TMC2209 DIR | Positive step command sets this high; check the real direction unloaded |
-| PA6 | TMC2209 EN/ENN | Active low; firmware initializes it disabled |
-| PB12 | Momentary button to GND | Debounced software stop while moving; not an emergency stop |
-| 3V3, GND | Sensor/module logic supply and common ground | Keep MCU-facing logic at 3.3 V |
+Check host firmware tests with `bash firmware/blackpill_f401cc/tests/run_host_checks.sh` (g++ and Python). These exercise C++ source with generated test fixtures, not a connected instrument. Motor outputs, USB signals, actual timing, load and motion still require physical verification. For a commissioning plan see [Black Pill USB quickstart](../../docs/sop/BlackPill_USB_LoadRig.md).
 
-Power the Black Pill from its USB-C connector. Power the stepper motor from the TMC2209 VM supply, not the Black Pill 3V3 pin. Join the motor supply ground to Black Pill ground. Set the TMC2209 motor current with its board potentiometer (RP1); firmware does not configure current over UART. Check the exact breakout's pin labels before applying motor power.
-
-The HX711 RATE strap on the individual breakout determines its conversion rate. Firmware reads whenever DOUT indicates a completed conversion; it does not change RATE. The sensor headers should be powered at 3.3 V so their data outputs are safe for the MCU.
-
-## USB protocol v1
-
-The device emits one JSON object per line. It repeats `hello` every two seconds so a host may open the port after the board has booted. A `sample` is emitted when either HX711 has a new conversion, and at least once every 100 ms as a heartbeat. `left_new` and `right_new` identify which readings are newly converted; the two channels can have different ages. Frames use a bounded nonblocking transmit queue so a stalled USB host cannot block sensor and motion servicing. Sequence gaps expose dropped samples if the host stops reading for long enough.
-
-Host commands are also one JSON object per line:
-
-| Command | Effect |
-|---|---|
-| `{"cmd":"status"}` | Acknowledge and report driver/motion state |
-| `{"cmd":"arm"}` | Enable the TMC2209; no motion |
-| `{"cmd":"disarm"}` | Stop pulses and release holding torque |
-| `{"cmd":"stop"}` | Stop step pulses but keep holding torque enabled |
-| `{"cmd":"zero_encoder"}` | Set relative AS5600 count to zero while stopped |
-| `{"cmd":"move","steps":100,"rate_sps":100}` | Finite signed jog; firmware caps magnitude, rate and duration |
-
-The accepted jog range is at most 2,000 steps, 5–300 steps/s and 5 seconds per command. Invalid commands receive an `ack` with `ok:false`. Samples retain signed raw HX711 counts, per-channel freshness/age, encoder status and count delta, and actuator state. HX711 values are not force units until calibrated by the host.
-
-The AS5600 is single-turn. Firmware unwraps changes while running and reports a session-relative count; it cannot recover turns made while unpowered. Software zero is a reference point, not a homing operation. The supplied wiring has no travel limit switches or hardware emergency-stop circuit. Keep motion supervised and the travel path clear; `stop` is only a software command.
-
-## References
-
-- [PlatformIO BlackPill F401CC board configuration](https://docs.platformio.org/en/stable/boards/ststm32/blackpill_f401cc.html)
-- [PlatformIO STM32 framework USB CDC build flags](https://docs.platformio.org/en/latest/platforms/ststm32_extra.html)
-- [ST AN2606 system-memory bootloader notes for STM32F401xB(C)](https://www.st.com/resource/en/application_note/an2606-introduction-to-system-memory-boot-mode-stmicroelectronics.pdf)
-
+References: [ST AN2606 §35/boot pin map](https://www.st.com/resource/en/application_note/an2606-introduction-to-system-memory-boot-mode-stmicroelectronics.pdf#page=177), [Avia HX711 Tables 2–3 and Fig. 2](https://datasheet.lcsc.com/lcsc/Avia-Semicon-Xiamen-HX711_C43656.pdf#page=3), [ams OSRAM AS5600 register map](https://www.mouser.com/datasheet/3/5912/1/AS5600_DS000365_5_00.pdf#page=19).
