@@ -355,6 +355,8 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     hostAction:(action:string)=>Promise<void>;
     hostHold:number[];
     hostRunning:boolean;
+    hostPlant:boolean;
+    hostPlantMs:number;
   };
   await page.addInitScript(() => {
     const w=window as unknown as HostWindow;
@@ -363,6 +365,8 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     let closed = false, inTick = false;
     w.hostHold=[100,110,15];
     w.hostRunning=false;
+    w.hostPlant=false;
+    w.hostPlantMs=0;
     const readable=new ReadableStream<Uint8Array>({start(c){controller=c;},cancel(){closed=true;}});
     w.hostAction=async action => {
       const reply=await w.exchangeWithFirmware(action);
@@ -378,7 +382,10 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     window.setInterval(async () => {
       if(!w.hostRunning || closed || inTick)return;
       inTick=true;
-      try { await w.hostAction("sample "+w.hostHold.join(" ")); } finally { inTick=false; }
+      try {
+        if(w.hostPlant) { await w.hostAction("advance 90"); w.hostPlantMs+=90; }
+        else { await w.hostAction("sample "+w.hostHold.join(" ")); }
+      } finally { inTick=false; }
     },45);
     Object.defineProperty(navigator,"serial",{value:{async requestPort(){return port;}}});
   });
@@ -455,6 +462,45 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     const total=rows[0].indexOf('"force_total_n_estimate",');
     expect(total).toBeGreaterThan(0);
     expect(rows.slice(1).some((row:string[])=>Math.abs(Number(row[total].slice(1,-2))-14.709975)<1e-5)).toBe(true);
+    // Route the actual firmware's independently clocked mechanical scenario
+    // through live UI, IndexedDB and CSV, not through a parallel test reducer.
+    await page.evaluate(async () => {
+      const w=window as unknown as HostWindow;
+      w.hostRunning=false;
+      await w.hostAction("plant 10 80 6000 250 0 0 1200");
+      w.hostPlant=true;
+    });
+    await page.getByRole("button",{name:"Start capture"}).click();
+    await page.evaluate(() => { (window as unknown as HostWindow).hostRunning=true; });
+    await page.waitForFunction(() => (window as unknown as HostWindow).hostPlantMs>=4500);
+    await page.getByRole("button",{name:"Stop capture"}).click();
+    const bent=await downloadCapture(page);
+    expect(bent.status).toBe("completed");
+    const bentRows=bent.csv.trim().split(/\r?\n/).slice(1).map((line:string) => line.match(/"(?:[^"]|"")*"(?:,|$)/g));
+    const totalValues=bentRows.flatMap((row:string[]) => {
+      const value=row[total].slice(1,-2);
+      return value ? [Number(value)] : [];
+    });
+    expect(totalValues.length).toBeGreaterThan(30);
+    expect(Math.max(...totalValues)).toBeGreaterThan(43);
+    expect(Math.max(...totalValues)).toBeLessThan(49);
+    expect(totalValues.at(-1)).toBeGreaterThan(6);
+    expect(totalValues.at(-1)).toBeLessThan(8);
+
+    await page.evaluate(async () => {
+      const w=window as unknown as HostWindow;
+      w.hostRunning=false;
+      await w.hostAction("plant 10 10 40000 250 0 0 0");
+      w.hostPlantMs=0;
+      w.hostRunning=true;
+    });
+    await page.waitForFunction(() => (window as unknown as HostWindow).hostPlantMs>=1000);
+    const trace=page.getByRole("region",{name:"Live load-cell force"});
+    await expect(trace.getByRole("listitem").filter({hasText:"Left support"})).toContainText("N");
+    await expect(trace.getByRole("listitem").filter({hasText:"Right support"})).toContainText("N");
+    await expect(trace.getByRole("listitem").filter({hasText:"Total"})).toContainText("—");
+
+    await page.evaluate(() => { (window as unknown as HostWindow).hostPlant=false; });
     await page.getByRole("button",{name:"Start capture"}).click();
     await page.waitForTimeout(140);
     await action("reboot");

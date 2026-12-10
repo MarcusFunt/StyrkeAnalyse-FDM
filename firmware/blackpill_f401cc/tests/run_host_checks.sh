@@ -51,3 +51,4 @@ for path in sorted(Path(sys.argv[1]).glob("stress-*.jsonl")):
     total += len(initial) + len(frames)
 print(f"Verified {total} complete JSON frames across four 12,000-iteration host stress runs.")
 PY
+python "$src/check_virtual_fixture.py" "$tmp/host-rig"
