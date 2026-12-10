@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type R
 import type { EChartsType } from "echarts";
 import { EvidenceReview, GeometryReview } from "./FlexureSetup";
 import {
-  csvCell, displacementNames, explainReason, formatDate, isRecord, metricLabels, numberLabel, sourceLabel, sourceTone,
+  csvCell, displacementNames, explainReason, formatDate, isRecord, metricLabels, needsPeakWarning, numberLabel, sourceLabel, sourceTone,
   type FlexureMetric, type FlexureRun,
 } from "./lib/flexure";
 import { buildFlexurePlot, windowLabel } from "./lib/flexurePlot";
@@ -80,10 +80,11 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
   const fileStem = metadata.specimen_id.replace(/[^a-zA-Z0-9._-]+/g, "-") || "flexure";
   const nativeArtifact = "/api/artifacts/" + result.raw_sha256;
   const mainMetrics = ["peak_force_n", "flexural_strength_mpa", "modulus_mpa"];
-  const samplingNote = result.quality_flags.includes("peak_capture_unverified");
-  const qualifiers = result.quality_flags.includes("peak_capture_validation_attested")
+  const peakAttested = result.quality_flags.includes("peak_capture_validation_attested");
+  const samplingNote = needsPeakWarning(result);
+  const qualifiers = peakAttested
     ? "Peak capture validation declared; the referenced report requires independent review."
-    : result.quality_flags.includes("peak_capture_unverified") ? "Peak capture is unverified."
+    : samplingNote ? "Peak capture is unverified under current evidence rules."
       : "Synthetic reference data; no physical validation implied.";
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildFlexurePlot, sampleTrace } from "./lib/flexurePlot";
-import { parseEntryNumber, sourceLabel, sourceTone, type FlexureMetadata, type FlexurePoint, type FlexureResult } from "./lib/flexure";
+import { needsPeakWarning, parseEntryNumber, sourceLabel, sourceTone, type FlexureMetadata, type FlexurePoint, type FlexureResult } from "./lib/flexure";
 
 describe("flexure trace presentation", () => {
   it("labels published data as an external reference", () => {
@@ -23,6 +23,13 @@ describe("flexure trace presentation", () => {
     metrics: { peak_force_n: { value: 120, unit: "N", reason: null, rows: [6] } },
     trace, quality_flags: [],
   };
+
+  it("warns for old laboratory and rig runs without an attestation", () => {
+    expect(needsPeakWarning(result)).toBe(false);
+    expect(needsPeakWarning({ ...result, metadata: { ...result.metadata, source_origin: "laboratory" } })).toBe(true);
+    expect(needsPeakWarning({ ...result, metadata: { ...result.metadata, source_location: "rig-capture SHA-256 abc" } })).toBe(true);
+    expect(needsPeakWarning({ ...result, metadata: { ...result.metadata, source_origin: "laboratory" }, quality_flags: ["peak_capture_validation_attested"] })).toBe(false);
+  });
 
   it("fits the declared window and keeps the peak source row", () => {
     const loading = buildFlexurePlot(result, false);

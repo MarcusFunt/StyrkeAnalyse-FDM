@@ -83,6 +83,13 @@ export interface FlexureRun {
   result: FlexureResult;
 }
 
+export function needsPeakWarning(result: Pick<FlexureResult, "metadata" | "quality_flags">): boolean {
+  const { metadata, quality_flags: flags } = result;
+  const rig = typeof metadata.source_location === "string" && metadata.source_location.startsWith("rig-capture SHA-256 ");
+  return flags.includes("peak_capture_unverified") ||
+    (!flags.includes("peak_capture_validation_attested") && (metadata.source_origin !== "synthetic" || rig));
+}
+
 export interface FlexureRunSummary {
   id: string;
   created_at: string;
