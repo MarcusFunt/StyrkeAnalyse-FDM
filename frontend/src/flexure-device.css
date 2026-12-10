@@ -99,3 +99,11 @@
 .loadrig-force-svg { display: block; width: 100%; max-height: 270px; margin: 6px auto; }
 .loadrig-force-svg > g > line { stroke: #b7ceca; }
 .loadrig-force-svg text { font-size: 15px; fill: var(--rig-muted); }
+.loadrig-cal-identify { padding: 13px; border: 1px solid var(--rig-line); border-radius: 10px; }
+.loadrig-cal-identify h4, .loadrig-cal-card h4 { margin: 0 0 4px; font-size: 15px; }
+.loadrig-cal-steps { margin: 6px 0 12px; padding-left: 22px; }
+.loadrig-cal-steps li { padding: 8px 0; }
+.loadrig-cal-steps li::marker { font-weight: 750; color: var(--rig-ink); }
+.loadrig-cal-steps p, .loadrig-cal-tare p { margin: 3px 0 7px; color: var(--rig-muted); }
+.loadrig-cal-steps label { max-width: 230px; margin-bottom: 7px; }
+.loadrig-cal-tare { border-top: 1px solid var(--rig-line); padding-top: 10px; }

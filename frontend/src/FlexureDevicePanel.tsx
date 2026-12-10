@@ -46,7 +46,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const [latest, setLatest] = useState<DeviceSample | null>(null);
   const [sessionZero, setSessionZero] = useState(z);
   const [zeroes, setZeroes] = useState(zz);
-  const [mass, setMass] = useState("");
+  const [referenceMass, setReferenceMass] = useState<Record<Channel,string>>({left:"", right:""});
   const [recording, setRecording] = useState(false);
   const [saving, setSaving] = useState(false);
   const [frameCount, setFrameCount] = useState(0);
@@ -325,6 +325,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     const token = lifetime.current;
     setError(""); setMessage(""); setState("Choose USB port…"); setFresh(false);
     setLatest(null); setDevice(null); setConfirmed(false); setSessionZero(z()); setZeroes(zz());
+    setReferenceMass({left:"", right:""});
     let session: PortSession | null = null;
     try {
       const port = await api.requestPort();
@@ -397,7 +398,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     const s = serial.current;
     if (!s?.ready || !fresh || !confirmed || active.current || average.current) return;
     const token = lifetime.current;
-    const kg = positive(mass);
+    const kg = positive(referenceMass[side]);
     const ref = zeroes[side];
     if (mode === "load" && (!kg || !ref)) { setError("Capture unloaded zero and enter a known positive mass first."); return; }
     setBusy(true); setError(""); setMessage(`Collecting ${CALIBRATION_SAMPLES} distinct ${side} readings…`);
@@ -556,28 +557,61 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     {page === "homing" && <LoadRigHomingPreview />}
     {page === "calibrate" && <div className="loadrig-details">
       {!device && <p className="loadrig-warning">Connect the Black Pill on <a href={rigHref("setup")}>Setup</a> to calibrate.</p>}
-      <p>Confirm the channels, then calibrate each installed support separately: capture unloaded zero, enter a known mass in kg and capture it with the load applied to that support alone. Check with an independent known load before using force for analysis.</p>
-      <p>Tare resets the force baseline for this session without changing calibration. Tare both supports unloaded, with the fixture installed and before the specimen or loading nose applies a force.</p>
-      <div className="loadrig-cal-grid">
-        {(["left","right"] as const).map(side => <div className="loadrig-cal-card" key={side}>
-          <label>{side} sensor ID <input value={profile.sensorIds[side]} maxLength={64} disabled={!device || locked} onChange={e => {
+      <div className="loadrig-cal-identify">
+        <h4>Identify the two installed cells</h4>
+        <div className="loadrig-control-grid">
+          {(["left","right"] as const).map(side => <label key={side}>{side} sensor ID <input value={profile.sensorIds[side]} maxLength={64} disabled={!device || locked} onChange={e => {
             const id = e.target.value;
             setConfirmed(false); setZeroes(zz()); setSessionZero(z());
+            setReferenceMass(values => ({...values,[side]:""}));
             updateProfile({...profile, sensorIds:{...profile.sensorIds,[side]:id},calibrations:{...profile.calibrations,[side]:null}});
-          }} /></label>
-          <p>{profile.calibrations[side] ? "Draft sensitivity saved" : "Raw only"}</p>
-          <div className="loadrig-actions">
-            <button type="button" disabled={locked || !fresh || !confirmed} onClick={() => void reference(side,"zero")}>Capture unloaded zero</button>
-            <button type="button" disabled={locked || !fresh || !confirmed || !zeroes[side] || !positive(mass)} onClick={() => void reference(side,"load")}>Capture known mass</button>
-            <button type="button" disabled={locked || !fresh || !confirmed || !profile.calibrations[side]} onClick={() => void reference(side,"tare")}>Tare for this session</button>
-          </div>
-        </div>)}
+          }} /></label>)}
+        </div>
+        <label className="loadrig-confirm"><input type="checkbox" checked={confirmed} disabled={!device || locked || !profile.sensorIds.left.trim() || !profile.sensorIds.right.trim() || profile.sensorIds.left.trim()===profile.sensorIds.right.trim()}
+          onChange={e => { clearPlot(); setConfirmed(e.target.checked); if (!e.target.checked) { setSessionZero(z()); setZeroes(zz()); } }} />
+          I verified these sensor IDs and channels against the actual rig.</label>
       </div>
-      <label className="loadrig-confirm"><input type="checkbox" checked={confirmed} disabled={!device || locked || !profile.sensorIds.left.trim() || !profile.sensorIds.right.trim() || profile.sensorIds.left.trim()===profile.sensorIds.right.trim()}
-        onChange={e => { clearPlot(); setConfirmed(e.target.checked); if (!e.target.checked) { setSessionZero(z()); setZeroes(zz()); } }} />
-        I verified these sensor IDs and channels against the actual rig.</label>
+      <p>Calibrate one support at a time. Apply the full known weight to that support only, not across the span. Remove it before starting the other support.</p>
+      <div className="loadrig-cal-grid">
+        {(["left","right"] as const).map(side => {
+          const label = side === "left" ? "Left" : "Right";
+          const fit = profile.calibrations[side];
+          const zero = zeroes[side];
+          const canRead = !locked && fresh && confirmed;
+          return <section className="loadrig-cal-card" aria-labelledby={`cal-cell-${side}`} key={side}>
+            <h4 id={`cal-cell-${side}`}>{label} load cell</h4>
+            <ol className="loadrig-cal-steps">
+              <li>
+                <strong>Unloaded zero</strong>
+                <p>Keep the fixture installed and the loading nose clear. Remove the reference weight.</p>
+                <button className="button button-secondary" type="button" disabled={!canRead} onClick={() => void reference(side,"zero")}>Capture unloaded zero</button>
+                {zero && <p>Zero captured: {zero.mean.toFixed(1)} counts ({zero.count} readings).</p>}
+              </li>
+              <li>
+                <strong>Apply a known weight</strong>
+                <p>Enter the mass, place it on the {side} support and let the reading settle.</p>
+                <label>{label} known mass (kg) <input type="number" min="0" step="any" placeholder="e.g. 0.5"
+                  value={referenceMass[side]} disabled={!device || locked || !confirmed}
+                  onChange={e=>setReferenceMass(values=>({...values,[side]:e.target.value}))}/></label>
+                <button className="button button-secondary" type="button" disabled={!canRead || !zero || !positive(referenceMass[side])}
+                  onClick={() => void reference(side,"load")}>Capture known mass</button>
+              </li>
+              <li>
+                <strong>Check the result</strong>
+                {fit ? <><p>Draft calibration: {fit.referenceMassKg} kg reference · {Number(fit.countsPerKg.toPrecision(6))} counts/kg</p>
+                  <p>Remove the weight and verify against a different known load before using results.</p></> : <p>Not calibrated</p>}
+              </li>
+            </ol>
+            <div className="loadrig-cal-tare">
+              <strong>Session tare</strong>
+              <p>With the fixture unloaded, reset this cell's zero without changing its calibration.</p>
+              <button className="button button-secondary" type="button" disabled={!canRead || !fit} onClick={() => void reference(side,"tare")}>Tare for this session</button>
+            </div>
+          </section>;
+        })}
+      </div>
+      <h4>Encoder travel</h4>
       <div className="loadrig-control-grid">
-        <label>Known mass (kg) <input type="number" min="0.001" step="any" value={mass} disabled={locked} onChange={e=>setMass(e.target.value)}/></label>
         <label>Measured mm per encoder revolution <input type="number" min="0.0001" step="any" value={profile.mmPerEncoderRev} disabled={locked || !device}
           onChange={e=>updateProfile({...profile,mmPerEncoderRev:e.target.value})}/></label>
         <label>Encoder sign <select value={profile.sign} disabled={locked || !device} onChange={e=>updateProfile({...profile,sign:e.target.value==="-1" ? -1 : 1})}>

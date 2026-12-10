@@ -169,6 +169,49 @@ test("export detects a missing stored frame key in a previously completed captur
   await expect(page.getByRole("alert").filter({hasText:"Stored frame indices or count disagree"})).toBeVisible();
 });
 
+test("known-weight workflow calibrates each load cell independently", async ({page}) => {
+  await mockRig(page);
+  await openRig(page);
+  await page.getByRole("link",{name:/^Calibrate/}).click();
+  await page.getByLabel("left sensor ID").fill("L-physical");
+  await page.getByLabel("right sensor ID").fill("R-physical");
+  await page.getByRole("checkbox",{name:/verified these sensor IDs/}).check();
+  const left = page.getByRole("region",{name:"Left load cell"});
+  const right = page.getByRole("region",{name:"Right load cell"});
+  // Keep the mock stream alive while Playwright scrolls between controls.
+  const hold = async (left:number,right:number) => page.evaluate(([left,right]) => {
+    const rig = window as unknown as RigFixture & {plateau?:number};
+    window.clearInterval(rig.plateau);
+    rig.rigSample({left,right});
+    rig.plateau = window.setInterval(() => rig.rigSample({left,right}), 40);
+  },[left,right]);
+
+  await hold(100,111);
+  await expect(left.getByRole("button",{name:"Capture known mass"})).toBeDisabled();
+  await left.getByRole("button",{name:"Capture unloaded zero"}).click();
+  await expect(left.getByText(/Zero captured: 100/)).toBeVisible();
+  await left.getByLabel("Left known mass (kg)").fill("0.5");
+  await hold(300,111);
+  await left.getByRole("button",{name:"Capture known mass"}).click();
+  await expect(left.getByText(/0.5 kg reference · 400 counts\/kg/)).toBeVisible();
+  await expect(right.getByLabel("Right known mass (kg)")).toHaveValue("");
+  await expect(right.getByText("Not calibrated",{exact:true})).toBeVisible();
+
+  await hold(100,111);
+  await right.getByRole("button",{name:"Capture unloaded zero"}).click();
+  await expect(right.getByText(/Zero captured: 111/)).toBeVisible();
+  await right.getByLabel("Right known mass (kg)").fill("2");
+  await hold(100,-889);
+  await right.getByRole("button",{name:"Capture known mass"}).click();
+  await expect(right.getByText(/2 kg reference · -500 counts\/kg/)).toBeVisible();
+  await expect(left.getByText(/0.5 kg reference · 400 counts\/kg/)).toBeVisible();
+
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("styrkeanalyse-loadrig-v2-0123456789abcdef01234567")!));
+  expect(saved.sensorIds).toEqual({left:"L-physical",right:"R-physical"});
+  expect(saved.calibrations.left).toMatchObject({referenceMassKg:0.5,countsPerKg:400,zero:{mean:100,count:10}});
+  expect(saved.calibrations.right).toMatchObject({referenceMassKg:2,countsPerKg:-500,zero:{mean:111,count:10}});
+});
+
 test("live graph shows calibrated support forces and blanks an out-of-sync total", async ({page}) => {
   await mockRig(page);
   await page.addInitScript(() => {
@@ -194,7 +237,7 @@ test("live graph shows calibrated support forces and blanks an out-of-sync total
   await expect(graph.getByRole("listitem").filter({hasText:"Right support"})).toContainText("4.90 N");
 
   await page.getByRole("link",{name:/^Calibrate/}).click();
-  const left = page.locator(".loadrig-cal-card").filter({has:page.getByLabel("left sensor ID")});
+  const left = page.getByRole("region",{name:"Left load cell"});
   await left.getByRole("button",{name:"Tare for this session"}).click();
   await expect(page.getByText("Collecting 10 distinct left readings…",{exact:true})).toBeVisible();
   await page.evaluate(() => {
@@ -241,7 +284,7 @@ test("rig pages are deep-linkable, separate from analysis, and fit a phone", asy
   const nav = page.getByRole("navigation",{name:"Black Pill rig pages"});
   await nav.getByRole("link",{name:/Calibrate/}).click();
   await expect(page).toHaveURL(/#\/flexure\/rig\/calibrate$/);
-  await expect(page.getByLabel("Known mass (kg)")).toBeVisible();
+  await expect(page.getByLabel("Left known mass (kg)")).toBeVisible();
   await expect(page.getByRole("button",{name:"Start capture"})).toBeHidden();
   await page.reload();
   await expect(nav.getByRole("link",{name:/Calibrate/})).toHaveAttribute("aria-current","page");
@@ -249,10 +292,10 @@ test("rig pages are deep-linkable, separate from analysis, and fit a phone", asy
   await page.locator(".loadrig-panel").screenshot({path:test.info().outputPath("rig-calibration-desktop.png")});
   await page.setViewportSize({width:390,height:844});
   await nav.getByRole("link",{name:/Capture/}).click();
-  await expect(page.getByLabel("Known mass (kg)")).toBeHidden();
+  await expect(page.getByLabel("Left known mass (kg)")).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.goBack();
-  await expect(page.getByLabel("Known mass (kg)")).toBeVisible();
+  await expect(page.getByLabel("Left known mass (kg)")).toBeVisible();
 });
 
 test("every rig page passes serious accessibility checks", async ({page}) => {
