@@ -12,6 +12,7 @@ extern bool simulateHx;
 inline int (*readOverride)(int) = nullptr;  // -1 falls through to the normal pin.
 inline void (*observePinWrite)(int, int, int) = nullptr;
 inline uint32_t millis(){return static_cast<uint32_t>(clockUs/1000);}
+inline uint32_t micros(){return static_cast<uint32_t>(clockUs);}
 inline void delayMicroseconds(uint32_t n){clockUs+=n;}
 inline uint32_t __get_PRIMASK(){return irqMasked;}
 inline void __disable_irq(){irqMasked=1;}
