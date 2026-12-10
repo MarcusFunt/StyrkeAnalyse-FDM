@@ -44,9 +44,13 @@ def check_flexure_upload(body: bytes) -> dict:
     source = _decode_input(submission.input_file)
     if hashlib.sha256(source).hexdigest() != submission.input_file.sha256:
         raise ValueError("source: supplied bytes do not match the CSV hash")
-    _validate_rig_capture_submission(submission, source, settings.model_dump(mode="json"))
+    original = _validate_rig_capture_submission(
+        submission, source, settings.model_dump(mode="json")
+    )
     try:
-        trace, zero, displacement_reason = _normalise(source, settings)
+        trace, zero, displacement_reason = _normalise(
+            source, settings, verified_rig_capture=original is not None
+        )
     except ValueError as error:
         for field in ("time_column", "force_column", "direct_column", "crosshead_column"):
             name = getattr(settings.csv, field)

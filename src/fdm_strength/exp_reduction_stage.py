@@ -14,6 +14,7 @@ from fdm_strength.experimental_reduction import analyze_uploaded_csv, reduce_cam
 from fdm_strength.flexure import reduce_flexure
 from fdm_strength.flexure_trends import analyze_flexure_trends
 from fdm_strength.provenance import ProvenanceArtifact, StageProvenance
+from fdm_strength.rig_capture_import import RIG_CAPTURE_NAME
 from fdm_strength.stage_contract import load_stage_contract
 
 
@@ -35,7 +36,9 @@ def main(work_root: Path = Path("/work"), lock_path: Path = Path("/app/uv.lock")
                 raise ValueError("flexural stage requires source.csv")
             parameters = dict(contract.parameters)
             parameters.pop("_source_filename", None)
-            result = reduce_flexure(source, parameters)
+            result = reduce_flexure(
+                source, parameters, verified_rig_capture=RIG_CAPTURE_NAME in inputs
+            )
         elif contract.operation == "flexure-trends":
             request_source = inputs.get("request.json")
             upstream_source = inputs.get("upstream-results.json")

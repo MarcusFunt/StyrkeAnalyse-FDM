@@ -15,6 +15,31 @@ import is force only, not a way to turn shaft position into specimen deflection.
 Incomplete or insufficiently paired recordings remain diagnostic; the aligned
 trend is never substituted for measured force.
 
+The compact analysis CSV retains each sample in acquisition order. Its
+`raw_frame_index` is the zero-based position in retained JSONL; when storage
+has holes, the separately retained committed indices map it back to the
+capture store. Distinct samples can share a millisecond: both rows retain that
+timestamp, including across uint32 clock wrap. The verified rig-only force
+path accepts equal times without adding fractions of a millisecond. Ordinary
+native CSVs still require strictly increasing timestamps. Backward, reset, or
+interrupted rig clocks are not normalized into plausible-looking data.
+
+New v3 capture bundles store JSONL once and provide the compact strict CSV as
+a separate download. The recorder warns at 80% of either its 50,000-frame or
+31 MiB JSON-escaped raw-data budget and stops incomplete at its limit without
+discarding stored data. The editor and runner accept original bundles up to
+40 MiB plus a compact trace up to 6 MiB, within the 64 MiB request envelope
+after base64 expansion. This applies to compact preparation, not unlimited
+import of older duplicate-CSV bundles; older files over 40 MiB remain usable
+as original archival evidence. A failed replacement clears the pending input
+and its review. Native CSVs, saved studies and prior runs are not changed.
+
+Every new bundle declares five loss counters explicitly. Missing counters
+in legacy v2 are unknown, not zero: the bundle is diagnostic only, and the
+runner enforces exclusion before reduction. Explicit recorded zeros alone
+are not proof of no loss; the retained frames and sequence/counters are also
+checked.
+
 ## Synthetic replay
 
 ~~~sh

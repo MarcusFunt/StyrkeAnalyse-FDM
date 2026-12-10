@@ -102,6 +102,11 @@ jobs:
         run: |
           FDM_DEPENDENCY_LOCK_SHA256="$(sha256sum uv.lock | cut -d ' ' -f 1)"
           docker build --build-arg FDM_DEPENDENCY_LOCK_SHA256="${FDM_DEPENDENCY_LOCK_SHA256}" --build-arg GIT_COMMIT="${GITHUB_SHA}" --build-arg GIT_DIRTY=false -f docker/exp-reduction.Dockerfile -t styrkeanalyse-fdm:exp-reduction .
+      - name: Verify same-tick and maximum-length rig capture in Docker
+        env:
+          FDM_TEST_RIG_DOCKER: "1"
+          FDM_EXPERIMENTAL_REDUCTION_IMAGE: styrkeanalyse-fdm:exp-reduction
+        run: uv run --frozen pytest -q tests/test_rig_capture_import.py -k 'same-tick or long'
       - name: Build pinned isotropic FEM image
         run: |
           FDM_DEPENDENCY_LOCK_SHA256="$(sha256sum uv.lock | cut -d ' ' -f 1)"

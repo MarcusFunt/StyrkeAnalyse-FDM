@@ -1,7 +1,20 @@
 export const GRAVITY_M_S2 = 9.80665;
 export const COUNTS_PER_REVOLUTION = 4096;
 export const CALIBRATION_SAMPLES = 10;
-export const MAX_CAPTURE_SAMPLES = 50000;
+export const MAX_CAPTURE_SAMPLES = 50_000;
+// Raw JSONL as UTF-8 once JSON-escaped. Bundle capacity reserves space for
+// metadata, aligned diagnostic CSV and recovered frame indices.
+export const MAX_CAPTURE_RAW_BYTES = 31 * 1024 * 1024;
+export const MAX_RIG_CAPTURE_BYTES = 40 * 1024 * 1024;
+export const MAX_RIG_TRACE_BYTES = 6 * 1024 * 1024;
+const captureEncoder = new TextEncoder();
+export const captureRawLineCost = (line: string) => captureEncoder.encode(JSON.stringify(line)).byteLength;
+export function captureCapacity(frames: number, rawBytes: number) {
+  return Math.max(frames / MAX_CAPTURE_SAMPLES, rawBytes / MAX_CAPTURE_RAW_BYTES);
+}
+export function captureFits(frames: number, rawBytes: number) {
+  return frames <= MAX_CAPTURE_SAMPLES && rawBytes <= MAX_CAPTURE_RAW_BYTES;
+}
 export const HOST_STALE_MS = 500;
 export const ADC_STALE_MS = 350;
 export const ENCODER_STALE_MS = 100;
@@ -189,6 +202,19 @@ export function captureCsv(rows: CaptureFrame[], c: CaptureContext) {
       s.left_new,s.right_new,l,r,skew,paired,s.encoder_raw,s.encoder_t_ms,s.position_valid,s.encoder_reference,
       s.encoder_delta_counts,travel,s.lower_endstop_open,s.lower_endstop_stable,s.lower_endstop_edges,s.left_index,s.right_index,s.tx_dropped,s.format_faults,row.line].map(csvCell).join(","));
   }
+  return output.join("\r\n") + "\r\n";
+}
+
+// Keep each sample in acquisition order, including ties on the millisecond
+// clock. raw_frame_index is zero-based in the retained JSONL (not CSV row).
+export const strictRigColumns = ["time_s","device_time_ms","sequence","raw_frame_index","force_total_n_estimate"];
+export function strictRigCsv(rows: readonly CaptureFrame[], c: CaptureContext) {
+  const output = [strictRigColumns.map(csvCell).join(",")];
+  rows.forEach((row, i) => {
+    if (!row.sample || row.elapsedMs === null) return;
+    const {total} = pairedForces(row.sample,c.profile.calibrations,c.zero,c.pairSkewMs);
+    output.push([row.elapsedMs/1000,row.sample.t_ms,row.sample.seq,i,total].map(csvCell).join(","));
+  });
   return output.join("\r\n") + "\r\n";
 }
 

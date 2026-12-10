@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -112,6 +113,117 @@ async function downloadCapture(page: Page) {
   await page.getByRole("button",{name:"Download capture bundle"}).click();
   return JSON.parse(await readFile((await (await wait).path())!, "utf8"));
 }
+
+async function downloadStrictCsv(page: Page) {
+  const wait = page.waitForEvent("download");
+  await page.getByRole("button",{name:"Download strict data CSV"}).click();
+  return readFile((await (await wait).path())!, "utf8");
+}
+
+function syntheticRigFixture(frameCount: number) {
+  const start = 4294967294;
+  const lines=Array.from({length:frameCount},(_,i) => {
+    const t=(start+Math.floor(i/2)*50)>>>0;
+    return JSON.stringify({type:"sample",seq:(start+i)>>>0,t_ms:t,left_t_ms:t,right_t_ms:t,
+      left_new:i%2===0,right_new:i%2===1,left_valid:true,right_valid:true,left_age_ms:0,right_age_ms:0,
+      left_raw:100+i%300,right_raw:-220-i%300,left_index:i+1,right_index:i+1,left_faults:0,right_faults:0,
+      encoder_ok:true,position_valid:true,encoder_raw:i%4096,encoder_t_ms:t,encoder_status:32,
+      encoder_delta_counts:i,encoder_reference:1,stop_latched:false,lower_endstop_open:false,
+      lower_endstop_stable:true,lower_endstop_edges:0,tx_dropped:0,format_faults:0});
+  });
+  const raw_jsonl=lines.join("\n")+"\n";
+  const stats={mean:0,sd:0,min:0,max:0,count:10};
+  const cell={countsPerKg:100,referenceMassKg:1,zero:stats,loaded:{...stats,mean:100},id:"syn",createdAt:"test"};
+  return {schema_version:3,experimental_status:"draft_raw_capture",status:"completed",
+    context:{id:"capture-A",deviceId:"0123456789abcdef01234567",firmware:"synthetic",startedAt:"test",
+      profile:{calibrations:{left:cell,right:{...cell,countsPerKg:-100}},sign:1,mmPerEncoderRev:"1.25"},
+      zero:{left:0,right:0},pairSkewMs:25},
+    frames:frameCount,frames_committed:frameCount,stored_indices_contiguous:true,
+    missed:0,malformed:0,tx_drops:0,format_faults:0,storage_failures:0,
+    raw_jsonl,raw_jsonl_sha256:createHash("sha256").update(raw_jsonl).digest("hex")};
+}
+
+test("a failed replacement cannot submit a previously reviewed rig capture",async ({page},testInfo)=>{
+  const fixture = syntheticRigFixture(9);
+  const buffer=Buffer.from(JSON.stringify(fixture));
+  const file={name:"capture-A.json",mimeType:"application/json",buffer};
+  const digest=createHash("sha256").update(buffer).digest("hex");
+  let uploads=0;
+  let received:unknown;
+  await page.route("**/api/runner-status",route=>route.fulfill({json:{operations:{flexural:{ready:true}, "flexure-trends":{ready:true}}}}));
+  await page.route("**/api/flexure/preflight",route=>{
+    const body=route.request().postDataJSON();
+    expect(body.parameters.source_record_id).toBe("capture-A");
+    expect(body.rig_capture.sha256).toBe(digest);
+    return route.fulfill({json:{sample_count:9,loading_samples:7,preview:[],displacement_reason:"force_only"}});
+  });
+  await page.route("**/api/runs",route=>{
+    if(route.request().method()==="POST"){
+      uploads++;
+      const body=route.request().postDataJSON();
+      received={id:body.parameters.source_record_id,sha:body.rig_capture.sha256};
+    }
+    return route.fulfill({status:422,json:{error:"Test intercepted upload"}});
+  });
+  await page.goto("/#/flexure");
+  const input=page.getByLabel("Black Pill rig capture JSON");
+  const review=page.getByRole("checkbox",{name:/I reviewed the specimen/});
+  const metadata=page.getByLabel("Flexure metadata JSON");
+  const prepare=async()=>{
+    await input.setInputFiles(file);
+    await expect(page.getByText("Selected capture: capture-A.json")).toBeVisible();
+    await expect(page.getByText("Original SHA-256: "+digest)).toBeVisible();
+    await metadata.setInputFiles(resolve(dirname(testInfo.file),"../../examples/flexure/golden.json"));
+    await review.check();
+    await page.getByRole("button",{name:"Review inputs"}).click();
+    await expect(page.getByRole("button",{name:"Analyze flexure"})).toBeEnabled();
+  };
+  await prepare();
+  await input.setInputFiles({name:"broken-B.json",mimeType:"application/json",buffer:Buffer.from("{}")});
+  await expect(page.getByRole("alert").filter({hasText:"Could not prepare broken-B.json. No capture is selected."})).toBeVisible();
+  await expect(page.getByText(digest)).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Analyze flexure"})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Review inputs"})).toBeDisabled();
+  await page.locator("form").evaluate((form:HTMLFormElement)=>form.requestSubmit());
+  expect(uploads).toBe(0);
+  await prepare();
+  await page.getByRole("button",{name:"Analyze flexure"}).click();
+  await expect.poll(()=>uploads).toBe(1);
+  expect(received).toEqual({id:"capture-A",sha:digest});
+});
+
+test("browser prepares distinct same-millisecond samples emitted by the host firmware",async ({page},testInfo)=>{
+  const cpp=resolve(dirname(testInfo.file),"../../firmware/blackpill_f401cc/tests/host_rig.cpp");
+  const bin=testInfo.outputPath(process.platform==="win32" ? "host-tick.exe" : "host-tick");
+  mkdirSync(dirname(bin),{recursive:true});
+  execFileSync("g++",["-std=c++17","-Wall","-Wextra","-Werror","-I",dirname(cpp),cpp,"-o",bin]);
+  const stream=execFileSync(bin,["interactive"],{
+    input:"open\nplant 10 10 300 250 0 0 0\n"+"advance 90\n".repeat(15),encoding:"utf8",
+  });
+  const lines=stream.split(/\r?\n/).filter(line=>line.startsWith("{") && JSON.parse(line).type==="sample");
+  const times=lines.map(line=>JSON.parse(line).t_ms);
+  expect(times.some((t,i)=>i>0 && times[i-1]===t)).toBe(true);
+  const raw_jsonl=lines.join("\n")+"\n";
+  const bundle={...syntheticRigFixture(1),frames:lines.length,frames_committed:lines.length,raw_jsonl,
+    raw_jsonl_sha256:createHash("sha256").update(raw_jsonl).digest("hex")};
+  await page.goto("/#/flexure");
+  await page.getByLabel("Black Pill rig capture JSON").setInputFiles({
+    name:"same-tick.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(bundle)),
+  });
+  await expect(page.getByRole("heading",{name:"Rig capture review"})).toBeVisible();
+  await expect(page.getByText(new RegExp(`[1-9][0-9]* strict force pairs from ${lines.length} samples`))).toBeVisible();
+});
+
+test("browser opens a compact 50,000-frame capture above the old import limit", async ({page})=>{
+  const fixture=syntheticRigFixture(50_000);
+  const buffer=Buffer.from(JSON.stringify(fixture));
+  expect(buffer.byteLength).toBeGreaterThan(20*1024**2);
+  expect(buffer.byteLength).toBeLessThan(40*1024**2);
+  await page.goto("/#/flexure");
+  await page.getByLabel("Black Pill rig capture JSON").setInputFiles({name:"long.json",mimeType:"application/json",buffer});
+  await expect(page.getByText("50000 strict force pairs from 50000 samples", {exact:false})).toBeVisible({timeout:25_000});
+  await expect(page.getByText("Selected capture: long.json")).toBeVisible();
+});
 
 test("operator stop cannot mark a capture complete after an earlier storage batch aborts", async ({page}) => {
   await mockRig(page);
@@ -486,10 +598,12 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     await page.getByRole("button",{name:"Stop capture"}).click();
     const good=await downloadCapture(page);
     expect(good).toMatchObject({status:"completed",missed:0,malformed:0,context:{zero:{left:120,right:90}}});
-    const rows=good.csv.trim().split(/\r?\n/).map((line:string)=>line.match(/"(?:[^"]|"")*"(?:,|$)/g));
-    const total=rows[0].indexOf('"force_total_n_estimate",');
+    expect(good.schema_version).toBe(3);
+    expect(good.csv).toBeUndefined();
+    const rows=(await downloadStrictCsv(page)).trim().split(/\r?\n/).map((line:string)=>line.match(/"(?:[^"]|"")*"(?:,|$)/g));
+    const total=rows[0].indexOf('"force_total_n_estimate"');
     expect(total).toBeGreaterThan(0);
-    expect(rows.slice(1).some((row:string[])=>Math.abs(Number(row[total].slice(1,-2))-14.709975)<1e-5)).toBe(true);
+    expect(rows.slice(1).some((row:string[])=>Math.abs(Number(row[total].slice(1,-1))-14.709975)<1e-5)).toBe(true);
     // Route the actual firmware's independently clocked mechanical scenario
     // through live UI, IndexedDB and CSV, not through a parallel test reducer.
     await page.evaluate(async () => {
@@ -504,9 +618,9 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     await page.getByRole("button",{name:"Stop capture"}).click();
     const bent=await downloadCapture(page);
     expect(bent.status).toBe("completed");
-    const bentRows=bent.csv.trim().split(/\r?\n/).slice(1).map((line:string) => line.match(/"(?:[^"]|"")*"(?:,|$)/g));
+    const bentRows=(await downloadStrictCsv(page)).trim().split(/\r?\n/).slice(1).map((line:string) => line.match(/"(?:[^"]|"")*"(?:,|$)/g));
     const totalValues=bentRows.flatMap((row:string[]) => {
-      const value=row[total].slice(1,-2);
+      const value=row[total].slice(1,-1);
       return value ? [Number(value)] : [];
     });
     expect(totalValues.length).toBeGreaterThan(30);

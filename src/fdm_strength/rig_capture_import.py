@@ -12,7 +12,16 @@ from typing import Any
 
 RIG_CAPTURE_MEDIA_TYPE = "application/vnd.styrkeanalyse.rig-capture+json"
 RIG_CAPTURE_NAME = "rig-capture.json"
-MAX_CAPTURE_BYTES = 20 * 1024**2
+MAX_CAPTURE_BYTES = 40 * 1024**2
+MAX_COMPACT_TRACE_BYTES = 6 * 1024**2
+MAX_CAPTURE_FRAMES = 50_000
+COMPACT_COLUMNS = [
+    "time_s",
+    "device_time_ms",
+    "sequence",
+    "raw_frame_index",
+    "force_total_n_estimate",
+]
 LOSS_COUNTERS = ("missed", "malformed", "tx_drops", "format_faults", "storage_failures")
 UINT32 = (1 << 32) - 1
 BOOL_KEYS = (
@@ -99,7 +108,7 @@ def _strict_force(sample: dict, calibrations: dict, zero: dict, skew: int) -> fl
 
 def verify_rig_capture(original: bytes, digest: str, source: bytes, parameters: dict) -> None:
     if not 0 < len(original) <= MAX_CAPTURE_BYTES:
-        raise ValueError("Original rig capture must be non-empty and no larger than 20 MiB.")
+        raise ValueError("Original rig capture must be non-empty and no larger than 40 MiB.")
     if hashlib.sha256(original).hexdigest() != digest:
         raise ValueError("Original rig capture SHA-256 does not match the retained bytes.")
     try:
@@ -107,21 +116,25 @@ def verify_rig_capture(original: bytes, digest: str, source: bytes, parameters: 
     except (UnicodeDecodeError, ValueError) as error:
         raise ValueError("Original rig capture is not valid UTF-8 JSON.") from error
     if not isinstance(bundle, dict) or (
-        bundle.get("schema_version") != 2
+        not _integer(bundle.get("schema_version"), 2, 3)
         or bundle.get("experimental_status") != "draft_raw_capture"
         or bundle.get("status") not in ("completed", "incomplete")
         or not isinstance(bundle.get("raw_jsonl"), str)
-        or not isinstance(bundle.get("csv"), str)
         or not _integer(bundle.get("frames"))
-        or not _integer(bundle.get("frames_committed"))
+        or not _integer(bundle.get("frames_committed"), 0, MAX_CAPTURE_FRAMES)
         or type(bundle.get("stored_indices_contiguous")) is not bool
-        or any(not _integer(bundle.get(key, 0)) for key in LOSS_COUNTERS)
     ):
         raise ValueError("Not a finished protocol-2 Black Pill rig capture bundle.")
+    unknown_loss = False
+    for key in LOSS_COUNTERS:
+        if bundle["schema_version"] == 2 and key not in bundle:
+            unknown_loss = True
+        elif not _integer(bundle.get(key), upper=(1 << 53) - 1):
+            raise ValueError(f"Invalid or missing capture loss counter: {key}.")
     raw = bundle["raw_jsonl"]
     raw_digest = hashlib.sha256(raw.encode()).hexdigest()
-    if raw_digest != bundle.get("raw_jsonl_sha256") or bundle["csv"].encode() != source:
-        raise ValueError("Rig capture does not match the retained raw hash and strict CSV bytes.")
+    if raw_digest != bundle.get("raw_jsonl_sha256"):
+        raise ValueError("Rig capture does not match the retained raw JSONL hash.")
     try:
         context = bundle["context"]
         capture_id = context["id"]
@@ -185,20 +198,37 @@ def verify_rig_capture(original: bytes, digest: str, source: bytes, parameters: 
         bundle["status"] != "completed"
         or not bundle["stored_indices_contiguous"]
         or bundle["frames"] != bundle["frames_committed"]
+        or unknown_loss
         or any(bundle.get(key) for key in LOSS_COUNTERS)
     )
     lines = raw.removesuffix("\n").split("\n") if raw else []
     if len(lines) != bundle["frames_committed"]:
         raise ValueError("Committed frame count does not match the retained JSONL.")
-    rows = csv.DictReader(io.StringIO(bundle["csv"], newline=""), strict=True)
-    required = {"time_s", "device_time_ms", "sequence", "force_total_n_estimate", "raw_json"}
-    if rows.fieldnames is None or not required.issubset(rows.fieldnames):
-        raise ValueError("The strict CSV does not contain its required acquisition columns.")
+    try:
+        rows = csv.DictReader(io.StringIO(source.decode("utf-8-sig"), newline=""), strict=True)
+        compact = rows.fieldnames == COMPACT_COLUMNS
+    except (UnicodeError, csv.Error) as error:
+        raise ValueError("Rig capture contains invalid strict CSV values.") from error
+    if compact:
+        if len(source) > MAX_COMPACT_TRACE_BYTES:
+            raise ValueError("The derived strict CSV exceeds the 6 MiB rig analysis limit.")
+    else:
+        # Keep replay of already sealed v2 runs possible. New imports use a
+        # compact projection with explicit frame indices, not duplicated JSON.
+        embedded = bundle.get("csv")
+        required = (set(COMPACT_COLUMNS) - {"raw_frame_index"}) | {"raw_json"}
+        if (
+            bundle["schema_version"] != 2
+            or not isinstance(embedded, str)
+            or embedded.encode() != source
+            or not required.issubset(rows.fieldnames or [])
+        ):
+            raise ValueError("Strict CSV does not match the supported rig analysis format.")
     previous = None
     elapsed = good_loading = 0
     start, end = (parameters["window"][key] for key in ("loading_start_row", "loading_end_row"))
     try:
-        for line in lines:
+        for raw_index, line in enumerate(lines):
             try:
                 frame = json.loads(line)
             except ValueError:
@@ -219,7 +249,7 @@ def verify_rig_capture(original: bytes, digest: str, source: bytes, parameters: 
                 delta = (frame["t_ms"] - previous["t_ms"]) & UINT32
                 seq = (frame["seq"] - previous["seq"]) & UINT32
                 if (
-                    not 0 < delta <= 10000
+                    delta > 10000
                     or not 0 < seq < (1 << 31)
                     or (frame["encoder_reference"] != previous["encoder_reference"])
                 ):
@@ -232,11 +262,19 @@ def verify_rig_capture(original: bytes, digest: str, source: bytes, parameters: 
                 )
             previous = frame
             row = next(rows, None)
-            if row is None or not (
-                row["raw_json"] == line
-                and row["sequence"] == str(frame["seq"])
-                and row["device_time_ms"] == str(frame["t_ms"])
-                and float(row["time_s"]) == elapsed / 1000
+            if (
+                row is None
+                or None in row
+                or not (
+                    (
+                        row["raw_frame_index"] == str(raw_index)
+                        if compact
+                        else row["raw_json"] == line
+                    )
+                    and row["sequence"] == str(frame["seq"])
+                    and row["device_time_ms"] == str(frame["t_ms"])
+                    and float(row["time_s"]) == elapsed / 1000
+                )
             ):
                 raise ValueError("Strict CSV rows do not match the retained acquisition order.")
             force = _strict_force(frame, calibration, tare, skew)

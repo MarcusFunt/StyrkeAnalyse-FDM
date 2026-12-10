@@ -314,7 +314,7 @@ def _matches(pattern, value):
 def _verified_frames(bundle: dict, profile: dict):
     if (
         not isinstance(bundle, dict)
-        or bundle.get("schema_version") != 2
+        or bundle.get("schema_version") not in (2, 3)
         or (bundle.get("status") != "completed")
     ):
         raise ValueError("Use a completed protocol-2 Black Pill export.")

@@ -31,6 +31,7 @@ COPY src/fdm_strength/gui_analysis.py /app/src/fdm_strength/gui_analysis.py
 COPY src/fdm_strength/replicates.py /app/src/fdm_strength/replicates.py
 COPY src/fdm_strength/study_models.py /app/src/fdm_strength/study_models.py
 COPY src/fdm_strength/experimental_reduction.py /app/src/fdm_strength/experimental_reduction.py
+COPY src/fdm_strength/rig_capture_import.py /app/src/fdm_strength/rig_capture_import.py
 COPY src/fdm_strength/exp_reduction_stage.py /app/src/fdm_strength/exp_reduction_stage.py
 COPY src/fdm_strength/provenance.py /app/src/fdm_strength/provenance.py
 COPY src/fdm_strength/stage_contract.py /app/src/fdm_strength/stage_contract.py

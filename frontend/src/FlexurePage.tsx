@@ -150,13 +150,14 @@ export default function FlexurePage(props: Props) {
       ? "Choose a non-empty native delimited file up to 24 MiB." : "");
   }
 
-  async function prepareRig(file: File) {
+  async function prepareRig(name: string, load: ()=>Promise<File>) {
     if (inFlight.current) throw new Error("Wait for the current review or run before replacing the source.");
     inFlight.current = true;
     setBusy(true);
-    setRigImportError("");
+    // A replacement is a new intent, not a fallback to the prior sealed file.
+    setNative(undefined);
     try {
-      const prepared = await inspectRigCapture(file, props.hash);
+      const prepared = await inspectRigCapture(await load(), props.hash);
       setNative(prepared.source);
       setRigCapture(prepared);
       setDraft(newRigMetadata(prepared));
@@ -165,6 +166,11 @@ export default function FlexurePage(props: Props) {
       if (sourceInput.current) sourceInput.current.value = "";
       if (metadataInput.current) metadataInput.current.value = "";
       props.openEditor();
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : "Could not read the rig capture.";
+      const message = `Could not prepare ${name}. No capture is selected. ${detail}`;
+      setRigImportError(message);
+      throw new Error(message);
     } finally { inFlight.current = false; setBusy(false); }
   }
 
@@ -229,7 +235,7 @@ export default function FlexurePage(props: Props) {
   }
 
   async function reviewInputs() {
-    if (!source || inFlight.current || metadataError || sourceError || !props.apiReady) return;
+    if (!source || inFlight.current || rigImportError || metadataError || sourceError || !props.apiReady) return;
     if (rigCapture && (rigCapture.pairs < 2 || !reviewedRig ||
         (draft.source_origin !== "synthetic" && draft.source_origin !== "laboratory"))) return;
     const canonical = canonicalizeDraft(rigCapture ? applyRigMetadata(draft, rigCapture) : draft);
@@ -283,6 +289,7 @@ export default function FlexurePage(props: Props) {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (busy || inFlight.current || rigImportError || !source) return;
     if (!inputs) { void reviewInputs(); return; }
     if (!props.apiReady) return;
     void resolveAttempt(() => submitRunAndWait(inputs.submission, "Flexure analysis failed.", setProgress, trackJob), true);
@@ -347,9 +354,9 @@ export default function FlexurePage(props: Props) {
             <input ref={rigInput} type="file" accept=".json,application/json" disabled={busy}
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file) void prepareRig(file).catch(cause => setRigImportError(cause instanceof Error ? cause.message : "Could not read the rig capture."));
+                if (file) void prepareRig(file.name,async ()=>file).catch(() => { /* prepareRig displays the failed selection. */ });
               }} />
-            <small>Prepare a strict force-only trace and retain the original bundle · up to 20 MiB.</small>
+            <small>Prepare a strict force-only trace and retain the original bundle · up to 40 MiB.</small>
             {rigImportError && <small role="alert" className="flex-field-error">{rigImportError}</small>}
           </label>
           <label className="field"><span>Flexure metadata JSON</span>
@@ -363,7 +370,8 @@ export default function FlexurePage(props: Props) {
         {rigCapture && <section className="flex-notice" aria-label="Rig capture review">
           <h3>Rig capture review</h3>
           <p>{rigCapture.pairs} strict force pairs from {rigCapture.total} samples. Unpaired force cells remain blank.
-            Shaft travel is not specimen deflection; this is a force-only import.</p>
+            Same-millisecond samples retain their order without invented timing. Shaft travel is not specimen deflection; this is a force-only import.</p>
+          <p>Selected capture: {rigCapture.original.name}</p>
           <p>Original SHA-256: <code>{rigCapture.sha}</code></p>
           <p>Raw JSONL SHA-256: <code>{rigCapture.rawSha}</code></p>
           <details>
@@ -371,8 +379,8 @@ export default function FlexurePage(props: Props) {
             <ul>{rigCapture.frozen.map(cell => <li key={cell.side}>{cell.side}: sensor {cell.sensor || "unidentified"},
               calibration {cell.calibration || "unrecorded"}, {numberLabel(cell.countsPerKg)} counts/kg,
               tare {numberLabel(cell.tare)} counts.</li>)}</ul>
-            <p>Reported: {rigCapture.loss.missed} missed, {rigCapture.loss.malformed} malformed, {rigCapture.loss.tx_drops} device drops,
-              {" "}{rigCapture.loss.format_faults} format faults, {rigCapture.loss.storage_failures} storage failures.</p>
+            <p>Reported: {rigCapture.loss.missed ?? "unknown"} missed, {rigCapture.loss.malformed ?? "unknown"} malformed, {rigCapture.loss.tx_drops ?? "unknown"} device drops,
+              {" "}{rigCapture.loss.format_faults ?? "unknown"} format faults, {rigCapture.loss.storage_failures ?? "unknown"} storage failures.</p>
           </details>
           <button type="button" className="button button-secondary" onClick={downloadOriginalRig}>Download original rig capture</button>
           {rigCapture.incomplete && <p role="alert">Incomplete capture: retained for diagnostics, excluded from qualified results. {rigCapture.reason}</p>}
@@ -406,7 +414,7 @@ export default function FlexurePage(props: Props) {
           </details>
         </section>}
         <div className="flex-actions flex-section">
-          <button className="button button-primary" disabled={busy || !props.apiReady || !source || Boolean(sourceError || metadataError || (rigCapture &&
+          <button className="button button-primary" disabled={busy || !props.apiReady || !source || Boolean(sourceError || metadataError || rigImportError || (rigCapture &&
               (!reviewedRig || rigCapture.pairs < 2 || (origin !== "laboratory" && origin !== "synthetic"))))}>
             {inputs ? "Analyze flexure" : "Review inputs"}
           </button>

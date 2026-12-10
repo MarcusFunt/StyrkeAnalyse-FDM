@@ -1,30 +1,36 @@
-import { captureCsv, clockAdvance, deviceLossSince, isObject, MAX_PAIR_SKEW_MS, pairedForces, parseHello, parseSample,
+import { captureCsv, clockAdvance, deviceLossSince, isObject, MAX_PAIR_SKEW_MS, pairedForces, parseHello, parseSample, strictRigCsv, MAX_CAPTURE_SAMPLES, MAX_RIG_CAPTURE_BYTES, MAX_RIG_TRACE_BYTES,
   type CaptureContext, type CaptureFrame, type DeviceSample } from "./flexureDeviceModel";
-import { editDraft, MAX_SOURCE_BYTES, newMetadata, type Draft } from "./lib/flexure";
+import { editDraft, newMetadata, type Draft } from "./lib/flexure";
 
 export const RIG_CAPTURE_MEDIA_TYPE = "application/vnd.styrkeanalyse.rig-capture+json";
-export const MAX_RIG_CAPTURE_BYTES = 20 * 1024 * 1024;
+
 const lossKeys = ["missed", "malformed", "tx_drops", "format_faults", "storage_failures"] as const;
-const nonnegative = (x: unknown) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+const nonnegative = (x: unknown) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0 && x <= 0xffffffff;
+const lossCount = (x: unknown) => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const finite = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
 export type RigImport = {
   original: File; source: File; sha: string; rawSha: string; captureId: string; deviceId: string;
   total: number; pairs: number; incomplete: boolean; reason: string;
   frozen: Array<{side: "left" | "right"; sensor: string; calibration: string; countsPerKg: number | null; tare: number | null}>;
-  loss: Record<(typeof lossKeys)[number], number>;
+  loss: Record<(typeof lossKeys)[number], number | null>;
 };
 
 export async function inspectRigCapture(file: File, hash: (bytes: ArrayBuffer) => Promise<string>): Promise<RigImport> {
-  if (!file.size || file.size > MAX_RIG_CAPTURE_BYTES) throw Error("Choose a non-empty rig capture JSON up to 20 MiB.");
+  if (!file.size || file.size > MAX_RIG_CAPTURE_BYTES) throw Error("Choose a non-empty rig capture JSON up to 40 MiB.");
   const bytes = await file.arrayBuffer();
   const sha = await hash(bytes);
   const bundle: unknown = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
-  if (!isObject(bundle) || bundle.schema_version !== 2 || bundle.experimental_status !== "draft_raw_capture"
+  if (!isObject(bundle) || ![2,3].includes(Number(bundle.schema_version)) || typeof bundle.schema_version !== "number" || bundle.experimental_status !== "draft_raw_capture"
       || (bundle.status !== "completed" && bundle.status !== "incomplete") || typeof bundle.raw_jsonl !== "string"
-      || typeof bundle.csv !== "string" || !nonnegative(bundle.frames_committed) || !nonnegative(bundle.frames)
-      || typeof bundle.stored_indices_contiguous !== "boolean" || lossKeys.some(key => !nonnegative(bundle[key] ?? 0)))
+      || !nonnegative(bundle.frames_committed) || Number(bundle.frames_committed) > MAX_CAPTURE_SAMPLES || !nonnegative(bundle.frames)
+      || typeof bundle.stored_indices_contiguous !== "boolean")
     throw Error("Not a finished protocol-2 Black Pill rig capture bundle.");
+  const loss = Object.fromEntries(lossKeys.map(key => {
+    if (bundle.schema_version === 2 && !Object.hasOwn(bundle,key)) return [key,null];
+    if (!lossCount(bundle[key])) throw Error(`Invalid or missing capture loss counter: ${key}.`);
+    return [key,bundle[key]];
+  })) as RigImport["loss"];
   const rawSha = await hash(new TextEncoder().encode(bundle.raw_jsonl).buffer);
   if (rawSha !== bundle.raw_jsonl_sha256) throw Error("Original rig capture JSONL does not match its stored SHA-256.");
   const c = bundle.context;
@@ -60,7 +66,7 @@ export async function inspectRigCapture(file: File, hash: (bytes: ArrayBuffer) =
     }
     if (previous) {
       const advance = clockAdvance(previous, sample);
-      if (!advance || !advance.millis || previous.encoder_reference !== sample.encoder_reference)
+      if (!advance || previous.encoder_reference !== sample.encoder_reference)
         throw Error("Capture timing/reference is interrupted. Keep the original bundle; this timeline cannot be reduced safely.");
       const loss = deviceLossSince(previous, sample);
       observedLoss ||= Boolean(advance.missed || loss.tx_drops || loss.format_faults);
@@ -72,14 +78,17 @@ export async function inspectRigCapture(file: File, hash: (bytes: ArrayBuffer) =
     const {total:force} = pairedForces(sample,context.profile.calibrations,context.zero,context.pairSkewMs);
     if (finite(force)) ++pairs;
   }
-  const csv = captureCsv(frames, context);
-  if (csv !== bundle.csv) throw Error("The recorded CSV disagrees with the strict trace rebuilt from the retained frames.");
+  if (bundle.schema_version === 2 && Object.hasOwn(bundle,"csv") && captureCsv(frames, context) !== bundle.csv)
+    throw Error("The recorded CSV disagrees with the strict trace rebuilt from the retained frames.");
+  const csv = strictRigCsv(frames, context);
   const source = new File([csv], `loadrig-${context.id}-strict.csv`,{type:"text/csv"});
-  if (source.size > MAX_SOURCE_BYTES) throw Error("The derived strict CSV exceeds the 24 MiB analysis limit.");
+  if (source.size > MAX_RIG_TRACE_BYTES) throw Error("The derived strict CSV exceeds the 6 MiB rig analysis limit.");
   return {original:file, source, sha, rawSha, captureId:context.id, deviceId:context.deviceId, pairs, total,
     incomplete:bundle.status === "incomplete" || bundle.frames !== bundle.frames_committed || !bundle.stored_indices_contiguous
-      || observedLoss || lossKeys.some(key => Boolean(bundle[key])),
-    reason:typeof bundle.reason === "string" ? bundle.reason : "",
+      || observedLoss || lossKeys.some(key => loss[key] !== 0),
+    reason:lossKeys.some(key=>loss[key]===null) ? "Older bundle: missing loss counters are unknown."
+      : observedLoss ? "The retained frames show a transport loss or malformed frame."
+      : typeof bundle.reason === "string" ? bundle.reason : "",
     frozen:(["left","right"] as const).map(side => {
       const sensor = context.profile.sensorIds?.[side];
       const calibration = context.profile.calibrations[side];
@@ -87,8 +96,7 @@ export async function inspectRigCapture(file: File, hash: (bytes: ArrayBuffer) =
         calibration:typeof calibration?.id === "string" ? calibration.id : "",
         countsPerKg:calibration?.countsPerKg ?? null, tare:context.zero[side]};
     }),
-    loss:{missed:Number(bundle.missed ?? 0),malformed:Number(bundle.malformed ?? 0),tx_drops:Number(bundle.tx_drops ?? 0),
-      format_faults:Number(bundle.format_faults ?? 0),storage_failures:Number(bundle.storage_failures ?? 0)}};
+    loss};
 
 }
 
