@@ -182,7 +182,12 @@ export function captureCsv(rows: CapturedSample[], context: CaptureContext): str
     "time_s", "device_time_ms", "sequence", "left_raw", "right_raw", "left_new", "right_new",
     "left_age_ms", "right_age_ms", "left_force_n", "right_force_n", "force_total_n",
     "encoder_ok", "encoder_position_valid", "encoder_raw", "encoder_delta_counts",
-    "crosshead_position_mm", "driver_armed", "moving", "remaining_steps", "raw_json",
+    "crosshead_position_mm", "driver_armed", "moving", "remaining_steps",
+    "left_session_zero_raw", "right_session_zero_raw",
+    "left_calibration_zero_raw", "right_calibration_zero_raw",
+    "left_loaded_raw", "right_loaded_raw", "left_reference_mass_kg", "right_reference_mass_kg",
+    "left_counts_per_kg", "right_counts_per_kg", "left_calibration_id", "right_calibration_id",
+    "left_calibration_created_at", "right_calibration_created_at", "screw_pitch_mm_per_rev", "encoder_sign", "raw_json",
   ];
   const originMs = rows[0]?.sample.t_ms ?? 0;
   const data = rows.map(({ sample, rawLine }) => {
@@ -198,7 +203,15 @@ export function captureCsv(rows: CapturedSample[], context: CaptureContext): str
       ((sample.t_ms - originMs) >>> 0) / 1000, sample.t_ms, sample.seq, sample.left_raw, sample.right_raw,
       sample.left_new, sample.right_new, sample.left_age_ms, sample.right_age_ms,
       leftForce, rightForce, totalForce, sample.encoder_ok, sample.position_valid, sample.encoder_raw,
-      sample.encoder_delta_counts, crosshead, sample.driver_armed, sample.moving, sample.remaining_steps, rawLine,
+      sample.encoder_delta_counts, crosshead, sample.driver_armed, sample.moving, sample.remaining_steps,
+      context.zeroRaw.left, context.zeroRaw.right,
+      context.calibrations.left.zeroRaw, context.calibrations.right.zeroRaw,
+      context.calibrations.left.loadedRaw, context.calibrations.right.loadedRaw,
+      context.calibrations.left.referenceMassKg, context.calibrations.right.referenceMassKg,
+      context.calibrations.left.countsPerKg, context.calibrations.right.countsPerKg,
+      context.calibrations.left.calibrationId, context.calibrations.right.calibrationId,
+      context.calibrations.left.createdAt, context.calibrations.right.createdAt,
+      context.screwPitchMmPerRev, context.encoderSign, rawLine,
     ];
     return cells.map(csvCell).join(",");
   });

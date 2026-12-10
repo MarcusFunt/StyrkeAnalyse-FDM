@@ -28,7 +28,7 @@ The encoder's position is relative to firmware start or the last **Zero relative
 
 The actuator panel uses finite STEP/DIR jogs, capped in firmware to 2,000 steps, 300 steps/s and five seconds per command. **Arm driver** enables the TMC2209; **Stop pulses, keep torque** stops stepping while retaining holding torque; **Disable driver** releases it. Current remains set by the TMC2209 RP1 potentiometer. There are no limit switches in this wiring and PB12 is only a software stop. Supervise every movement.
 
-Live capture retains up to 50,000 sample rows in the browser tab and can download both a CSV and raw newline-delimited JSON frames. The CSV preserves raw counts and timestamps; force and screw-travel columns are estimates based on the currently selected draft settings. Keep the raw JSONL alongside the CSV.
+Live capture retains up to 50,000 sample rows in the browser tab and can download both a CSV and raw newline-delimited JSON frames. The CSV preserves raw counts and timestamps and repeats the calibration IDs/reference values, active session zero, screw pitch and encoder sign used for its provisional force/travel estimates. Keep the raw JSONL and downloaded device profile alongside the CSV.
 
 This bridge does not automatically create a scientific Flexure Run or assert that calibration is valid. Use the existing flexure workflow and its required source, geometry, calibration and acquisition evidence to prepare and review an analysis input. Do not label a live capture as an accepted material test until the data mapping and calibration have been checked.
 

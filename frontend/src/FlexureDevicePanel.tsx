@@ -422,7 +422,13 @@ export default function FlexureDevicePanel({ download }: Props) {
   }
 
   function downloadProfile() {
-    download("blackpill-device-profile.json", JSON.stringify({ schema_version: 1, saved_at: new Date().toISOString(), status: "draft", ...config }, null, 2), "application/json");
+    download("blackpill-device-profile.json", JSON.stringify({
+      schema_version: 1,
+      saved_at: new Date().toISOString(),
+      status: "draft",
+      ...config,
+      session_zero_raw: sessionZeroRef.current,
+    }, null, 2), "application/json");
   }
 
   const leftKg = currentKg(latest, "left", config.calibrations.left, sessionZero.left ?? config.calibrations.left.zeroRaw);

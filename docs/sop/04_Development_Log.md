@@ -448,3 +448,10 @@ Use the full preserved dossier and its source register as research authority; us
 - Added 100 ms sample heartbeats when neither HX711 has produced a new conversion. The per-channel `*_new` fields remain the calibration freshness gate, while reported ages continue to advance and the UI stops presenting an old force as live.
 - The first PR verification run completed with the existing 69 frontend tests passing, but the frontend build failed on missing imports and a TypeScript `TextDecoderStream` generic mismatch. Added the imports and switched to incremental `TextDecoder` decoding over the byte stream. The workflow is expected to rerun on this follow-up commit; its outcome is not yet known.
 - No firmware build, flash or physical sample/motion validation was performed. These changes are based on code and upstream source inspection only.
+
+
+### FIX-20261210-blackpill-capture-context-001 - Export acquisition context and add firmware build gate
+
+- The capture CSV now carries the active session-zero values, draft calibration zero/loaded/reference values, calibration IDs/timestamps, screw pitch and encoder sign alongside raw frames. Downloaded profile JSON also includes the current session zero, so the estimates can be traced back to the settings used.
+- Added a path-filtered GitHub Actions job to compile the PlatformIO Black Pill target on pull requests and main-branch changes. This checks compilation; it does not flash or physically validate hardware.
+- The current scratch environment still has no PlatformIO installation or connected board. The new firmware build workflow is expected to run for this PR revision; its result is pending.
