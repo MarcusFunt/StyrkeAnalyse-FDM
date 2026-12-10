@@ -3,9 +3,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef FDM_BENCH_MOTION
+#include <IWatchdog.h>
+#endif
 
-// Sensor-only image. No command, ISR or code path can enable the driver or
-// emit a STEP edge. Keep motor VM disconnected; PB0 requires an external
+// Default sensor-only image: no code path enables the driver or emits STEP.
+// FDM_BENCH_MOTION is a separate, deliberately incompatible commissioning image. Keep motor VM disconnected; PB0 requires an external
 // ENN-to-VIO pull-up to hold disabled while the MCU pin is high impedance.
 constexpr uint8_t DriverEn = PB0, Step = PB15, Direction = PA1, StopButton = PB12, LowerEndstop = PB1;
 constexpr uint8_t EncoderScl = PB6, EncoderSda = PB7, EncoderAddress = 0x36;
@@ -13,7 +16,12 @@ constexpr uint32_t HxSettleMs = 400, HxStaleMs = 350;
 constexpr uint32_t EncoderPollMs = 20, EncoderGapMs = 100;
 constexpr uint32_t EndstopDebounceMs = 25;
 constexpr uint32_t HeartbeatMs = 100, HelloMs = 1000;
-constexpr size_t TxSize = 4096, FrameSize = 704, CommandSize = 32;
+#ifdef FDM_BENCH_MOTION
+constexpr size_t CommandSize = 64;
+#else
+constexpr size_t CommandSize = 32;
+#endif
+constexpr size_t TxSize = 4096, FrameSize = 704;
 
 struct Hx {
   uint8_t data, clock;
@@ -72,8 +80,13 @@ void flushTx() {
 
 void hello() {
   char line[FrameSize];
+#ifdef FDM_BENCH_MOTION
+  queue(line, snprintf(line, sizeof(line),
+    "{\"type\":\"hello\",\"protocol\":\"fdm-loadrig-bench\",\"protocol_version\":3,\"firmware_version\":\"0.3.0-bench\",\"device_id\":\"%s\",\"motion_enabled\":true}", deviceId));
+#else
   queue(line, snprintf(line, sizeof(line),
     "{\"type\":\"hello\",\"protocol\":\"fdm-loadrig\",\"protocol_version\":2,\"firmware_version\":\"0.2.1\",\"device_id\":\"%s\",\"motion_enabled\":false}", deviceId));
+#endif
 }
 void ack(uint32_t id, const char* command, bool ok, const char* reason) {
   char line[FrameSize];
@@ -195,12 +208,19 @@ void sample(bool leftNew, bool rightNew) {
     static_cast<unsigned long>(drops), static_cast<unsigned long>(formatFaults)));
 }
 
+#ifdef FDM_BENCH_MOTION
+#include "bench_motion.h"
+#endif
+
 void command(char* line) {
   // Protocol v2: exact "STATUS <id>" / "ZERO <id>" ASCII lines. No JSON
   // substring parser, opaque input reflected back, or motion verbs.
   char* arg = strchr(line, ' ');
   if (!arg) return;
   *arg++ = 0;
+#ifdef FDM_BENCH_MOTION
+  if (benchCommand(line,arg)) return;
+#endif
   uint32_t id = 0;
   const size_t digits = strlen(arg);
   if (!digits || digits > 9) return;
@@ -209,8 +229,17 @@ void command(char* line) {
     id = id * 10u + static_cast<uint32_t>(*p - '0');
   }
   if (!id) return;
-  if (strcmp(line, "STATUS") == 0) { ack(id, "STATUS", true, "sensor-only"); return; }
+  if (strcmp(line, "STATUS") == 0) {
+#ifdef FDM_BENCH_MOTION
+    ack(id, "STATUS", true, "bench"); benchReport(); return;
+#else
+    ack(id, "STATUS", true, "sensor-only"); return;
+#endif
+  }
   if (strcmp(line, "ZERO") == 0) {
+#ifdef FDM_BENCH_MOTION
+    if (benchActive()) { ack(id, "ZERO", false, "bench_armed"); return; }
+#endif
     if (!encoderFieldOk || millis() - encoderAt > EncoderGapMs) {
       ack(id, "ZERO", false, "encoder_not_valid"); return;
     }
@@ -220,7 +249,11 @@ void command(char* line) {
     ack(id, "ZERO", true, "referenced");
     return;
   }
+#ifdef FDM_BENCH_MOTION
+  ack(id, "UNSUPPORTED", false, "unsupported_bench_command");
+#else
   ack(id, "UNSUPPORTED", false, "sensor_only_no_motion");
+#endif
 }
 
 void readCommands() {
@@ -245,6 +278,12 @@ void setup() {
   digitalWrite(Step, LOW);
   pinMode(Step, OUTPUT);
   pinMode(Direction, INPUT_PULLDOWN);
+#ifdef FDM_BENCH_MOTION
+  digitalWrite(Direction, LOW);
+  pinMode(Direction, OUTPUT);
+  if (IWatchdog.isReset(true)) benchFault("watchdog_reset");
+  IWatchdog.begin(125000);
+#endif
   pinMode(StopButton, INPUT_PULLUP);
   pinMode(LowerEndstop, INPUT_PULLUP);
   lowerEndstopOpen = digitalRead(LowerEndstop) == HIGH;
@@ -271,20 +310,36 @@ void loop() {
   const bool limitChanged = pollLowerEndstop();
   const bool dtr = Serial.dtr();
   if (dtr != opened) {
+#ifdef FDM_BENCH_MOTION
+    if (!dtr && benchActive()) benchFault("usb_lost");
+    bench.dirty = true;
+#endif
     opened = dtr;
     txHead = txTail = cmdLength = 0;
     discard = false;
     encoderReferenced = false;
     if (opened) { hello(); lastHello = millis(); }
   }
+#ifdef FDM_BENCH_MOTION
+  if (benchActive()) benchInterlocks(millis());
+#endif
   if (opened) readCommands();
   const bool leftNew = readHx(left), rightNew = readHx(right);
   pollEncoder();
+#ifdef FDM_BENCH_MOTION
+  benchPoll();
+#endif
   const auto now = millis();
   if (opened && (leftNew || rightNew || limitChanged || now - lastSample >= HeartbeatMs)) {
     sample(leftNew, rightNew);
+#ifdef FDM_BENCH_MOTION
+    if (bench.dirty || benchActive() || bench.phase == BenchPhase::Fault) benchReport();
+#endif
     lastSample = now;
   }
   if (opened && now - lastHello >= HelloMs) { hello(); lastHello = now; }
   if (opened) flushTx();
+#ifdef FDM_BENCH_MOTION
+  IWatchdog.reload();
+#endif
 }

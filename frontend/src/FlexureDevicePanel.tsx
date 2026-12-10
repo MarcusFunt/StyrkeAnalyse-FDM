@@ -230,7 +230,9 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     if (candidate.type === "hello") {
       const identity = parseHello(candidate);
       if (!identity || (session.identity && (session.identity.id !== identity.id || session.identity.firmware !== identity.firmware))) {
-        setError("Wrong firmware or device changed. Flash the matching USB sensor-only image before recording.");
+        setError(candidate.protocol === "fdm-loadrig-bench" && candidate.protocol_version === 3
+          ? "Bench motor firmware detected. This page accepts only sensor-only firmware. No motion controls are available here."
+          : "Wrong firmware or device changed. This page accepts only the matching USB sensor-only firmware.");
         void closeSession(session, "Device identity or protocol mismatch.");
         return;
       }

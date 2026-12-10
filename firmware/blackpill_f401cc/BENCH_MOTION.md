@@ -1,0 +1,23 @@
+# Opt-in Black Pill motor commissioning firmware (protocol v3)
+
+**Not for the assembled load rig.** This target is for a supervised, mechanically uncoupled NEMA 17 only. It stops sending steps and deasserts the driver's enable on a fault or at the end of a move; it does not hold a load, prove motor power is off, or provide an emergency stop. An independent means of removing motor power, verification of external ENN pull-up, and verification of stop/wiring with power removed are prerequisites before any powered commissioning. This branch was not flashed or powered. The production sensor-only image remains the default; do not substitute the bench target on the SOP rig.
+
+## Implementation and protocol
+
+Compile only with `pio run -d firmware/blackpill_f401cc -e blackpill_f401cc_bench`. No default environment enables motion. Unlike the sensor image, this explicitly advertises `fdm-loadrig-bench`, protocol 3; the existing browser has no motion-control client and this bench output is not experimental data. A supervised serial client must use the following LF-terminated ASCII commands with a nonzero request ID of up to nine digits:
+
+| Command | Purpose |
+| --- | --- |
+| `BCONFIG id full_steps_per_rev external_microsteps encoder_sign tolerance_counts` | Explicitly enter verified motor step angle (200 or 400 full steps/rev), actual TMC2209 external STEP mode (8, 16, 32, or 64), encoder direction (+1 is written `1`; opposite is `-1`), and tolerance (at least 3 counts, strictly below half a full step, never above 10). These are not calibration defaults. |
+| `BARM id` | Require the stop input released, lower switch closed/stable, USB DTR and a fresh valid AS5600 reading. Rebase issued pulses and measured angle at the stationary shaft. Driver stays disabled. |
+| `BJOG id signed_pulses` | One bounded move per arm; at most 128 external STEP edges or one eighth turn, whichever is smaller, and at most 100 edges/s. Positive means DIR high, not "up"; direction on the mechanism is unverified. Require stable shaft feedback before stepping. No queuing or automatic retry. |
+| `BKEEP id` | Renew the 300 ms controller lease through arm, movement, and settling. A lease is not proof of safe driving conditions. |
+| `BSTOP id` / `STATUS id` | Latch an operator stop / read current motor state and first fault. Faults require local reset and a fresh arm; reconnect alone does not clear them. |
+
+PB0 ENN stays high until an authorized move, PB15 provides STEP, and PA1 sets DIR. PB12 stop input and PB1 (dry NC lower switch) can stop a bench move; an already-open PB1 prevents any jog in either direction. A broken NC wire is indistinguishable from a triggered switch. Use an independent stop circuit; the firmware is not a substitute. Disconnect, expired keepalive, invalid/stale encoder, long loop gap, or move timeout disarm. The independent STM32 watchdog is enabled in the bench build to reset a non-returning firmware loop; physical disable on reset depends on the external ENN pull-up. A watchdog reset starts with its own latched fault and must not resume a move.
+
+Each fresh angle sample is compared before issuing new STEP edges. The controller converts emitted, signed STEP edges to expected motor angle using the external microstep mode, not the driver's internal interpolation. After three same-sign out-of-tolerance samples the controller latches `MOTOR_POSITION_MISMATCH` and reports the measured shaft delta, emitted pulses, encoder sign, pulses per revolution and signed residual (thousandths of an AS5600 count). That means **suspected loss of position**, not proof of a missed individual electrical microstep. The AS5600 magnet is directly on the motor shaft; downstream screw/nut backlash does not enter this check. Offset correction is **not** applied automatically; determine the actual angle residual independently, including eccentricity, filter delay, and normal rotor lag. If those effects consume the half-full-step budget, this setup cannot reliably distinguish a single full step; do not widen the fault threshold and claim that it can.
+
+Automatic homing, movement after a tripped switch, specimen contact and force-limited testing are **not implemented in this bench image**. On the assembled load rig those need independent stop/holding provisions, a confirmed movement direction and clearance, physical homing and switch behavior, and calibrated force on both supports. There is deliberately no command to bypass the switch or live browser shortcut.
+
+References: [TMC2209 datasheet](https://www.analog.com/media/en/technical-documentation/data-sheets/TMC2209_Datasheet_rev1.09.pdf), [AS5600 datasheet](https://prod-parts-data.s3.amazonaws.com/AS5600-ASOT/datasheet/1_AS5600-ASOT-Osram-datasheet-116051199.pdf).

@@ -58,6 +58,25 @@ async function openRig(page: Page) {
   await expect(page.getByText("Closed: clear",{exact:true})).toBeVisible();
 }
 
+test("sensor GUI rejects the host-compiled motion firmware and sends no commands", async ({page},testInfo) => {
+  const cpp=resolve(dirname(testInfo.file),"../../firmware/blackpill_f401cc/tests/bench_motion.cpp");
+  const bin=testInfo.outputPath("bench-hello");
+  mkdirSync(dirname(bin),{recursive:true});
+  execFileSync("g++",["-std=c++17","-Wall","-Wextra","-Werror","-DFDM_BENCH_MOTION","-I",dirname(cpp),cpp,"-o",bin]);
+  const hello=execFileSync(bin,["hello"],{encoding:"utf8"});
+  expect(JSON.parse(hello)).toMatchObject({protocol:"fdm-loadrig-bench",protocol_version:3,motion_enabled:true});
+  await mockRig(page);
+  await page.goto("/#/flexure/rig/setup");
+  await page.getByRole("button",{name:"Connect USB device"}).click();
+  await expect(page.getByText("Handshaking…",{exact:true})).toBeVisible();
+  await page.evaluate((reply)=>(window as unknown as RigFixture).rigFeed(reply),hello);
+  await expect(page.getByRole("alert")).toContainText("Bench motor firmware detected.");
+  await expect(page.getByText(/Device identity or protocol mismatch/)).toBeVisible();
+  expect(await page.evaluate(()=>(window as unknown as RigFixture).lastRigCommand ?? null)).toBeNull();
+  await page.getByRole("link",{name:/^Capture/}).click();
+  await expect(page.getByRole("button",{name:"Start capture"})).toBeDisabled();
+});
+
 test("sensor-only USB handles a split hello, acknowledges zero and recovers stored captures", async ({page}) => {
   await mockRig(page);
   await openRig(page);

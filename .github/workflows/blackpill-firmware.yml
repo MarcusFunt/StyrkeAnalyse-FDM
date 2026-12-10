@@ -24,7 +24,9 @@ jobs:
           python-version: "3.12"
       - name: Install PlatformIO
         run: python -m pip install platformio==6.2.0
-      - name: Verify sensor-only firmware behavior with host mocks
+      - name: Verify sensor-only and isolated motor firmware with host mocks
         run: bash firmware/blackpill_f401cc/tests/run_host_checks.sh
-      - name: Build both Black Pill targets
+      - name: Build both default sensor-only targets
         run: pio run -d firmware/blackpill_f401cc
+      - name: Compile opt-in isolated motor target (no upload)
+        run: pio run -d firmware/blackpill_f401cc -e blackpill_f401cc_bench
