@@ -455,3 +455,12 @@ Use the full preserved dossier and its source register as research authority; us
 - The capture CSV now carries the active session-zero values, draft calibration zero/loaded/reference values, calibration IDs/timestamps, screw pitch and encoder sign alongside raw frames. Downloaded profile JSON also includes the current session zero, so the estimates can be traced back to the settings used.
 - Added a path-filtered GitHub Actions job to compile the PlatformIO Black Pill target on pull requests and main-branch changes. This checks compilation; it does not flash or physically validate hardware.
 - The current scratch environment still has no PlatformIO installation or connected board. The new firmware build workflow is expected to run for this PR revision; its result is pending.
+
+
+### CHECK-20261210-blackpill-build-and-frontend-001 - GitHub Actions software verification
+
+- Revision context: PR #19 code head `43d2ee9b691c5a8275ca8227a07c943329f31bd1`.
+- PASS: the new **Black Pill firmware** job ran `pio run -d firmware/blackpill_f401cc -e blackpill_f401cc` and compiled the USB firmware.
+- PASS: in the **Verify** workflow, the Python package tests, 69 existing frontend tests, TypeScript/Vite frontend build, both Windows LF/CRLF verification jobs, and the pinned experimental-reduction image build completed successfully.
+- The remaining FEM/runner image and broader verification steps were still running when this entry was added. This CI does not flash a board or exercise Web Serial with hardware.
+- No physical load-cell calibration, force check, TMC motion check or endstop/emergency-stop validation is claimed. The 69 frontend tests are existing project tests; no new tests were added for the device panel.
