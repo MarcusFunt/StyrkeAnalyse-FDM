@@ -499,6 +499,15 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     await expect(trace.getByRole("listitem").filter({hasText:"Left support"})).toContainText("N");
     await expect(trace.getByRole("listitem").filter({hasText:"Right support"})).toContainText("N");
     await expect(trace.getByRole("listitem").filter({hasText:"Total"})).toContainText("—");
+    await expect(trace.getByRole("listitem").filter({hasText:"Aligned trend"})).toContainText("N");
+    await page.getByRole("button",{name:"Start capture"}).click();
+    await page.waitForFunction(() => (window as unknown as HostWindow).hostPlantMs>=1850);
+    await page.getByRole("button",{name:"Stop capture"}).click();
+    const phased=await downloadCapture(page);
+    expect(phased.status).toBe("completed");
+    expect(phased.force_peak_observability).toMatchObject({peak_verified:false,paired_samples:0,observed_paired_max_n:null});
+    expect(phased.aligned_force_trend_csv).toContain("force_aligned_trend_n");
+    expect(phased.aligned_force_trend_csv.trim().split(/\r?\n/).length).toBeGreaterThan(3);
 
     await page.evaluate(() => { (window as unknown as HostWindow).hostPlant=false; });
     await page.getByRole("button",{name:"Start capture"}).click();
