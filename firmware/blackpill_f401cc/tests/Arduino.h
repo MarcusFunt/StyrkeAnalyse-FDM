@@ -4,7 +4,7 @@
 #include <string>
 using std::size_t;
 enum {LOW,HIGH,OUTPUT,INPUT,INPUT_PULLUP,INPUT_PULLDOWN};
-enum {PB0,PB8,PB9,PB13,PB14,PB6,PB7,PB15,PA1,PA6,PB12};
+enum {PB0,PB1,PB8,PB9,PB13,PB14,PB6,PB7,PB15,PA1,PA6,PB12};
 extern uint64_t clockUs;
 extern int pinValues[32], risingSteps, irqMasked, hxBits, hxPulses;
 extern uint32_t hxWord;

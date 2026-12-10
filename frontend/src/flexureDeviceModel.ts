@@ -24,6 +24,7 @@ export const unsigned = ["seq", "t_ms", "left_t_ms", "right_t_ms", "left_age_ms"
   "left_index", "right_index", "left_faults", "right_faults", "encoder_t_ms", "encoder_reference", "tx_dropped", "format_faults"] as const;
 export const bools = ["left_new", "right_new", "left_valid", "right_valid", "encoder_ok", "position_valid", "stop_latched"] as const;
 export type DeviceSample = Record<typeof unsigned[number], number> & Record<typeof bools[number], boolean> & {
+  lower_endstop_open?: boolean; lower_endstop_stable?: boolean; lower_endstop_edges?: number;
   left_raw: number; right_raw: number; encoder_status: number; encoder_raw: number; encoder_delta_counts: number;
 };
 export function isObject(x: unknown): x is Record<string, unknown> {
@@ -38,6 +39,10 @@ export function parseSample(value: Record<string, unknown>): DeviceSample | null
     || !integer(value.encoder_raw, 0, 4095) || !integer(value.encoder_status, -1, 255)
     || !integer(value.encoder_delta_counts, -2147483648, 2147483647)) return null;
   if (value.position_valid && !value.encoder_ok || value.encoder_ok && ((value.encoder_status & 0x38) !== 0x20)) return null;
+  const limitKeys = ["lower_endstop_open", "lower_endstop_stable", "lower_endstop_edges"];
+  if (limitKeys.some(key => Object.hasOwn(value, key)) &&
+      (typeof value.lower_endstop_open !== "boolean" || typeof value.lower_endstop_stable !== "boolean" ||
+       !integer(value.lower_endstop_edges, 0, UINT32_MAX))) return null;
   return value as unknown as DeviceSample;
 }
 
@@ -145,6 +150,7 @@ export const captureColumns = [
   "time_s","device_time_ms","sequence","left_raw","right_raw","left_t_ms","right_t_ms","left_valid","right_valid",
   "left_new","right_new","left_force_n","right_force_n","pair_skew_ms","force_total_n_estimate",
   "encoder_raw","encoder_t_ms","position_valid","encoder_reference","encoder_delta_counts","crosshead_position_mm_estimate",
+  "lower_endstop_open","lower_endstop_stable","lower_endstop_edges",
   "left_index","right_index","tx_dropped","format_faults","raw_json",
 ];
 export function captureCsv(rows: CaptureFrame[], c: CaptureContext) {
@@ -162,7 +168,7 @@ export function captureCsv(rows: CaptureFrame[], c: CaptureContext) {
       ? s.encoder_delta_counts * c.profile.sign * mm / COUNTS_PER_REVOLUTION : null;
     output.push([row.elapsedMs / 1000,s.t_ms,s.seq,s.left_raw,s.right_raw,s.left_t_ms,s.right_t_ms,s.left_valid,s.right_valid,
       s.left_new,s.right_new,l,r,skew,paired,s.encoder_raw,s.encoder_t_ms,s.position_valid,s.encoder_reference,
-      s.encoder_delta_counts,travel,s.left_index,s.right_index,s.tx_dropped,s.format_faults,row.line].map(csvCell).join(","));
+      s.encoder_delta_counts,travel,s.lower_endstop_open,s.lower_endstop_stable,s.lower_endstop_edges,s.left_index,s.right_index,s.tx_dropped,s.format_faults,row.line].map(csvCell).join(","));
   }
   return output.join("\r\n") + "\r\n";
 }

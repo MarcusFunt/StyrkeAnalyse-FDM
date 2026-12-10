@@ -34,7 +34,7 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
         left_new:true,right_new:true,left_valid:true,right_valid:true,left_raw:100,right_raw:110,left_index:seq,
         right_index:seq,left_faults:0,right_faults:0,encoder_ok:true,encoder_status:32,encoder_t_ms:t,
         position_valid:reference>0,encoder_raw:7,encoder_reference:reference,encoder_delta_counts:0,stop_latched:false,
-        tx_dropped:0,format_faults:0})+"\n");
+        lower_endstop_open:false,lower_endstop_stable:true,lower_endstop_edges:1,tx_dropped:0,format_faults:0})+"\n");
     };
   });
 
@@ -45,6 +45,7 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
   await expect(page.getByText(/Firmware test · protocol 2/)).toBeVisible();
   await page.evaluate(() => (window as unknown as RigFixture).rigSample());
   await expect(page.getByText("Magnet valid",{exact:true})).toBeVisible();
+  await expect(page.getByText("Closed: clear",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:/Jog|Arm driver/})).toHaveCount(0);
   await page.getByRole("button",{name:"Zero relative encoder"}).click();
   await page.waitForFunction(() => (window as unknown as RigFixture).lastRigCommand === "ZERO");
@@ -65,4 +66,24 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
   expect(bundle.raw_jsonl_sha256).toMatch(/^[a-f0-9]{64}$/);
   await page.reload();
   await expect(saved).toBeEnabled();
+});
+
+test("lower endstop commissioning dry run works without USB and stops on a failed contact", async ({page}) => {
+  test.setTimeout(60_000);
+  await page.goto("/#/flexure");
+  await page.getByText("Homing and contact dry run",{exact:true}).click();
+  await page.getByLabel("Simulated insertion clearance (mm)").fill("9");
+  const start = page.getByRole("button",{name:"Run simulated startup and unloaded home"});
+  const contact = page.getByRole("button",{name:"Simulate specimen insertion and verify contact"});
+  await start.click();
+  await expect(contact).toBeEnabled({timeout: 10000});
+  await expect(page.getByText(/Virtual position (?:8\.9[5-9]|9\.0[0-4]) mm/)).toBeVisible();
+  await contact.click();
+  await expect(page.getByRole("status").filter({hasText:"Contact verified; stopped"})).toBeVisible({timeout:10000});
+  await page.locator(".loadrig-homing-preview").screenshot({path:test.info().outputPath("homing-dry-run.png")});
+  await page.getByLabel("Simulation scenario").selectOption("no-specimen");
+  await start.click();
+  await expect(contact).toBeEnabled({timeout:10000});
+  await contact.click();
+  await expect(page.getByRole("alert").filter({hasText:"No verified contact within the creep travel limit."})).toBeVisible({timeout:10000});
 });

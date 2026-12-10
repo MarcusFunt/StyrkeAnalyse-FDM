@@ -7,10 +7,11 @@
 // Sensor-only image. No command, ISR or code path can enable the driver or
 // emit a STEP edge. Keep motor VM disconnected; PB0 requires an external
 // ENN-to-VIO pull-up to hold disabled while the MCU pin is high impedance.
-constexpr uint8_t DriverEn = PB0, Step = PB15, Direction = PA1, StopButton = PB12;
+constexpr uint8_t DriverEn = PB0, Step = PB15, Direction = PA1, StopButton = PB12, LowerEndstop = PB1;
 constexpr uint8_t EncoderScl = PB6, EncoderSda = PB7, EncoderAddress = 0x36;
 constexpr uint32_t HxSettleMs = 400, HxStaleMs = 350;
 constexpr uint32_t EncoderPollMs = 20, EncoderGapMs = 100;
+constexpr uint32_t EndstopDebounceMs = 25;
 constexpr uint32_t HeartbeatMs = 100, HelloMs = 1000;
 constexpr size_t TxSize = 4096, FrameSize = 704, CommandSize = 32;
 
@@ -32,6 +33,19 @@ char tx[TxSize], commands[CommandSize];
 size_t txHead = 0, txTail = 0, cmdLength = 0;
 bool discard = false;
 char deviceId[25];
+bool lowerEndstopOpen = true;
+uint32_t lowerEndstopChangedAt = 0;
+uint32_t lowerEndstopEdges = 0;
+
+bool pollLowerEndstop() {
+  // COM/NC to GND: high is hit OR open wire, not proof of home.
+  const bool open = digitalRead(LowerEndstop) == HIGH;
+  if (open == lowerEndstopOpen) return false;
+  lowerEndstopOpen = open;
+  lowerEndstopChangedAt = millis();
+  ++lowerEndstopEdges;
+  return true;
+}
 
 void queue(const char* body, int length) {
   if (length <= 0 || static_cast<size_t>(length) >= FrameSize) { ++formatFaults; return; }
@@ -59,7 +73,7 @@ void flushTx() {
 void hello() {
   char line[FrameSize];
   queue(line, snprintf(line, sizeof(line),
-    "{\"type\":\"hello\",\"protocol\":\"fdm-loadrig\",\"protocol_version\":2,\"firmware_version\":\"0.2.0\",\"device_id\":\"%s\",\"motion_enabled\":false}", deviceId));
+    "{\"type\":\"hello\",\"protocol\":\"fdm-loadrig\",\"protocol_version\":2,\"firmware_version\":\"0.2.1\",\"device_id\":\"%s\",\"motion_enabled\":false}", deviceId));
 }
 void ack(uint32_t id, const char* command, bool ok, const char* reason) {
   char line[FrameSize];
@@ -165,6 +179,7 @@ void sample(bool leftNew, bool rightNew) {
     "\"left_faults\":%lu,\"right_faults\":%lu,\"encoder_ok\":%s,\"encoder_status\":%d,"
     "\"encoder_t_ms\":%lu,\"position_valid\":%s,\"encoder_raw\":%u,"
     "\"encoder_delta_counts\":%ld,\"encoder_reference\":%lu,\"stop_latched\":%s,"
+    "\"lower_endstop_open\":%s,\"lower_endstop_stable\":%s,\"lower_endstop_edges\":%lu,"
     "\"tx_dropped\":%lu,\"format_faults\":%lu}",
     static_cast<unsigned long>(++sequence), static_cast<unsigned long>(now),
     static_cast<unsigned long>(left.sampledAt), static_cast<unsigned long>(right.sampledAt),
@@ -175,6 +190,8 @@ void sample(bool leftNew, bool rightNew) {
     jsonBool(angleFresh), encoderStatus, static_cast<unsigned long>(encoderAt), jsonBool(angleFresh && encoderReferenced),
     static_cast<unsigned int>(encoderRaw), static_cast<long>(encoderDelta),
     static_cast<unsigned long>(encoderReference), jsonBool(stopLatched),
+    jsonBool(lowerEndstopOpen), jsonBool(now - lowerEndstopChangedAt >= EndstopDebounceMs),
+    static_cast<unsigned long>(lowerEndstopEdges),
     static_cast<unsigned long>(drops), static_cast<unsigned long>(formatFaults)));
 }
 
@@ -229,6 +246,9 @@ void setup() {
   pinMode(Step, OUTPUT);
   pinMode(Direction, INPUT_PULLDOWN);
   pinMode(StopButton, INPUT_PULLUP);
+  pinMode(LowerEndstop, INPUT_PULLUP);
+  lowerEndstopOpen = digitalRead(LowerEndstop) == HIGH;
+  lowerEndstopChangedAt = millis();
   for (Hx* sensor : {&left, &right}) {
     pinMode(sensor->data, INPUT);
     pinMode(sensor->clock, INPUT_PULLDOWN);
@@ -248,6 +268,7 @@ void setup() {
 
 void loop() {
   if (digitalRead(StopButton) == LOW) stopLatched = true;
+  const bool limitChanged = pollLowerEndstop();
   const bool dtr = Serial.dtr();
   if (dtr != opened) {
     opened = dtr;
@@ -260,7 +281,7 @@ void loop() {
   const bool leftNew = readHx(left), rightNew = readHx(right);
   pollEncoder();
   const auto now = millis();
-  if (opened && (leftNew || rightNew || now - lastSample >= HeartbeatMs)) {
+  if (opened && (leftNew || rightNew || limitChanged || now - lastSample >= HeartbeatMs)) {
     sample(leftNew, rightNew);
     lastSample = now;
   }

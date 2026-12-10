@@ -31,6 +31,19 @@ int main() {
   std::fputs(Serial.tx.c_str(),stdout);
   Serial.tx.clear();
 
+  // NC wiring: clearing the input is not a home; an open wire reports the
+  // same raw level as a tripped switch; debounce and edge count are explicit.
+  assert(LowerEndstop == PB1 && lowerEndstopOpen);
+  pinValues[PB1] = LOW;
+  loop();
+  assert(!lowerEndstopOpen && lowerEndstopEdges==1);
+  pinValues[PB1] = HIGH;
+  loop();
+  assert(lowerEndstopOpen && lowerEndstopEdges==2 && risingSteps==0);
+  flush();
+  std::fputs(Serial.tx.c_str(),stdout);
+  Serial.tx.clear();
+
   simulateHx=true;
   hxPulses=hxBits=0;
   clockUs=250000;

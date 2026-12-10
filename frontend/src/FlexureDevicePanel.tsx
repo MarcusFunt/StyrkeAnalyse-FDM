@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./flexure-device.css";
+import LoadRigHomingPreview from "./LoadRigHomingPreview";
 import {
   ADC_STALE_MS, CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, ENCODER_STALE_MS,
   HOST_STALE_MS, MAX_CAPTURE_SAMPLES, MAX_PAIR_SKEW_MS, JsonLines,
@@ -430,6 +431,14 @@ export default function FlexureDevicePanel({download}: Props) {
           onClick={() => void zeroEncoder()}>Zero relative encoder</button>
       </article>
     </div>
+    <article className="loadrig-reading" aria-label="Lower endstop input">
+      <div><h3>Lower endstop · PB1</h3></div>
+      <p>{!fresh || latest?.lower_endstop_open === undefined ? "No current switch reading" :
+      !latest.lower_endstop_stable ? (latest.lower_endstop_open ? "Open: input changing" : "Closing: input changing") :
+      latest.lower_endstop_open ? "Open: tripped or disconnected" : "Closed: clear"}</p>
+      <small>Continuity indication only; it does not establish a home position or enable motion.</small>
+    </article>
+    <LoadRigHomingPreview />
     <details className="loadrig-details"><summary>Draft calibration and travel settings</summary>
       <p>Identify the fitted sensors before applying any saved calibration. Check independently known loads before using force for analysis.</p>
       <div className="loadrig-cal-grid">
