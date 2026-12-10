@@ -1,0 +1,109 @@
+.loadrig-panel {
+  --rig-ink: #173c3d;
+  --rig-muted: #486367;
+  --rig-line: #d7e5e3;
+  --rig-paper: #f5faf9;
+  padding: 0;
+  overflow: hidden;
+  color: var(--rig-ink);
+  margin-bottom: 16px;
+}
+.loadrig-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: clamp(16px, 3vw, 30px);
+  background: linear-gradient(118deg, #123f40, #215b54);
+  color: #fff;
+}
+.loadrig-heading h2 { margin: 4px 0; color: inherit; font-size: clamp(23px, 3vw, 32px); line-height: 1.15; }
+.loadrig-heading p { margin: 0; color: #daefea; font-size: 13px; }
+.loadrig-heading .loadrig-kicker { font-size: 10px; font-weight: 800; letter-spacing: .14em; }
+.loadrig-status-group, .loadrig-actions, .loadrig-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.loadrig-status { padding: 5px 9px; border-radius: 999px; background: #e6f0ee; color: #244b4b; font-size: 11px; font-weight: 700; }
+.loadrig-status.connected { color: #145245; background: #c5f1df; }
+.loadrig-status.loadrig-disabled { background: #fff0cf; color: #5a410f; }
+.loadrig-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 8px clamp(12px, 3vw, 30px);
+  gap: 6px;
+  background: var(--rig-paper);
+  border-bottom: 1px solid var(--rig-line);
+}
+.loadrig-nav a {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  gap: 7px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--rig-ink);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+}
+.loadrig-nav a span { color: #4a6969; font-size: 10px; font-variant-numeric: tabular-nums; }
+.loadrig-nav a:hover { background: #e6f1ee; }
+.loadrig-nav a[aria-current="page"] { color: #0f423a; background: #def0eb; border-color: #9dc8bc; }
+.loadrig-panel :focus-visible { outline: 2px solid #197869; outline-offset: 2px; }
+.loadrig-page-body { padding: clamp(12px, 3vw, 30px); font-size: 13px; line-height: 1.5; }
+.loadrig-page-title h3 { margin: 0; color: var(--rig-ink); font-size: clamp(18px, 2.4vw, 25px); line-height: 1.25; }
+.loadrig-page-title p { margin: 4px 0 15px; color: var(--rig-muted); }
+.loadrig-toolbar { margin: 14px 0; }
+.loadrig-toolbar small, .loadrig-actions span { color: var(--rig-muted); overflow-wrap: anywhere; }
+.loadrig-readings, .loadrig-cal-grid, .loadrig-control-grid { display: grid; gap: 12px; margin: 14px 0; }
+.loadrig-readings, .loadrig-cal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.loadrig-control-grid { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.loadrig-reading, .loadrig-cal-card { min-width: 0; padding: 13px; border: 1px solid var(--rig-line); border-radius: 10px; background: var(--rig-paper); }
+.loadrig-reading > div { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.loadrig-reading h3 { margin: 0; font-size: 13px; color: var(--rig-ink); }
+.loadrig-reading strong { display: block; margin-top: 6px; font-size: 25px; font-variant-numeric: tabular-nums; }
+.loadrig-reading small, .loadrig-reading span { font-size: 11px; color: var(--rig-muted); }
+.loadrig-reading p { margin: 3px 0 7px; color: var(--rig-muted); font-size: 12px; }
+.loadrig-warning, .loadrig-error, .loadrig-note { margin: 10px 0; padding: 10px 12px; border: 1px solid #e8d5a5; border-radius: 8px; color: #634a1d; background: #fff8e9; }
+.loadrig-error { border-color: #efd6d0; color: #7d332c; background: #fff3ef; }
+.loadrig-note { border-color: var(--rig-line); color: var(--rig-ink); background: var(--rig-paper); }
+.loadrig-toolbar .button, .loadrig-actions button, .loadrig-reading .button { min-height: 36px; font-size: 12px; }
+.loadrig-cal-card .loadrig-actions button:not(.button) { padding: 6px 9px; border: 1px solid #b9cdca; border-radius: 6px; background: #fff; color: var(--rig-ink); }
+.loadrig-cal-card button:disabled { opacity: .58; }
+.loadrig-panel label:not(.loadrig-confirm) { display: grid; gap: 4px; min-width: 0; color: var(--rig-muted); font-weight: 650; }
+.loadrig-panel input:not([type="checkbox"]), .loadrig-panel select {
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid #b4cbc8;
+  border-radius: 7px;
+  color: var(--rig-ink);
+  background: #fff;
+  font: inherit;
+}
+.loadrig-confirm { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0; }
+.loadrig-confirm input { accent-color: #167465; }
+.loadrig-homing-preview ol { max-width: 68ch; padding-left: 24px; }
+.loadrig-actions .button-danger { color: #7d332c; border-color: #efd6d0; background: #fff3ef; }
+@media (max-width: 580px) {
+  .loadrig-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .loadrig-readings, .loadrig-cal-grid { grid-template-columns: 1fr; }
+  .loadrig-panel button.button { min-height: 42px; white-space: normal; text-align: left; }
+}
+.loadrig-force-plot { min-width: 0; margin: 15px 0; padding: 13px; border: 1px solid var(--rig-line); border-radius: 10px; background: var(--rig-paper); }
+.loadrig-force-plot > p { color: var(--rig-muted); margin: 4px 0 8px; }
+.loadrig-force-legend { display: flex; flex-wrap: wrap; gap: 7px; list-style: none; padding: 0; margin: 9px 0; }
+.loadrig-force-legend li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 8px; border: 1px solid var(--rig-line); border-radius: 6px; background: #fff; }
+.loadrig-force-legend strong { font-variant-numeric: tabular-nums; }
+.loadrig-force-svg { display: block; width: 100%; max-height: 270px; margin: 6px auto; }
+.loadrig-force-svg > g > line { stroke: #b7ceca; }
+.loadrig-force-svg text { font-size: 15px; fill: var(--rig-muted); }
+.loadrig-cal-identify { padding: 13px; border: 1px solid var(--rig-line); border-radius: 10px; }
+.loadrig-cal-identify h4, .loadrig-cal-card h4 { margin: 0 0 4px; font-size: 15px; }
+.loadrig-cal-steps { margin: 6px 0 12px; padding-left: 22px; }
+.loadrig-cal-steps li { padding: 8px 0; }
+.loadrig-cal-steps li::marker { font-weight: 750; color: var(--rig-ink); }
+.loadrig-cal-steps p, .loadrig-cal-tare p { margin: 3px 0 7px; color: var(--rig-muted); }
+.loadrig-cal-steps label { max-width: 230px; margin-bottom: 7px; }
+.loadrig-cal-tare { border-top: 1px solid var(--rig-line); padding-top: 10px; }

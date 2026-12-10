@@ -2,6 +2,10 @@
 
 The active SOP path is [three-point bending](Flexure_Protocol.md). The [pilot checklist](Flexure_Pilot.md) is the physical acceptance gate. The Revision D archive and its milestone PDF describe the earlier tensile-first ordering. Current sequencing is in the append-only [development log](04_Development_Log.md).
 
+## Live hardware capture
+
+The first-pass Black Pill USB bridge, setup notes and draft sensor calibration controls are described in [Black Pill USB load-rig quickstart](BlackPill_USB_LoadRig.md). Captured CSV/JSONL remains raw acquisition output until calibration, geometry and source evidence have been reviewed.
+
 ## Synthetic replay
 
 ~~~sh

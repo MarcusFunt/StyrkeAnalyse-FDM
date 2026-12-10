@@ -429,3 +429,87 @@ Use the full preserved dossier and its source register as research authority; us
 - The model re-review reproduced two additional cases. Real observed-peak cohorts with mixed loading stops now fail with a counts-by-reason error. Used peak observations carry their stop reason and an explicit recorded-window/failure caveat. Count-factor contrasts search the nearest interval with actual joint support, retaining observed moderator settings omitted by a uniform grid.
 - A new GUI now also checks the contract version advertised by the runner, rather than trusting a stale runner's readiness claim. Observed-only charts distinguish deliberately hidden interpolation from absent support.
 - Local software verification: 265 Python passed (one optional solver-container test skipped), 69 frontend unit tests passed, TypeScript/Vite and scoped Ruff passed. The added negative cases are software regressions; no material, rig or production validation is claimed.
+
+
+### EVT-20261210-blackpill-usb-acquisition-001 - Black Pill USB acquisition draft
+
+- Revision context: isolated branch `feat/blackpill-live-usb-rig-20261210`, based on main `44f424cccbdd5e849adf2ba91affbabc3e2abb5f`. Main and the active deployment were not modified.
+- Added a PlatformIO target for the STM32F401CCU6 using the STM32 Arduino core, native USB CDC, two HX711 inputs, AS5600 over I2C, STEP/DIR/active-low EN control, PB12 software stop, and newline-delimited JSON protocol v1. USB ROM DFU is the default upload path; an ST-Link environment is included.
+- Added a flexure-page panel that reads the USB protocol through Web Serial, displays raw and provisional force/travel estimates, keeps one-point channel calibration drafts in browser local storage, exports a JSON profile and CSV/raw JSONL capture, and sends supervised bounded jog commands. Draft calibrations are not added as accepted experiment metadata.
+- Jog commands are firmware-limited to 2,000 steps, 300 steps/s and five seconds per command. Current remains configured at the TMC2209 RP1 potentiometer. No limit switch or hardware emergency stop is claimed.
+- The GUI requires a desktop browser exposing Web Serial and a secure origin (localhost or HTTPS) on the computer connected to the USB cable. The device does not use Wi-Fi.
+- Source-review evidence only: PlatformIO's official board page lists `blackpill_f401cc` and DFU/ST-Link upload options; PlatformIO documents `PIO_FRAMEWORK_ARDUINO_ENABLE_CDC` for CDC on generic `Serial`; ST AN2606 lists USB DFU for STM32F401xB(C). These support the selected configuration but do not validate this specific clone's crystal, wiring or firmware image.
+- Verification status: this scratch environment has no PlatformIO executable and no physical Black Pill/load rig attached; no firmware build, flash, live USB, calibration, load check or motion check was performed. No automated test suites were run. The downloaded CSV is not automatically accepted as a scientific Flexure Run or sidecar; raw capture and calibration evidence still require review.
+
+
+### FIX-20261210-blackpill-usb-cdc-001 - CDC framing, liveness and build corrections
+
+- Source review of STM32duino's USB CDC implementation showed `availableForWrite()` reports the free CDC transmit queue, which is smaller than one full JSON sample frame on USB full speed. The initial whole-frame capacity check could therefore suppress every sample. Replaced it with a bounded 2 KiB application queue that sends only as many bytes as CDC currently accepts and does not block the sensor/motion loop. The browser asserts DTR when it opens the port; the firmware discards unsent data while DTR is low. Sample sequence gaps expose dropped frames during host stalls. Reference: [USBSerial.cpp](https://github.com/stm32duino/Arduino_Core_STM32/blob/b3d1085f2575150246ccfe5641d209620f0e5e94/libraries/USBDevice/src/USBSerial.cpp) and [cdc_queue.h](https://github.com/stm32duino/Arduino_Core_STM32/blob/b3d1085f2575150246ccfe5641d209620f0e5e94/libraries/USBDevice/inc/cdc_queue.h).
+- Added 100 ms sample heartbeats when neither HX711 has produced a new conversion. The per-channel `*_new` fields remain the calibration freshness gate, while reported ages continue to advance and the UI stops presenting an old force as live.
+- The first PR verification run completed with the existing 69 frontend tests passing, but the frontend build failed on missing imports and a TypeScript `TextDecoderStream` generic mismatch. Added the imports and switched to incremental `TextDecoder` decoding over the byte stream. The workflow is expected to rerun on this follow-up commit; its outcome is not yet known.
+- No firmware build, flash or physical sample/motion validation was performed. These changes are based on code and upstream source inspection only.
+
+
+### FIX-20261210-blackpill-capture-context-001 - Export acquisition context and add firmware build gate
+
+- The capture CSV now carries the active session-zero values, draft calibration zero/loaded/reference values, calibration IDs/timestamps, screw pitch and encoder sign alongside raw frames. Downloaded profile JSON also includes the current session zero, so the estimates can be traced back to the settings used.
+- Added a path-filtered GitHub Actions job to compile the PlatformIO Black Pill target on pull requests and main-branch changes. This checks compilation; it does not flash or physically validate hardware.
+- The current scratch environment still has no PlatformIO installation or connected board. The new firmware build workflow is expected to run for this PR revision; its result is pending.
+
+
+### CHECK-20261210-blackpill-build-and-frontend-001 - GitHub Actions software verification
+
+- Revision context: PR #19 code head `43d2ee9b691c5a8275ca8227a07c943329f31bd1`.
+- PASS: the new **Black Pill firmware** job ran `pio run -d firmware/blackpill_f401cc -e blackpill_f401cc` and compiled the USB firmware.
+- PASS: in the **Verify** workflow, the Python package tests, 69 existing frontend tests, TypeScript/Vite frontend build, both Windows LF/CRLF verification jobs, and the pinned experimental-reduction image build completed successfully.
+- The remaining FEM/runner image and broader verification steps were still running when this entry was added. This CI does not flash a board or exercise Web Serial with hardware.
+- No physical load-cell calibration, force check, TMC motion check or endstop/emergency-stop validation is claimed. The 69 frontend tests are existing project tests; no new tests were added for the device panel.
+
+### EVT-20261210-blackpill-sensor-only-002 - review corrections
+
+- Supersedes the original draft's jog and PA6 EN claims. EN is PB0 in the new application and stays inactive; PA6 must be disconnected from ENN on previously wired kits. No powered move commands remain. Do not supply motor VM during bring-up. External ENN pull-up and physical reset/power-off checks are still required.
+- Protocol 2 gates the client on a strict sensor-only hello and correlates encoder-zero acknowledgments and reference IDs. Adds per-channel converter timing/fault status, bounded HX711 clock highs and conservative settling, AS5600 field/read checks and invalidation on gaps or improbable changes, explicit device/wire loss evidence, and no display of frozen readings as fresh.
+- Capture export pairs only within an explicit time-skew rule, distinguishes resets from clock rollover, and keeps append-only batches with raw JSONL, checksum and calibration snapshots. No readiness or approved laboratory calibration inferred from the draft profile. Each physical channel mapping must be confirmed.
+- Added host firmware and frontend protocol checks, pinned the firmware platform/core, and added both firmware environments to CI. Validation below remains software-only; no flash, physical calibration, sensor timing under real USB load, nor powered rig tests.
+
+### EVT-20261210-blackpill-lower-endstop-dryrun-003
+
+- Added diagnostic lower switch input on PB1 (normally closed to ground, open means trip or wiring fault) and preserved PB0 ENN and the sensor-only output policy. Optional v2 switch telemetry includes state, stability and edge count; the separate PB12 flag is unchanged.
+- Added a no-USB simulation: startup and independent calibration check, lower endstop approach/stop, release and repeated slow latch, park at user-set insertion clearance, then an operator-triggered simulated specimen contact check. Checks stop on wrong direction, open/stuck switch, invalid sensor or timing, force and travel limits. Virtual values are not real operating limits or evidence.
+- A powered implementation still requires MCU-owned motion/interlocks, an independent stop strategy, verified switch geometry and tool clearance, calibrated sensors and a supervised bench test. No real movement or wiring was tested.
+### EVT-20261210-blackpill-rig-pages-004
+
+- Separated flexure analysis from the Black Pill USB workspace. The rig has linkable Setup, Calibrate, Homing and Capture pages, with consistent connection and motor status. USB, draft calibration and recording state persist between rig pages; visiting another workspace ends an active capture as incomplete. The scope of the rig firmware is unchanged.
+- Verify run 48553645985 on 249f727 found insufficient contrast in the lower-endstop help text on both desktop and mobile. The new sensor card uses darker secondary text. Added an axe check for all four rig routes and a 390 px route/history/overflow check.
+- Software verification: `npm run build` and `npm test` (88 passed); four focused Chromium Playwright checks against the built UI (mock USB zero/capture and recovery across navigation, successful and failed mock homing, responsive navigation and axe). The full backend browser stack is left to CI. No hardware movement, flashing or laboratory validation was part of this change.
+
+### EVT-20261210-mobile-flexure-overflow-005
+
+- GitHub Verify run 48556022155 failed `narrow flexure results expose trace rows and metric evidence` at a 390 px viewport. The new analysis wrapper had an automatic grid minimum, so opening the nominally scrollable trace table let its intrinsic width expand the whole workspace.
+- Made the analysis wrapper's grid column shrinkable and retained horizontal scrolling inside the trace region. The mobile browser test now also checks that the region takes focus and scrolls horizontally without expanding the viewport.
+- Reproduced the exact mobile test locally before the fix (634 px for a 390 px viewport), then passed three repetitions with the same production UI and the real reducer behind a local fixture HTTP server. `npm run build` and `npm test` (88 passed) also passed. Full Docker-backed browser coverage remains with GitHub CI. No scientific or firmware change.
+
+### EVT-20261210-blackpill-capture-integrity-006
+
+- On a failed IndexedDB batch, keep the already committed prefix, stop the capture, skip queued writes for it, and best-effort save an incomplete marker with the failure. An operator stop cannot overwrite that failure. Keep the download gated until finalization settles.
+- Separate a normal operator stop from complete transport and storage. Known sequence gaps, malformed input, device transmit losses or formatting faults mark a capture incomplete and are shown in the Capture view. Export reads the stored marker, keys and frames from the same transaction, downgrades mismatches, and preserves recoverable raw lines and their checksum.
+- The GUI states that motion commands are unavailable and only reports sensor-only firmware after identifying the device. It does not claim that physical motor-driver state is verified. No changes to firmware, motion, calibration or the reviewed flexure import path.
+- Reproduced false completion on fa4b56b with both an aborted middle batch and a missing stored frame. On the fix, production build, all 88 frontend unit tests and seven focused Chromium tests passed, including aborted-batch recovery, transport errors, missing key detection, and the clean capture path. These are software checks, not physical measurements or calibration.
+
+### EVT-20261210-blackpill-live-force-plot-007
+
+- Added a rolling 30-second draft force plot to Setup and Capture: left support, right support, and left plus right. The total reuses the CSV pairing rule (two valid calibrated channels, at most 25 ms skew, at least one new reading). Leave gaps on invalid readings or broken continuity, blank current values on lost telemetry, and clear the graph when the calibration or tare changes. No effect on raw frame acquisition or motion.
+- Clarified in the GUI and quickstart how to apply the known mass to one support and how session tare differs from the signed calibration scale. The live plot is a monitor, not calibrated peak-force evidence.
+- Production build, 90 frontend unit tests and eight focused Chromium tests passed. Repeated the graph browser test three times after adding a tare check: the offset changed, sensitivity did not, and asynchronous samples left a gap in the total. No physical load or travel was validated.
+
+### EVT-20261210-blackpill-per-cell-calibration-008
+
+- Replaced the shared known-mass input with a separate guided workflow for each load cell. Confirm physical IDs first; each support then has its own unloaded zero, entered reference mass in kg, known-load capture, and result. Session tare remains a separate action. The existing per-device profile saves each channel's signed sensitivity and reference mass; results remain draft.
+- Exercised both channels with distinct known masses and opposite raw-count polarity in a mock USB browser test; the first channel's result stayed unchanged when the second finished. Build, 90 unit tests, and nine focused Chromium tests passed. Repeated the independent calibration test three times with continuous mock telemetry. No installed load cell was calibrated.
+
+### EVT-20261210-blackpill-host-rehearsal-009
+
+- Expanded native coverage with targeted ADC, encoder, switch and transport faults plus four seeded 12,000-iteration stress runs. The stress script verified 6,753 complete JSON records and checked safe application output writes, 25 ADC clocks, bounded USB input, and transport recovery. The same seeds passed ASan/UBSan with leak detection disabled in the executor.
+- Added a test-only bridge from the GUI's mock USB port to the real firmware source compiled as a host process. The browser exercised startup, diagnostics, both known-weight calibrations, both tares, virtual home and contact, live force, clean export, firmware reboot during a second recording and local recovery. Homing remained virtual and sent no driver commands.
+- Both ARM targets rebuilt reproducibly. Inspected vector placement, DFU suffix, and startup GPIO calls; checksums and limits are in firmware/blackpill_f401cc/PREFLASH_VALIDATION.md. No production firmware changes, flash, wiring, hardware calibration or powered motion.
+- Production frontend build, 90 unit tests, all ten focused Chromium tests and host checks passed locally. Full GitHub CI remains a separate check.

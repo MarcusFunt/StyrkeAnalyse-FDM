@@ -41,3 +41,6 @@ frontend/*.tsbuildinfo
 frontend/.playwright-data/
 frontend/playwright-report/
 frontend/test-results/
+
+# Local PlatformIO output
+firmware/blackpill_f401cc/.pio/

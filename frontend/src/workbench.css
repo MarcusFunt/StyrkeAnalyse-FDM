@@ -22,6 +22,8 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
 .overview-intro { grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .intro-copy { max-width: 720px; }
 .flex-workbench { display: grid; gap: 16px; min-width: 0; }
+/* Let wide trace tables scroll inside their own region, not widen the workspace. */
+.flex-workbench-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; min-width: 0; }
 .flex-workbench h2, .flexure-library h2 { font-size: 19px; margin: 0 0 6px; }
 .flex-workbench h3, .flexure-library h3 { font-size: 15px; margin: 0 0 8px; }
 .flex-workbench p, .flexure-library p { font-size: 13px; color: var(--muted); line-height: 1.55; }

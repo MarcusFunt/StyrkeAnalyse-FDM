@@ -17,7 +17,7 @@ export default defineConfig({
     {
       name: "desktop-chromium",
       use: { ...devices["Desktop Chrome"] },
-      testMatch: /(?:gui|trend-review|catalog-review)\.spec\.ts/,
+      testMatch: /(?:gui|trend-review|catalog-review|loadrig)\.spec\.ts/,
     },
     {
       name: "mobile-chromium",
