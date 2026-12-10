@@ -271,7 +271,9 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
       <h3 id="flexure-export-heading">Export run evidence</h3>
       <p>Native CSV retains the uploaded bytes. Metadata and results are the canonical records. The figure uses the selected chart view.</p>
       <div className="flex-actions">
-        <a className="button button-secondary" href={nativeArtifact} download={run.sourceName || fileStem + "-native.csv"}>Download native CSV</a>
+        <a className="button button-secondary" href={nativeArtifact} download={run.sourceName || fileStem + "-native.csv"}>{run.rigCaptureSha ? "Download strict rig CSV" : "Download native CSV"}</a>
+        {run.rigCaptureSha && <a className="button button-secondary" href={"/api/artifacts/" + run.rigCaptureSha}
+          download={fileStem + "-original-rig-capture.json"}>Download original rig capture</a>}
         <button className="button button-secondary" onClick={() => download(fileStem + "-metadata.json", JSON.stringify(metadata, null, 2), "application/json")}>Download canonical metadata</button>
         <button className="button button-secondary" onClick={() => download(fileStem + "-result.json", JSON.stringify(result, null, 2), "application/json")}>Download result and full trace</button>
         <button className="button button-secondary" onClick={downloadReducedCsv}>Download normalized CSV</button>

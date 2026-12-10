@@ -14,6 +14,7 @@ from fdm_strength.runner_service import (
     RunSubmission,
     _decode_input,
     _validate_formal_image,
+    _validate_rig_capture_submission,
     _validate_stage_operation,
 )
 from fdm_strength.stage_contract import StageContract
@@ -43,6 +44,7 @@ def check_flexure_upload(body: bytes) -> dict:
     source = _decode_input(submission.input_file)
     if hashlib.sha256(source).hexdigest() != submission.input_file.sha256:
         raise ValueError("source: supplied bytes do not match the CSV hash")
+    _validate_rig_capture_submission(submission, source, settings.model_dump(mode="json"))
     try:
         trace, zero, displacement_reason = _normalise(source, settings)
     except ValueError as error:
@@ -374,16 +376,28 @@ def compare_flexure_runs(service: RunService, payload: dict) -> dict:
     if not isinstance(payload, dict) or set(payload) != {"run_ids", "comparison"}:
         raise ValueError("provide run IDs and a declared flat/upright comparison")
     ids = _run_ids(payload["run_ids"])
+    run_sources = {}
 
     def sealed_results() -> Iterator[dict]:
         for run_id in ids:
             record, result = service.read_run_payload(run_id)
-            if record.operation != "flexural" or record.status != "succeeded" or not result:
+            if (
+                record.operation != "flexural"
+                or record.status != "succeeded"
+                or record.result_artifact is None
+                or not result
+            ):
                 raise ValueError(f"run {run_id} has no completed flexure result")
+            run_sources[result["processing_id"]] = {
+                "run_id": record.id,
+                "spec_sha256": record.spec_artifact.sha256,
+                "result_sha256": record.result_artifact.sha256,
+            }
             yield result
 
     report = summarize_flexure(sealed_results(), [payload["comparison"]])
     return {
+        "run_sources": run_sources,
         "specimen_metrics": report["specimen_metrics"],
         "groups": report["groups"],
         "contrasts": report["contrasts"],

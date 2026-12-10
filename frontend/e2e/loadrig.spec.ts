@@ -534,6 +534,8 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     const phased=await downloadCapture(page);
     expect(phased.status).toBe("completed");
     expect(phased.force_peak_observability).toMatchObject({peak_verified:false,paired_samples:0,observed_paired_max_n:null});
+    expect(phased.force_peak_observability.max_uncovered_interval_ms).toBe(phased.force_peak_observability.sample_span_ms);
+    expect(phased.force_peak_observability.host_max_uncovered_interval_ms).toBe(phased.force_peak_observability.host_recording_duration_ms);
     expect(phased.aligned_force_trend_csv).toContain("force_aligned_trend_n");
     expect(phased.aligned_force_trend_csv.trim().split(/\r?\n/).length).toBeGreaterThan(3);
 
@@ -546,5 +548,17 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     expect(rebooted.status).toBe("incomplete");
     await page.reload();
     await expect(page.getByRole("button",{name:"Download capture bundle"})).toBeEnabled();
+    await page.getByLabel("Saved capture").selectOption(phased.context.id);
+    await page.getByRole("button",{name:"Prepare capture for analysis"}).click();
+    await expect(page.getByRole("heading",{name:"Rig capture review"})).toBeVisible();
+    await expect(page.getByRole("alert").filter({hasText:/No usable strict force pairs/})).toBeVisible();
+
+    await page.goto("/#/flexure/rig/capture");
+    await page.getByLabel("Saved capture").selectOption(bent.context.id);
+    await page.getByRole("button",{name:"Prepare capture for analysis"}).click();
+    await expect(page.getByRole("heading",{name:"Rig capture review"})).toBeVisible();
+    await expect(page.getByText(/\d+ strict force pairs from \d+ samples/)).toBeVisible();
+    await expect(page.getByRole("checkbox",{name:/I reviewed the specimen, setup, calibration and source classification/})).not.toBeChecked();
+    await expect(page.getByRole("button",{name:"Review inputs"})).toBeDisabled();
   } finally { firmware.child.stdin.end(); }
 });

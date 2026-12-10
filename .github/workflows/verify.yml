@@ -53,36 +53,44 @@ jobs:
       - name: Lint reconciliation Python paths
         run: |
           uv run --frozen ruff check \
+            src/fdm_strength/encoder_compensation.py \
             src/fdm_strength/flexure.py \
             src/fdm_strength/flexure_bundle.py \
             src/fdm_strength/flexure_campaign.py \
             src/fdm_strength/replicates.py \
+            src/fdm_strength/rig_capture_import.py \
             src/fdm_strength/run_jobs.py \
             src/fdm_strength/runner.py \
             src/fdm_strength/runner_service.py \
             src/fdm_strength/study_models.py \
             src/fdm_strength/web.py \
             src/fdm_strength/workbench.py \
+            tests/test_encoder_compensation.py \
             tests/test_flexure.py \
             tests/test_flexure_chord_regression.py \
             tests/test_flexure_reporting.py \
+            tests/test_rig_capture_import.py \
             tests/test_run_system.py
       - name: Check reconciliation Python formatting
         run: |
           uv run --frozen ruff format --check \
+            src/fdm_strength/encoder_compensation.py \
             src/fdm_strength/flexure.py \
             src/fdm_strength/flexure_bundle.py \
             src/fdm_strength/flexure_campaign.py \
             src/fdm_strength/replicates.py \
+            src/fdm_strength/rig_capture_import.py \
             src/fdm_strength/run_jobs.py \
             src/fdm_strength/runner.py \
             src/fdm_strength/runner_service.py \
             src/fdm_strength/study_models.py \
             src/fdm_strength/web.py \
             src/fdm_strength/workbench.py \
+            tests/test_encoder_compensation.py \
             tests/test_flexure.py \
             tests/test_flexure_chord_regression.py \
             tests/test_flexure_reporting.py \
+            tests/test_rig_capture_import.py \
             tests/test_run_system.py
       - name: Install frontend dependencies
         run: npm ci --prefix frontend

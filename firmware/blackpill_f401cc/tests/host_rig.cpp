@@ -238,7 +238,11 @@ void interactive() {
     else if(action=="sample") {
       int32_t l,r; unsigned a;
       if(!(input>>l>>r>>a) || a>4095) std::abort();
-      present(0,l); present(1,r); Wire.angle=static_cast<uint16_t>(a); step(100);
+      present(0,l); present(1,r); Wire.angle=static_cast<uint16_t>(a);
+      // Advance the virtual time without stalling the firmware for the whole
+      // ADC sample period. Otherwise HX711 read overhead can push the next
+      // encoder poll just past its 100 ms continuity limit.
+      for (unsigned tick=0;tick<5;++tick) step(20);
     } else if(action=="plant") {
       unsigned lHz,rHz,phaseUs,location,dropMs,duration;
       int ppm;

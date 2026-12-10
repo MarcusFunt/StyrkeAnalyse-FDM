@@ -6,6 +6,15 @@ The active SOP path is [three-point bending](Flexure_Protocol.md). The [pilot ch
 
 The first-pass Black Pill USB bridge, setup notes and draft sensor calibration controls are described in [Black Pill USB load-rig quickstart](BlackPill_USB_LoadRig.md). Captured CSV/JSONL remains raw acquisition output until calibration, geometry and source evidence have been reviewed.
 
+Use **Prepare capture for analysis** on the saved capture, or import its JSON
+bundle in the flexure editor. The original bundle and its raw JSONL checksums
+are retained with submitted rig runs. The editor rebuilds the strict paired
+force CSV, leaves missing forces blank, and requires a review of specimen,
+geometry, calibration and source classification before analysis. Rig-bundle
+import is force only, not a way to turn shaft position into specimen deflection.
+Incomplete or insufficiently paired recordings remain diagnostic; the aligned
+trend is never substituted for measured force.
+
 ## Synthetic replay
 
 ~~~sh
@@ -45,7 +54,7 @@ The report produces orientation contrasts only for declared pairs within the sam
 ]
 ```
 
-Use `fdm-strength flexure-campaign OUTPUT FLAT_BUNDLE UPRIGHT_BUNDLE --comparisons comparisons.json`. Individual specimen and group outputs remain available for unmatched pairs.
+Use `fdm-strength flexure-campaign OUTPUT FLAT_BUNDLE UPRIGHT_BUNDLE --comparisons comparisons.json`. Individual specimen and group outputs remain available for unmatched pairs. In the GUI, a reviewed orientation comparison can be downloaded as a report with a figure and a separate JSON evidence manifest. The export identifies the declared conditions, included and omitted runs, eligibility and sample sizes, and the immutable result hashes when available. It is an analysis aid, not a significance test.
 
 ## Conditional factor influence
 
@@ -61,3 +70,27 @@ uv run --locked fdm-strength flexure-score frozen.json RECORDED_SHA256 errors.js
 ~~~
 
 Keep the printed freeze digest with a timestamped record before observing holdout deflections. The freeze carries the matched dense setup for each sparse coupon. The scorer checks the digest, IDs, geometry, protocol and matched setup, then exports per-specimen errors, orientation summaries and matched-force deflections. Re-freeze older manifests that lack setup evidence before collecting or opening holdout measurements. Predict within the measured chord and comparable conditions.
+
+
+
+## Python 3.12 golden-run rehearsal
+
+The project supports Python 3.10 through 3.12; the GUI, runner, and reduction
+containers use Python 3.12. The SOP host walkthrough used CPython 3.12.12 on
+Marcus' Windows computer. The separate Python 3.14 analysis workspace is not an
+environment for this repository. Before a late data session, verify the local
+environment and rehearse the shipped synthetic example, using a fresh output directory:
+
+~~~sh
+uv sync --frozen --python 3.12
+uv run --frozen python --version
+uv run --frozen pytest -q
+uv run --frozen fdm-strength flexure examples/flexure/golden.csv examples/flexure/golden.json SOP-golden-check
+~~~
+
+A successful golden example has 120 N observed peak, 72 MPa nominal strength
+and 3,000 MPa flexural modulus for that synthetic specimen. If the GUI is
+unavailable, run the CLI with the reviewed native CSV and a separate reviewed
+metadata sidecar in that same environment. Retain the native capture and
+checksums; do not copy the synthetic specimen settings into a real run.
+Hardware acceptance remains a separate supervised gate.

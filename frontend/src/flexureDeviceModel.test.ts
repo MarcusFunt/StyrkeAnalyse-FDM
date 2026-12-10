@@ -107,3 +107,32 @@ describe("bounded asynchronous force trend", () => {
     expect(trend.latest).toBeNull();
   });
 });
+
+describe("force peak coverage", () => {
+  const valid = (t: number, host = t) => ({line:"{}",elapsedMs:t,hostElapsedMs:host,sample:{...sample,t_ms:t}});
+  const unpaired = (t: number, host = t) => ({...valid(t,host),sample:{...sample,t_ms:t,right_age_ms:40}});
+  it("includes the long trailing blind interval in the sampled window", () => {
+    expect(describePeakObservability([valid(0),valid(100),unpaired(10000)],ctx)).toMatchObject({
+      sample_span_ms:10000, max_paired_interval_ms:100, leading_unpaired_ms:0,
+      trailing_unpaired_ms:9900, max_uncovered_interval_ms:9900, paired_samples:2, peak_verified:false,
+    });
+  });
+  it("covers both recording edges on the receipt clock, independently of device time", () => {
+    expect(describePeakObservability([unpaired(0,200),valid(100,300),unpaired(500,400)],ctx,1000)).toMatchObject({
+      leading_unpaired_ms:100,trailing_unpaired_ms:400,max_uncovered_interval_ms:400,
+      host_recording_duration_ms:1000,host_time_to_first_pair_ms:300,
+      host_time_after_last_pair_ms:700,host_max_uncovered_interval_ms:700,max_paired_interval_ms:null,
+    });
+  });
+  it("reports all of an unpaired window as blind and does not invent legacy host timing", () => {
+    expect(describePeakObservability([unpaired(0),unpaired(1000)],ctx)).toMatchObject({
+      paired_samples:0,observed_paired_max_n:null,leading_unpaired_ms:null,trailing_unpaired_ms:null,
+      max_uncovered_interval_ms:1000,host_max_uncovered_interval_ms:null,
+    });
+  });
+  it("keeps a gap in frames unobserved, not as measured zero force", () => {
+    expect(describePeakObservability([valid(0),{line:"bad",elapsedMs:null,sample:null},valid(600)],ctx)).toMatchObject({
+      max_uncovered_interval_ms:600,peak_verified:false,paired_samples:2
+    });
+  });
+});

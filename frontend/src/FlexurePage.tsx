@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import FlexureLibrary from "./FlexureLibrary";
 import FlexureDevicePanel from "./FlexureDevicePanel";
 import { rigHref, type RigPage } from "./loadRigPages";
+import { applyRigMetadata, inspectRigCapture, isRigFieldLocked, newRigMetadata, RIG_CAPTURE_MEDIA_TYPE,
+  type RigImport } from "./rigCaptureImport";
 import FlexureResults from "./FlexureResults";
 import FlexureSetup, { canonicalizeDraft, EvidenceReview, fieldId, GeometryReview } from "./FlexureSetup";
 import {
@@ -14,6 +16,7 @@ type Submission = {
   operation: "flexural";
   input_file: { filename: string; media_type: "text/csv"; sha256: string; content_base64: string };
   parameters: Draft;
+  rig_capture?: { filename: string; media_type: typeof RIG_CAPTURE_MEDIA_TYPE; sha256: string; content_base64: string };
 };
 
 interface Props {
@@ -64,6 +67,9 @@ export default function FlexurePage(props: Props) {
   const [source, setSource] = useState<File>();
   const [metadataName, setMetadataName] = useState("");
   const [metadataError, setMetadataError] = useState("");
+  const [rigCapture, setRigCapture] = useState<RigImport>();
+  const [rigImportError, setRigImportError] = useState("");
+  const [reviewedRig, setReviewedRig] = useState(false);
   const [sourceError, setSourceError] = useState("");
   const [run, setRun] = useState<FlexureRun>();
   const [stale, setStale] = useState(false);
@@ -75,6 +81,7 @@ export default function FlexurePage(props: Props) {
   const [jobId, setJobId] = useState("");
   const [openSequence, setOpenSequence] = useState(0);
   const [focusResult, setFocusResult] = useState(false);
+  const rigInput = useRef<HTMLInputElement>(null);
   const sourceInput = useRef<HTMLInputElement>(null);
   const metadataInput = useRef<HTMLInputElement>(null);
   const currentSource = useRef<{ file: File; input: Submission["input_file"] }>();
@@ -133,9 +140,42 @@ export default function FlexurePage(props: Props) {
   function setNative(file?: File) {
     invalidateDraft();
     currentSource.current = undefined;
+    if (rigCapture) setDraft(newMetadata());
+    setRigCapture(undefined);
+    setReviewedRig(false);
+    setRigImportError("");
+    if (rigInput.current) rigInput.current.value = "";
     setSource(file);
     setSourceError(file && (!file.size || file.size > MAX_SOURCE_BYTES)
       ? "Choose a non-empty native delimited file up to 24 MiB." : "");
+  }
+
+  async function prepareRig(file: File) {
+    if (inFlight.current) throw new Error("Wait for the current review or run before replacing the source.");
+    inFlight.current = true;
+    setBusy(true);
+    setRigImportError("");
+    try {
+      const prepared = await inspectRigCapture(file, props.hash);
+      setNative(prepared.source);
+      setRigCapture(prepared);
+      setDraft(newRigMetadata(prepared));
+      setMetadataName("");
+      setMetadataError("");
+      if (sourceInput.current) sourceInput.current.value = "";
+      if (metadataInput.current) metadataInput.current.value = "";
+      props.openEditor();
+    } finally { inFlight.current = false; setBusy(false); }
+  }
+
+  function downloadOriginalRig() {
+    if (!rigCapture) return;
+    const url = URL.createObjectURL(rigCapture.original);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = rigCapture.original.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async function pickMetadata(file?: File) {
@@ -148,14 +188,18 @@ export default function FlexurePage(props: Props) {
     setProgress("reading");
     try {
       if (file.size > MAX_METADATA_BYTES) throw new Error("Choose metadata JSON up to 128 KiB.");
-      setDraft(parseMetadata(await file.text()));
+      const imported = parseMetadata(await file.text());
+      setReviewedRig(false);
+      setDraft(rigCapture ? applyRigMetadata(imported,rigCapture) : imported);
     } catch (cause) {
       setMetadataError(cause instanceof Error ? cause.message : "Could not read the metadata file.");
     } finally { setBusy(false); setProgress(""); }
   }
 
   function editMetadata(path: string, value: unknown) {
+    if (rigCapture && isRigFieldLocked(rigCapture,path)) return;
     invalidateDraft();
+    setReviewedRig(false);
     setMetadataError("");
     if (source && source.size > 0 && source.size <= MAX_SOURCE_BYTES) setSourceError("");
     setDraft((current) => editDraft(current, path, value));
@@ -186,7 +230,9 @@ export default function FlexurePage(props: Props) {
 
   async function reviewInputs() {
     if (!source || inFlight.current || metadataError || sourceError || !props.apiReady) return;
-    const canonical = canonicalizeDraft(draft);
+    if (rigCapture && (rigCapture.pairs < 2 || !reviewedRig ||
+        (draft.source_origin !== "synthetic" && draft.source_origin !== "laboratory"))) return;
+    const canonical = canonicalizeDraft(rigCapture ? applyRigMetadata(draft, rigCapture) : draft);
     setError("");
     setIssues(canonical.issues);
     if (canonical.issues.length) return;
@@ -202,6 +248,8 @@ export default function FlexurePage(props: Props) {
         currentSource.current = prepared;
       }
       const submission: Submission = { operation: "flexural", input_file: prepared.input, parameters: canonical.metadata };
+      if (rigCapture) submission.rig_capture = { filename:rigCapture.original.name, media_type:RIG_CAPTURE_MEDIA_TYPE,
+        sha256:rigCapture.sha, content_base64:props.base64(await rigCapture.original.arrayBuffer()) };
       const review = await postJson<Preflight>("/api/flexure/preflight", submission, "Could not check the flexure inputs.");
       setInputs({ review, submission });
       setProgress("");
@@ -252,7 +300,7 @@ export default function FlexurePage(props: Props) {
       <a className="button button-secondary" href={rigHref("setup")} aria-current={props.rig ? "location" : undefined}>Black Pill live device</a>
       {run && !props.library && !props.rig && <button className="button button-secondary" onClick={showResult}>View result</button>}
     </div>
-    {props.rig && props.visible && <FlexureDevicePanel download={props.download} page={props.rig} />}
+    {props.rig && props.visible && <FlexureDevicePanel download={props.download} page={props.rig} prepareForAnalysis={prepareRig} />}
     <div className="flex-workbench-content" hidden={Boolean(props.rig)}>
     {!props.apiReady && <p className="flex-notice">{props.runnerDetail}</p>}
     {progress && <p role="status" className="flex-progress">{progressLabels[progress]} {jobId && <small>Attempt {jobId}</small>}</p>}
@@ -295,6 +343,15 @@ export default function FlexurePage(props: Props) {
             <small id="flex-native-help">CSV, TSV or delimited text · up to 24 MiB. {source && "Selected: " + source.name}</small>
             {sourceError && <small role="alert" className="flex-field-error">{sourceError}</small>}
           </label>
+          <label className="field"><span>Black Pill rig capture JSON</span>
+            <input ref={rigInput} type="file" accept=".json,application/json" disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void prepareRig(file).catch(cause => setRigImportError(cause instanceof Error ? cause.message : "Could not read the rig capture."));
+              }} />
+            <small>Prepare a strict force-only trace and retain the original bundle · up to 20 MiB.</small>
+            {rigImportError && <small role="alert" className="flex-field-error">{rigImportError}</small>}
+          </label>
           <label className="field"><span>Flexure metadata JSON</span>
             <input id="flex-metadata" ref={metadataInput} type="file" accept=".json,application/json" disabled={busy}
               aria-invalid={Boolean(metadataError)} aria-describedby="flex-metadata-help"
@@ -303,6 +360,25 @@ export default function FlexurePage(props: Props) {
             {metadataError && <small role="alert" className="flex-field-error">{metadataError}</small>}
           </label>
         </div>
+        {rigCapture && <section className="flex-notice" aria-label="Rig capture review">
+          <h3>Rig capture review</h3>
+          <p>{rigCapture.pairs} strict force pairs from {rigCapture.total} samples. Unpaired force cells remain blank.
+            Shaft travel is not specimen deflection; this is a force-only import.</p>
+          <p>Original SHA-256: <code>{rigCapture.sha}</code></p>
+          <p>Raw JSONL SHA-256: <code>{rigCapture.rawSha}</code></p>
+          <details>
+            <summary>Frozen calibration, tare and capture counters</summary>
+            <ul>{rigCapture.frozen.map(cell => <li key={cell.side}>{cell.side}: sensor {cell.sensor || "unidentified"},
+              calibration {cell.calibration || "unrecorded"}, {numberLabel(cell.countsPerKg)} counts/kg,
+              tare {numberLabel(cell.tare)} counts.</li>)}</ul>
+            <p>Reported: {rigCapture.loss.missed} missed, {rigCapture.loss.malformed} malformed, {rigCapture.loss.tx_drops} device drops,
+              {" "}{rigCapture.loss.format_faults} format faults, {rigCapture.loss.storage_failures} storage failures.</p>
+          </details>
+          <button type="button" className="button button-secondary" onClick={downloadOriginalRig}>Download original rig capture</button>
+          {rigCapture.incomplete && <p role="alert">Incomplete capture: retained for diagnostics, excluded from qualified results. {rigCapture.reason}</p>}
+          {rigCapture.pairs < 2 && <p role="alert">No usable strict force pairs for analysis (at least two are required). Interpolated trend values are not measurement evidence.</p>}
+          <p>Choose laboratory or synthetic explicitly and review the physical geometry, loading rows, and force and sampling evidence. Stored tare and calibration are preserved but not proof of installed verification.</p>
+        </section>}
         {issues.length > 0 && <div role="alert" className="flex-notice flex-validation">
           <strong>Review these inputs</strong>
           <ul>{issues.map((issue, index) => <li key={issue.field + index}>
@@ -315,7 +391,10 @@ export default function FlexurePage(props: Props) {
             }}>{issue.message}</a>
           </li>)}</ul>
         </div>}
-        <FlexureSetup draft={draft} issues={issues} disabled={busy} onEdit={editMetadata} />
+        <FlexureSetup draft={draft} issues={issues} disabled={busy} onEdit={editMetadata} locked={rigCapture ? (key) => isRigFieldLocked(rigCapture,key) : undefined} />
+        {rigCapture && <label><input type="checkbox" checked={reviewedRig} disabled={busy || rigCapture.pairs < 2}
+          onChange={(event) => { invalidateDraft(); setReviewedRig(event.target.checked); }} />
+          {" "}I reviewed the specimen, setup, calibration and source classification.</label>}
         {review && <section className="flex-notice flex-preflight" aria-label="Verified import preview">
           <h3>Ready to analyze the specimen</h3>
           <p>{numberLabel(review.sample_count)} samples · {numberLabel(review.loading_samples)} loading samples · loading rows {String(range?.loading_start_row)}–{String(range?.loading_end_row)}.</p>
@@ -327,7 +406,8 @@ export default function FlexurePage(props: Props) {
           </details>
         </section>}
         <div className="flex-actions flex-section">
-          <button className="button button-primary" disabled={busy || !props.apiReady || !source || Boolean(sourceError || metadataError)}>
+          <button className="button button-primary" disabled={busy || !props.apiReady || !source || Boolean(sourceError || metadataError || (rigCapture &&
+              (!reviewedRig || rigCapture.pairs < 2 || (origin !== "laboratory" && origin !== "synthetic"))))}>
             {inputs ? "Analyze flexure" : "Review inputs"}
           </button>
           {!source && <span>Choose a native data file or load the synthetic example to begin.</span>}

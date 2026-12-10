@@ -150,12 +150,12 @@ export interface CaptureContext {
   id: string; deviceId: string; firmware: string; startedAt: string;
   profile: Profile; zero: Record<Channel, number | null>; pairSkewMs: number;
 }
-export type CaptureFrame = { line: string; elapsedMs: number | null; sample: DeviceSample | null };
+export type CaptureFrame = { line: string; elapsedMs: number | null; sample: DeviceSample | null; hostElapsedMs?: number };
 export type CaptureMeta = {
   context: CaptureContext; status: "recording" | "completed" | "incomplete";
   reason: string; frames: number; malformed: number; missed: number;
   // Optional for captures already stored by the earlier protocol-2 browser.
-  tx_drops?: number; format_faults?: number; storage_failures?: number;
+  tx_drops?: number; format_faults?: number; storage_failures?: number; hostDurationMs?: number;
 };
 
 export function captureHasKnownLoss(meta: CaptureMeta) {
@@ -264,19 +264,43 @@ export function alignedTrendCsv(points: readonly AlignedForce[]) {
   ].join("\r\n")+"\r\n";
 }
 
-export function describePeakObservability(rows: readonly CaptureFrame[], c: CaptureContext) {
-  let observed_paired_max_n:number|null=null, max_paired_interval_ms:number|null=null;
-  let paired_samples=0, previousPairTime:number|null=null, eligible_frames=0;
-  for (const {sample,elapsedMs} of rows) {
-    if (!sample || elapsedMs===null) continue;
+function pairingWindow(start: number, end: number, pairs: readonly number[]) {
+  const first = pairs[0], last = pairs.at(-1);
+  const leading = first === undefined ? null : first - start;
+  const trailing = last === undefined ? null : end - last;
+  let between: number | null = null;
+  for (let i=1;i<pairs.length;i++) between = Math.max(between ?? 0, pairs[i]-pairs[i-1]);
+  return {leading,trailing,between,longest:leading === null || trailing === null
+    ? end-start : Math.max(leading,trailing,between ?? 0)};
+}
+
+export function describePeakObservability(rows: readonly CaptureFrame[], c: CaptureContext, durationMs?: number) {
+  let firstSample: number | null=null, lastSample: number | null=null;
+  let observed_paired_max_n: number | null=null, eligible_frames=0;
+  const devicePairs: number[] = [], receiptPairs: number[] = [];
+  for (const {sample,elapsedMs,hostElapsedMs} of rows) {
+    if (!sample || elapsedMs===null || !Number.isFinite(elapsedMs)) continue;
+    firstSample=Math.min(firstSample ?? elapsedMs,elapsedMs);
+    lastSample=Math.max(lastSample ?? elapsedMs,elapsedMs);
     if (sample.left_new || sample.right_new) ++eligible_frames;
     const {total}=pairedForces(sample,c.profile.calibrations,c.zero,c.pairSkewMs);
     if (total===null) continue;
-    ++paired_samples;
+    devicePairs.push(elapsedMs);
+    if (hostElapsedMs !== undefined) receiptPairs.push(hostElapsedMs);
     observed_paired_max_n=observed_paired_max_n===null ? total : Math.max(observed_paired_max_n,total);
-    if (previousPairTime!==null) max_paired_interval_ms=Math.max(max_paired_interval_ms??0,elapsedMs-previousPairTime);
-    previousPairTime=elapsedMs;
   }
-  return {peak_verified:false, eligible_frames, paired_samples, observed_paired_max_n, max_paired_interval_ms,
-    note:"A maximum of sampled pairs only. Events between conversions or unpaired readings may conceal the true peak."};
+  const device = firstSample===null || lastSample===null ? null
+    : pairingWindow(firstSample,lastSample,devicePairs.sort((a,b)=>a-b));
+  const hostDuration = durationMs!==undefined && Number.isFinite(durationMs) && durationMs>=0 ? durationMs : null;
+  const host = hostDuration!==null && receiptPairs.length===devicePairs.length &&
+    receiptPairs.every(t=>Number.isFinite(t) && t>=0 && t<=hostDuration)
+    ? pairingWindow(0,hostDuration,receiptPairs.sort((a,b)=>a-b)) : null;
+  return {peak_verified:false, eligible_frames, paired_samples:devicePairs.length, observed_paired_max_n,
+    sample_span_ms:firstSample!==null && lastSample!==null ? lastSample-firstSample : null,
+    max_paired_interval_ms:device?.between ?? null,
+    leading_unpaired_ms:device?.leading ?? null, trailing_unpaired_ms:device?.trailing ?? null,
+    max_uncovered_interval_ms:device?.longest ?? null,
+    host_recording_duration_ms:hostDuration, host_time_to_first_pair_ms:host?.leading ?? null,
+    host_time_after_last_pair_ms:host?.trailing ?? null, host_max_uncovered_interval_ms:host?.longest ?? null,
+    note:"Sample span uses the device clock; recording edges use browser receipt time (not sensor time). Even short gaps or skew can hide the true peak."};
 }

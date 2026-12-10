@@ -75,6 +75,7 @@ export interface FlexureRun {
   id: string;
   createdAt: string;
   sourceName: string | null;
+  rigCaptureSha?: string;
   metadataName?: string;
   jobId?: string;
   gitCommit?: string;
@@ -169,8 +170,10 @@ export function decodeRun(payload: RunnerJobEnvelope): FlexureRun {
   if (storedSource && storedSource !== result.raw_sha256) {
     throw new Error("The result source hash does not match the immutable run.");
   }
+  const rigCapture = record.input_artifacts?.find(item => item.media_type === "application/vnd.styrkeanalyse.rig-capture+json");
   return {
     id: record.id,
+    rigCaptureSha: rigCapture && SHA256.test(rigCapture.sha256) ? rigCapture.sha256 : undefined,
     createdAt: record.created_at,
     sourceName: payload.source_filename ?? null,
     jobId: payload.job?.id,

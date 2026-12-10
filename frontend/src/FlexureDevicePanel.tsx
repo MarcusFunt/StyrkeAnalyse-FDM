@@ -20,7 +20,7 @@ type PortSession = {
 type ActiveCapture = {
   meta: CaptureMeta; batch: CaptureFrame[]; last: DeviceSample | null;
   elapsed: number; nextSave: number; committed: number; pending: number;
-  baseline: DeviceSample; failed: boolean;
+  baseline: DeviceSample; failed: boolean; hostStarted: number;
 };
 type Average = {
   channel: Channel; readings: number[]; lastIndex: number | null;
@@ -32,7 +32,7 @@ const z = () => ({ left: null, right: null } as Record<Channel, number | null>);
 const zz = () => ({ left: null, right: null } as Record<Channel, Summary | null>);
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 
-export default function FlexureDevicePanel({download, page}: Props & {page: RigPage}) {
+export default function FlexureDevicePanel({download, page, prepareForAnalysis}: Props & {page: RigPage; prepareForAnalysis?: (file: File)=>Promise<void>}) {
   const [profile, setProfile] = useState(emptyProfile);
   const [device, setDevice] = useState<ReturnType<typeof parseHello>>(null);
   const [state, setState] = useState("Disconnected");
@@ -118,6 +118,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
           setFinalizing(c, token);
         }
         c.meta.status = "incomplete";
+        c.meta.hostDurationMs ??= performance.now()-c.hostStarted;
         c.meta.storage_failures = 1;
         c.meta.reason = "Capture storage failed. Only the earlier committed portion is recoverable.";
         if (token === lifetime.current) {
@@ -141,6 +142,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     const c = active.current;
     if (!c) return;
     active.current = null;
+    c.meta.hostDurationMs=performance.now()-c.hostStarted;
     const token = lifetime.current;
     setFinalizing(c, notify ? token : -1);
     const hasLoss = captureHasKnownLoss(c.meta);
@@ -154,7 +156,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     });
   }
   function append(c: ActiveCapture, frame: CaptureFrame) {
-    c.batch.push(frame);
+    c.batch.push({...frame,hostElapsedMs:performance.now()-c.hostStarted});
     ++c.meta.frames;
     if (c.meta.frames >= MAX_CAPTURE_SAMPLES) { finishCapture("Capture ended at the frame limit; download the recorded portion."); return; }
     if (c.pending >= 12) { finishCapture("Storage fell behind; recording stopped rather than dropping frames."); return; }
@@ -439,13 +441,13 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
         profile:snapshot, zero:{left:sessionZero.left ?? snapshot.calibrations.left?.zero.mean ?? null,
         right:sessionZero.right ?? snapshot.calibrations.right?.zero.mean ?? null}, pairSkewMs:MAX_PAIR_SKEW_MS},
         status:"recording", reason:"If recovered without a stop marker, treat this capture as incomplete.", frames:0, malformed:0, missed:0, tx_drops:0, format_faults:0, storage_failures:0},
-      batch:[], last:null, elapsed:0, nextSave:0, committed:0, pending:0, baseline, failed:false,
+      batch:[], last:null, elapsed:0, nextSave:0, committed:0, pending:0, baseline, failed:false, hostStarted:performance.now(),
     };
     active.current = c;
     setError(""); setMessage(""); setFrameCount(0); setSelected(id); setRecording(true);
     void flush(c);
   }
-  async function exportCapture() {
+  async function exportCapture(prepare = false) {
     if (!saved.some(v => v.context.id === selected) || active.current || finalizing.current) return;
     try {
       const {meta, frames, indices} = await loadCapture(selected);
@@ -483,13 +485,16 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       const trend = storageIntact && !captureHasKnownLoss(result) && result.status==="completed"
         ? alignedForceTrend(frames,meta.context.profile.calibrations,meta.context.zero).points : [];
       const bundle = {schema_version:2, experimental_status:"draft_raw_capture", ...result,
-        force_peak_observability:describePeakObservability(frames,meta.context),
+        force_peak_observability:describePeakObservability(frames,meta.context,meta.hostDurationMs),
         ...(trend.length ? {aligned_force_trend_csv:alignedTrendCsv(trend)} : {}),
         frames_committed:frames.length, stored_indices_contiguous:contiguous,
         ...(!contiguous ? {committed_frame_indices:indices} : {}),
         raw_jsonl_sha256:hash, raw_jsonl:raw, csv:captureCsv(frames, meta.context)};
-      download(`loadrig-${selected}.json`, JSON.stringify(bundle, null, 2), "application/json");
-    } catch (cause) { setError(`Export failed: ${errorMessage(cause)}`); }
+      const filename = `loadrig-${selected}.json`;
+      const serialized = JSON.stringify(bundle, null, 2);
+      if (prepare && prepareForAnalysis) await prepareForAnalysis(new File([serialized],filename,{type:"application/json"}));
+      else download(filename, serialized, "application/json");
+    } catch (cause) { setError(`${prepare ? "Capture preparation" : "Export"} failed: ${errorMessage(cause)}`); }
   }
   const encoderAge = latest ? (latest.t_ms - latest.encoder_t_ms) >>> 0 : Infinity;
   const scale = positive(profile.mmPerEncoderRev);
@@ -643,6 +648,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
           {saved.map(item=><option value={item.context.id} key={item.context.id}>{item.context.startedAt} · {item.status==="recording" ? "incomplete or active elsewhere" : captureHasKnownLoss(item) ? "incomplete" : item.status}</option>)}
         </select></label>
         <button className="button button-secondary" type="button" disabled={!selectedCapture || recording || saving} onClick={()=>void exportCapture()}>Download capture bundle</button>
+        {prepareForAnalysis && <button className="button button-secondary" type="button" disabled={!selectedCapture || recording || saving} onClick={()=>void exportCapture(true)}>Prepare capture for analysis</button>}
       </div>
       {forceGraph}
       {selectedCapture && !recording && !saving && <p className={captureHasKnownLoss(selectedCapture) ? "loadrig-warning" : "loadrig-note"}>

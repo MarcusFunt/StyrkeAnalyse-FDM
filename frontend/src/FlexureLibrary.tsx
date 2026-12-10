@@ -3,21 +3,9 @@ import { explainReason, formatDate, metricLabels, numberLabel, sourceLabel, RUN_
 import { fetchJson, postJson } from "./lib/runnerClient";
 import RunHistory from "./RunHistory";
 import FlexureTrends from "./FlexureTrends";
+import { makeComparisonExport, makeComparisonPng, type Comparison, type ComparisonSelection } from "./lib/flexureComparisonExport";
 
 type RunList = { runs: FlexureRunSummary[]; next_offset: number | null; missing?: string[] };
-
-interface Comparison {
-  setup_fields: string[];
-  specimen_metrics: Array<Record<string, unknown> & {
-    specimen_id: string; configuration_id: string; processing_id: string; metric: string;
-    value: number | null; unit: string; eligible: boolean; reason: string | null; exclusion_reason: string | null;
-  }>;
-  groups: Array<Record<string, unknown> & {
-    configuration_id: string; orientation: string; metric: string; n_specimens: number; n_valid: number; mean: number | null; sample_sd: number | null; unit: string;
-  }>;
-  contrasts: Array<{ metric: string; upright_minus_flat: number; unit: string }>;
-  unmatched_comparisons: Array<{ reason: string }>;
-}
 
 function useRuns(ids: string[] | null, query: string, offset: number, version: string) {
   const [value, setValue] = useState<RunList | null>(null);
@@ -55,16 +43,22 @@ function RunsTable({ runs, open, onDetach, busy }: {
   </li>)}</ul>;
 }
 
-function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
+function CampaignComparison({ runs, download }: {
+  runs: FlexureRunSummary[];
+  download: (name: string, body: string, mime: string) => void;
+}) {
   const [campaign, setCampaign] = useState("");
   const [origin, setOrigin] = useState<Origin>("laboratory");
   const [flat, setFlat] = useState("");
   const [upright, setUpright] = useState("");
   const [evidence, setEvidence] = useState("");
   const [excluded, setExcluded] = useState<string[]>([]);
-  const [report, setReport] = useState<Comparison | null>(null);
+  const [savedComparison, setSavedComparison] = useState<{ report: Comparison; selection: ComparisonSelection } | null>(null);
+  const report = savedComparison?.report;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const [exportingPng, setExportingPng] = useState(false);
   const [metric, setMetric] = useState("flexural_strength_mpa");
   const comparable = runs.filter((run) => run.status === "succeeded" && run.source_origin === origin);
   const campaigns = [...new Set(comparable.map((run) => run.campaign_id).filter(Boolean))] as string[];
@@ -79,19 +73,50 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
   const metrics = report ? [...new Set(report.groups.map((group) => group.metric))] : [];
   const currentContrast = report?.contrasts.filter((item) => item.metric === metric) ?? [];
 
-  function resetResults() { setError(""); setReport(null); }
+  function resetResults() { setError(""); setExportError(""); setSavedComparison(null); }
   async function compare(event: FormEvent) {
     event.preventDefault();
     resetResults();
     setBusy(true);
     try {
-      setReport(await postJson<Comparison>("/api/flexure/compare", {
-        run_ids: selected.map((run) => run.id),
-        comparison: { campaign_id: campaign, flat_configuration_id: flat, upright_configuration_id: upright, evidence_id: evidence.trim() },
-      }, "Could not compare the selected bending runs."));
+      const declaration = { campaign_id: campaign, flat_configuration_id: flat, upright_configuration_id: upright, evidence_id: evidence.trim() };
+      const selection = { ...declaration, source_origin: origin, included: selected, excluded: candidateRuns.filter((run) => excluded.includes(run.id)) };
+      const response = await postJson<Comparison>("/api/flexure/compare", {
+        run_ids: selection.included.map((run) => run.id), comparison: declaration,
+      }, "Could not compare the selected bending runs.");
+      if (response.groups.length && !response.groups.some((group) => group.metric === metric)) {
+        setMetric(response.groups[0].metric);
+      }
+      setSavedComparison({ report: response, selection });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not compare the selected bending runs.");
     } finally { setBusy(false); }
+  }
+
+  async function exportComparison(format: "html" | "svg" | "json" | "png") {
+    if (!savedComparison) return;
+    const { report, selection } = savedComparison;
+    const files = makeComparisonExport(report, selection, metric);
+    const stem = `${selection.campaign_id}-orientation-${metric}`.replace(/[^a-zA-Z0-9._-]+/g, "-").slice(0, 100);
+    setExportError("");
+    if (format === "png") {
+      setExportingPng(true);
+      try {
+        const url = URL.createObjectURL(await makeComparisonPng(files.svg));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${stem}.png`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        setExportError("Could not export the PNG. The SVG is still available.");
+      } finally {
+        setExportingPng(false);
+      }
+      return;
+    }
+    const mime = { html: "text/html;charset=utf-8", svg: "image/svg+xml", json: "application/json" };
+    download(`${stem}.${format}`, files[format], mime[format]);
   }
 
   return <details className="flex-section">
@@ -149,6 +174,15 @@ function CampaignComparison({ runs }: { runs: FlexureRunSummary[] }) {
           </tr>)}</tbody>
         </table>
       </div>
+      <h4>Export orientation comparison</h4>
+      <p>The standalone report includes the figure, matching conditions, specimen eligibility, and an evidence manifest. The figure follows the selected metric.</p>
+      <div className="flex-actions">
+        <button className="button button-secondary" onClick={() => exportComparison("html")}>Download comparison report (HTML)</button>
+        <button className="button button-secondary" onClick={() => exportComparison("svg")}>Download comparison figure (SVG)</button>
+        <button className="button button-secondary" disabled={exportingPng} onClick={() => exportComparison("png")}>Download comparison figure (PNG)</button>
+        <button className="button button-secondary" onClick={() => exportComparison("json")}>Download comparison evidence (JSON)</button>
+        {exportError && <p role="alert">{exportError}</p>}
+      </div>
     </div>}
   </details>;
 }
@@ -180,7 +214,7 @@ export default function FlexureLibrary({ attachedIds, open, detach, follow, repl
       {linked.value && <>
         <RunsTable runs={linked.value.runs} open={open} onDetach={detach} busy={busy} />
         {linked.value.missing?.map((id) => <p key={id}>Run <code>{id}</code> is unavailable on this host. <button className="text-button" onClick={() => detach(id)}>Detach unavailable run</button></p>)}
-        {linked.value.runs.length > 0 && <CampaignComparison key={ids} runs={linked.value.runs} />}
+        {linked.value.runs.length > 0 && <CampaignComparison key={ids} runs={linked.value.runs} download={download} />}
       </>}
     </section>
     <section className="flex-section" aria-labelledby="flex-recent">

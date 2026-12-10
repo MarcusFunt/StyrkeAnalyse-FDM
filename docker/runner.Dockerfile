@@ -29,6 +29,7 @@ COPY src/fdm_strength/run_models.py /app/src/fdm_strength/run_models.py
 COPY src/fdm_strength/run_jobs.py /app/src/fdm_strength/run_jobs.py
 COPY src/fdm_strength/run_store.py /app/src/fdm_strength/run_store.py
 COPY src/fdm_strength/runner.py /app/src/fdm_strength/runner.py
+COPY src/fdm_strength/rig_capture_import.py /app/src/fdm_strength/rig_capture_import.py
 COPY src/fdm_strength/runner_service.py /app/src/fdm_strength/runner_service.py
 COPY src/fdm_strength/workbench.py /app/src/fdm_strength/workbench.py
 COPY src/fdm_strength/provenance.py /app/src/fdm_strength/provenance.py

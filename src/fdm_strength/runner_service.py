@@ -31,6 +31,11 @@ from fdm_strength.fem_models import (
 from fdm_strength.flexure import validate_flexure_parameters
 from fdm_strength.flexure_trend_models import TrendRequest
 from fdm_strength.provenance import StageProvenance
+from fdm_strength.rig_capture_import import (
+    RIG_CAPTURE_MEDIA_TYPE,
+    RIG_CAPTURE_NAME,
+    verify_rig_capture,
+)
 from fdm_strength.run_jobs import JobStore, RunJob
 from fdm_strength.run_models import ArtifactReference, Run, StageRecord
 from fdm_strength.run_store import ArtifactStore, RunStore
@@ -78,6 +83,7 @@ class RunSubmission(BaseModel):
     input_file: RunInputFile
     parameters: dict[str, Any]
     upstream_run_ids: tuple[str, ...] = ()
+    rig_capture: RunInputFile | None = None
 
     @field_validator("upstream_run_ids")
     @classmethod
@@ -491,6 +497,7 @@ class RunService:
                 raise ValueError("flexure trend input must be a JSON request file") from error
             if request_file != parameters:
                 raise ValueError("trend request file must match its immutable Run parameters")
+        rig_capture = _validate_rig_capture_submission(submission, input_bytes, parameters)
         fem_request = None
         if submission.operation == ISOTROPIC_FEM_OPERATION:
             if parameters:
@@ -521,6 +528,19 @@ class RunService:
         ]
         direct_inputs: list[ArtifactReference] = [source_artifact]
         input_payloads: dict[str, bytes] = {source_artifact.sha256: input_bytes}
+
+        if rig_capture is not None:
+            original = self.artifacts.put_bytes(rig_capture, media_type=RIG_CAPTURE_MEDIA_TYPE)
+            stage_inputs.append(
+                StageInput(
+                    name=RIG_CAPTURE_NAME,
+                    sha256=original.sha256,
+                    size_bytes=original.size_bytes,
+                    media_type=original.media_type,
+                )
+            )
+            direct_inputs.append(original)
+            input_payloads[original.sha256] = rig_capture
 
         if submission.operation in {"campaign", "flexure-trends"}:
             upstream_manifest_bytes = (
@@ -879,8 +899,20 @@ class RunService:
         source_bytes = self.artifacts.get_bytes(input_info.sha256)
         parameters = dict(contract.parameters)
         filename = parameters.pop("_source_filename", "input.csv")
+        evidence = next((item for item in contract.inputs if item.name == RIG_CAPTURE_NAME), None)
+        rig_capture = None
+        if evidence is not None:
+            rig_capture = RunInputFile(
+                filename=RIG_CAPTURE_NAME,
+                media_type=evidence.media_type,
+                sha256=evidence.sha256,
+                content_base64=base64.b64encode(self.artifacts.get_bytes(evidence.sha256)).decode(
+                    "ascii"
+                ),
+            )
         return RunSubmission(
             operation=contract.operation,
+            rig_capture=rig_capture,
             input_file=RunInputFile(
                 filename=filename,
                 media_type=input_info.media_type,
@@ -942,7 +974,14 @@ class RunService:
                 raise ValueError(
                     f"upstream Run {parent.id} is not a successful flexure specimen Run"
                 )
-            if parent.result_artifact is None or len(parent.input_artifacts) != 1:
+            if (
+                parent.result_artifact is None
+                or not 1 <= len(parent.input_artifacts) <= 2
+                or (
+                    len(parent.input_artifacts) == 2
+                    and parent.input_artifacts[1].media_type != RIG_CAPTURE_MEDIA_TYPE
+                )
+            ):
                 raise ValueError(f"upstream Run {parent.id} has incomplete immutable artifacts")
             try:
                 contract = StageContract.model_validate_json(
@@ -1211,6 +1250,25 @@ def _decode_input(source: RunInputFile) -> bytes:
     except (ValueError, TypeError) as error:
         raise ValueError("content_base64 must contain valid base64") from error
     return content
+
+
+def _validate_rig_capture_submission(
+    submission: RunSubmission,
+    source: bytes,
+    parameters: dict,
+) -> bytes | None:
+    evidence = submission.rig_capture
+    if evidence is None:
+        if submission.operation == "flexural" and (
+            parameters.get("source_location") or ""
+        ).startswith("rig-capture SHA-256 "):
+            raise ValueError("A rig capture review requires the original JSON bundle.")
+        return None
+    if submission.operation != "flexural" or evidence.media_type != RIG_CAPTURE_MEDIA_TYPE:
+        raise ValueError("Rig capture evidence is only valid for a flexure run.")
+    original = _decode_input(evidence)
+    verify_rig_capture(original, evidence.sha256, source, parameters)
+    return original
 
 
 def _validate_input_media_type(operation: str, media_type: str) -> None:
