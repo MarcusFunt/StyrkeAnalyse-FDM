@@ -33,4 +33,6 @@ With DTR active, output is JSONL: an immediate and periodically repeated hello, 
 
 Check host firmware tests with `bash firmware/blackpill_f401cc/tests/run_host_checks.sh` (g++ and Python). These exercise C++ source with generated test fixtures, not a connected instrument. Motor outputs, USB signals, actual timing, load and motion still require physical verification. For a commissioning plan see [Black Pill USB quickstart](../../docs/sop/BlackPill_USB_LoadRig.md).
 
+See [pre-flash validation](PREFLASH_VALIDATION.md) for the exact build checksums, host stress coverage and the browser rehearsal driven by host-compiled firmware. The rehearsal requires g++ as well as Playwright.
+
 References: [ST AN2606 §35/boot pin map](https://www.st.com/resource/en/application_note/an2606-introduction-to-system-memory-boot-mode-stmicroelectronics.pdf#page=177), [Avia HX711 Tables 2–3 and Fig. 2](https://datasheet.lcsc.com/lcsc/Avia-Semicon-Xiamen-HX711_C43656.pdf#page=3), [ams OSRAM AS5600 register map](https://www.mouser.com/datasheet/3/5912/1/AS5600_DS000365_5_00.pdf#page=19).

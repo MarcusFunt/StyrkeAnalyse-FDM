@@ -1,3 +1,7 @@
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
@@ -306,4 +310,158 @@ test("every rig page passes serious accessibility checks", async ({page}) => {
     expect(audit.violations.filter(issue => issue.impact === "serious" || issue.impact === "critical")
       .map(issue => ({id:issue.id, nodes:issue.nodes.map(node=>node.target)})), section).toEqual([]);
   }
+});
+
+test("host-compiled firmware: startup to calibration, virtual home, export and reboot recovery", async ({page},testInfo) => {
+  test.setTimeout(60_000);
+  const cpp = resolve(dirname(testInfo.file),"../../firmware/blackpill_f401cc/tests/host_rig.cpp");
+  const bin = testInfo.outputPath("host-rig");
+  mkdirSync(dirname(bin),{recursive:true});
+  execFileSync("g++",["-std=c++17","-Wall","-Wextra","-Werror","-I",dirname(cpp),cpp,"-o",bin]);
+  const startFirmware = () => {
+    const child = spawn(bin,["interactive"],{stdio:["pipe","pipe","inherit"]});
+    return {child, lines:createInterface({input:child.stdout})[Symbol.asyncIterator]()};
+  };
+  let firmware = startFirmware();
+  let queue = Promise.resolve("");
+  const commands: string[] = [];
+  function exchange(action:string) {
+    const run = queue.then(async () => {
+      if (action === "reboot") {
+        firmware.child.stdin.end();
+        firmware = startFirmware();
+        action = "open";
+      }
+      const {child,lines} = firmware;
+      child.stdin.write(action+"\n");
+      const reply:string[] = [];
+      while (true) {
+        const line = await lines.next();
+        if (line.done) throw new Error("Host firmware process exited during "+action);
+        if (line.value === "@end") break;
+        reply.push(line.value+"\n");
+      }
+      return reply.join("");
+    });
+    queue=run;
+    return run;
+  }
+  await page.exposeFunction("exchangeWithFirmware",(action:string) => {
+    if (action.startsWith("cmd ")) commands.push(action);
+    return exchange(action);
+  });
+  type HostWindow = Window & {
+    exchangeWithFirmware:(action:string)=>Promise<string>;
+    hostAction:(action:string)=>Promise<void>;
+    hostHold:number[];
+    hostRunning:boolean;
+  };
+  await page.addInitScript(() => {
+    const w=window as unknown as HostWindow;
+    const encoder=new TextEncoder(), decoder=new TextDecoder();
+    let controller:ReadableStreamDefaultController<Uint8Array>;
+    let closed = false, inTick = false;
+    w.hostHold=[100,110,15];
+    w.hostRunning=false;
+    const readable=new ReadableStream<Uint8Array>({start(c){controller=c;},cancel(){closed=true;}});
+    w.hostAction=async action => {
+      const reply=await w.exchangeWithFirmware(action);
+      if (closed) return;
+      for(let i=0;i<reply.length;i+=17) controller.enqueue(encoder.encode(reply.slice(i,i+17)));
+    };
+    const port={readable,writable:new WritableStream<Uint8Array>({async write(bytes) {
+      await w.hostAction("cmd "+decoder.decode(bytes).trim());
+    }}), async open(){},async close(){},async setSignals({dataTerminalReady}:{dataTerminalReady:boolean}){
+      await w.hostAction(dataTerminalReady?"open":"close");
+      w.hostRunning=dataTerminalReady;
+    }};
+    window.setInterval(async () => {
+      if(!w.hostRunning || closed || inTick)return;
+      inTick=true;
+      try { await w.hostAction("sample "+w.hostHold.join(" ")); } finally { inTick=false; }
+    },45);
+    Object.defineProperty(navigator,"serial",{value:{async requestPort(){return port;}}});
+  });
+  const action = (action:string) => page.evaluate(action => (window as unknown as HostWindow).hostAction(action),action);
+  const hold = (l:number,r:number,a=15) => page.evaluate(async v => {
+    const w=window as unknown as HostWindow;
+    w.hostRunning=false;
+    w.hostHold=v;
+    await w.hostAction("sample "+v.join(" "));
+    w.hostRunning=true;
+  },[l,r,a]);
+  try {
+    await page.goto("/#/flexure/rig/setup");
+    await page.getByRole("button",{name:"Connect USB device"}).click();
+    await expect(page.getByText(/Firmware 0.2.1 · protocol 2/)).toBeVisible();
+    await expect(page.getByText("Raw: 100 counts",{exact:true})).toBeVisible();
+    await action("endstop 1");
+    await expect(page.getByText("Open: tripped or disconnected",{exact:true})).toBeVisible();
+    await action("endstop 0");
+    await expect(page.getByText("Closed: clear",{exact:true})).toBeVisible();
+    await page.getByRole("button",{name:"Zero relative encoder"}).click();
+    await expect(page.getByText("Encoder reference accepted by the Black Pill.",{exact:true})).toBeVisible();
+    expect(commands).toEqual(["cmd ZERO 1"]);
+    await action("bad-encoder 1");
+    await expect(page.getByText("Not valid",{exact:true})).toBeVisible();
+    await action("bad-encoder 0");
+    await expect(page.getByText("Magnet valid",{exact:true})).toBeVisible();
+    await expect(page.getByText(/Needs zero/)).toBeVisible();
+    await page.getByRole("button",{name:"Zero relative encoder"}).click();
+    await expect(page.getByText("Encoder reference accepted by the Black Pill.",{exact:true})).toBeVisible();
+
+    const nav=page.getByRole("navigation",{name:"Black Pill rig pages"});
+    await nav.getByRole("link",{name:/^Calibrate/}).click();
+    await page.getByLabel("left sensor ID").fill("HOST-L");
+    await page.getByLabel("right sensor ID").fill("HOST-R");
+    await page.getByRole("checkbox",{name:/verified these sensor IDs/}).check();
+    const left=page.getByRole("region",{name:"Left load cell"});
+    const right=page.getByRole("region",{name:"Right load cell"});
+    await left.getByRole("button",{name:"Capture unloaded zero"}).click();
+    await expect(left.getByText(/Zero captured: 100/)).toBeVisible();
+    await left.getByLabel("Left known mass (kg)").fill("0.5");
+    await hold(300,110);
+    await left.getByRole("button",{name:"Capture known mass"}).click();
+    await expect(left.getByText(/0.5 kg reference · 400 counts\/kg/)).toBeVisible();
+    await hold(100,110);
+    await right.getByRole("button",{name:"Capture unloaded zero"}).click();
+    await expect(right.getByText(/Zero captured: 110/)).toBeVisible();
+    await right.getByLabel("Right known mass (kg)").fill("1");
+    await hold(100,-390);
+    await right.getByRole("button",{name:"Capture known mass"}).click();
+    await expect(right.getByText(/1 kg reference · -500 counts\/kg/)).toBeVisible();
+    await hold(120,90);
+    await left.getByRole("button",{name:"Tare for this session"}).click();
+    await expect(page.getByText(/left tare: 120.0 counts/)).toBeVisible();
+    await right.getByRole("button",{name:"Tare for this session"}).click();
+    await expect(page.getByText(/right tare: 90.0 counts/)).toBeVisible();
+
+    await nav.getByRole("link",{name:/^Homing/}).click();
+    await page.getByRole("button",{name:"Run simulated startup and unloaded home"}).click();
+    const insert=page.getByRole("button",{name:"Simulate specimen insertion and verify contact"});
+    await expect(insert).toBeEnabled({timeout:10000});
+    await insert.click();
+    await expect(page.getByRole("status").filter({hasText:"Contact verified; stopped"})).toBeVisible({timeout:10000});
+    expect(commands).toEqual(["cmd ZERO 1","cmd ZERO 2"]);
+
+    await nav.getByRole("link",{name:/^Capture/}).click();
+    await page.getByRole("button",{name:"Start capture"}).click();
+    await hold(320,-410,18);
+    await expect(page.getByRole("region",{name:"Live load-cell force"}).getByRole("listitem").filter({hasText:"Total"})).toContainText("14.71 N");
+    await page.getByRole("button",{name:"Stop capture"}).click();
+    const good=await downloadCapture(page);
+    expect(good).toMatchObject({status:"completed",missed:0,malformed:0,context:{zero:{left:120,right:90}}});
+    const rows=good.csv.trim().split(/\r?\n/).map((line:string)=>line.match(/"(?:[^"]|"")*"(?:,|$)/g));
+    const total=rows[0].indexOf('"force_total_n_estimate",');
+    expect(total).toBeGreaterThan(0);
+    expect(rows.slice(1).some((row:string[])=>Math.abs(Number(row[total].slice(1,-2))-14.709975)<1e-5)).toBe(true);
+    await page.getByRole("button",{name:"Start capture"}).click();
+    await page.waitForTimeout(140);
+    await action("reboot");
+    await expect(page.getByText(/Device reset or sequence\/time discontinuity/)).toBeVisible();
+    const rebooted=await downloadCapture(page);
+    expect(rebooted.status).toBe("incomplete");
+    await page.reload();
+    await expect(page.getByRole("button",{name:"Download capture bundle"})).toBeEnabled();
+  } finally { firmware.child.stdin.end(); }
 });

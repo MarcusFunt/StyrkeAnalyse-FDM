@@ -506,3 +506,10 @@ Use the full preserved dossier and its source register as research authority; us
 
 - Replaced the shared known-mass input with a separate guided workflow for each load cell. Confirm physical IDs first; each support then has its own unloaded zero, entered reference mass in kg, known-load capture, and result. Session tare remains a separate action. The existing per-device profile saves each channel's signed sensitivity and reference mass; results remain draft.
 - Exercised both channels with distinct known masses and opposite raw-count polarity in a mock USB browser test; the first channel's result stayed unchanged when the second finished. Build, 90 unit tests, and nine focused Chromium tests passed. Repeated the independent calibration test three times with continuous mock telemetry. No installed load cell was calibrated.
+
+### EVT-20261210-blackpill-host-rehearsal-009
+
+- Expanded native coverage with targeted ADC, encoder, switch and transport faults plus four seeded 12,000-iteration stress runs. The stress script verified 6,753 complete JSON records and checked safe application output writes, 25 ADC clocks, bounded USB input, and transport recovery. The same seeds passed ASan/UBSan with leak detection disabled in the executor.
+- Added a test-only bridge from the GUI's mock USB port to the real firmware source compiled as a host process. The browser exercised startup, diagnostics, both known-weight calibrations, both tares, virtual home and contact, live force, clean export, firmware reboot during a second recording and local recovery. Homing remained virtual and sent no driver commands.
+- Both ARM targets rebuilt reproducibly. Inspected vector placement, DFU suffix, and startup GPIO calls; checksums and limits are in firmware/blackpill_f401cc/PREFLASH_VALIDATION.md. No production firmware changes, flash, wiring, hardware calibration or powered motion.
+- Production frontend build, 90 unit tests, all ten focused Chromium tests and host checks passed locally. Full GitHub CI remains a separate check.
