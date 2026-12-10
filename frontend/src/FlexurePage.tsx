@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import FlexureLibrary from "./FlexureLibrary";
+import FlexureDevicePanel from "./FlexureDevicePanel";
 import FlexureResults from "./FlexureResults";
 import FlexureSetup, { canonicalizeDraft, EvidenceReview, fieldId, GeometryReview } from "./FlexureSetup";
 import {
@@ -248,6 +249,7 @@ export default function FlexurePage(props: Props) {
       <button className="button button-secondary" aria-pressed={props.library} onClick={props.openLibrary}>Open a saved run</button>
       {run && !props.library && <button className="button button-secondary" onClick={showResult}>View result</button>}
     </div>
+    {!props.library && <FlexureDevicePanel download={props.download} />}
     {!props.apiReady && <p className="flex-notice">{props.runnerDetail}</p>}
     {progress && <p role="status" className="flex-progress">{progressLabels[progress]} {jobId && <small>Attempt {jobId}</small>}</p>}
     {error && <div role="alert" className="flex-notice flex-validation"><strong>{error}</strong>
