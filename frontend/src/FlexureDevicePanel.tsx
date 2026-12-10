@@ -5,7 +5,7 @@ import LoadRigHomingPreview from "./LoadRigHomingPreview";
 import {
   ADC_STALE_MS, CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, ENCODER_STALE_MS,
   HOST_STALE_MS, MAX_CAPTURE_SAMPLES, MAX_PAIR_SKEW_MS, JsonLines,
-  calibrate, captureCsv, clockAdvance, currentForce, describe, emptyProfile, getProfile, isObject,
+  calibrate, captureCsv, captureHasKnownLoss, clockAdvance, currentForce, describe, deviceLossSince, emptyProfile, getProfile, isObject,
   parseHello, parseSample, positive, profileKey,
   type CaptureFrame, type CaptureMeta, type Channel, type DeviceSample, type PortLike, type Profile, type Props, type SerialNavigator, type Summary,
 } from "./flexureDeviceModel";
@@ -18,7 +18,8 @@ type PortSession = {
 };
 type ActiveCapture = {
   meta: CaptureMeta; batch: CaptureFrame[]; last: DeviceSample | null;
-  elapsed: number; nextSave: number; pending: number;
+  elapsed: number; nextSave: number; committed: number; pending: number;
+  baseline: DeviceSample; failed: boolean;
 };
 type Average = {
   channel: Channel; readings: number[]; lastIndex: number | null;
@@ -43,6 +44,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const [zeroes, setZeroes] = useState(zz);
   const [mass, setMass] = useState("");
   const [recording, setRecording] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [frameCount, setFrameCount] = useState(0);
   const [saved, setSaved] = useState<CaptureMeta[]>([]);
   const [selected, setSelected] = useState("");
@@ -52,6 +54,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const connecting = useRef(false);
   const serial = useRef<PortSession | null>(null);
   const active = useRef<ActiveCapture | null>(null);
+  const finalizing = useRef<ActiveCapture | null>(null);
   const storageQueue = useRef<Promise<void>>(Promise.resolve());
   const average = useRef<Average | null>(null);
   const pendingZero = useRef<PendingZero | null>(null);
@@ -82,6 +85,10 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       if (token === lifetime.current) { setStorageReady(false); setError(`Capture storage unavailable: ${errorMessage(cause)}`); }
     });
   }
+  function setFinalizing(c: ActiveCapture | null, token: number) {
+    finalizing.current = c;
+    if (token === lifetime.current) setSaving(Boolean(c));
+  }
   function flush(c: ActiveCapture) {
     const batch = c.batch.splice(0, c.batch.length);
     const first = c.nextSave;
@@ -90,26 +97,54 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     const token = lifetime.current;
     ++c.pending;
     storageQueue.current = storageQueue.current.then(async () => {
-      await saveCapture(metadata, batch, first);
-    }).catch(cause => {
-      if (active.current === c) active.current = null;
-      if (token === lifetime.current) {
-        setError(`Capture storage failed. Earlier committed batches may still be recoverable: ${errorMessage(cause)}`);
-        setRecording(false);
-        void refreshCaptures(token);
+      if (c.failed) return;
+      try {
+        if (first !== c.committed) throw new Error("Noncontiguous capture write.");
+        await saveCapture(metadata, batch, first);
+        c.committed += batch.length;
+      } catch (cause) {
+        // Never allow a later queued batch or stop marker to land after this gap.
+        c.failed = true;
+        const wasActive = active.current === c;
+        if (wasActive) {
+          active.current = null;
+          setFinalizing(c, token);
+        }
+        c.meta.status = "incomplete";
+        c.meta.storage_failures = 1;
+        c.meta.reason = "Capture storage failed. Only the earlier committed portion is recoverable.";
+        if (token === lifetime.current) {
+          setError(`${c.meta.reason} ${errorMessage(cause)}`);
+          setRecording(false);
+        }
+        try {
+          // No data after the first failed transaction is written. If even this
+          // update fails, the previous recording marker still recovers as incomplete.
+          await saveCapture(structuredClone(c.meta), [], c.committed);
+        } catch { /* Prior recording marker remains incomplete on recovery. */ }
+        if (wasActive) {
+          await refreshCaptures(token);
+          if (finalizing.current === c) setFinalizing(null, token);
+        }
       }
     }).finally(() => { --c.pending; });
     return storageQueue.current;
   }
-  function finishCapture(reason: string, complete = false, notify = true) {
+  function finishCapture(reason: string, operatorStopped = false, notify = true) {
     const c = active.current;
     if (!c) return;
     active.current = null;
-    c.meta.status = complete ? "completed" : "incomplete";
-    c.meta.reason = reason;
-    if (notify) { setRecording(false); setMessage(reason); }
     const token = lifetime.current;
-    void flush(c).then(() => { if (notify) void refreshCaptures(token); });
+    setFinalizing(c, notify ? token : -1);
+    const hasLoss = captureHasKnownLoss(c.meta);
+    c.meta.status = operatorStopped && !hasLoss && c.last ? "completed" : "incomplete";
+    c.meta.reason = operatorStopped && hasLoss ? "Operator stopped; known data loss. Do not rely on the trace for peak force."
+      : operatorStopped && !c.last ? "Operator stopped before receiving a sample." : reason;
+    if (notify) { setRecording(false); setMessage(c.meta.reason); }
+    void flush(c).then(async () => {
+      if (notify) await refreshCaptures(token);
+      if (finalizing.current === c) setFinalizing(null, notify ? token : -1);
+    });
   }
   function append(c: ActiveCapture, frame: CaptureFrame) {
     c.batch.push(frame);
@@ -241,7 +276,11 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
         finishCapture("Device time or encoder reference changed; capture ended.");
       } else {
         current.elapsed += advance ? advance.millis : 0;
-        current.meta.missed += advance ? advance.missed : 0;
+        const continuity = advance || clockAdvance(current.baseline, sample);
+        current.meta.missed += continuity ? continuity.missed : 0;
+        const loss = deviceLossSince(current.last ?? current.baseline, sample);
+        current.meta.tx_drops = (current.meta.tx_drops ?? 0) + loss.tx_drops;
+        current.meta.format_faults = (current.meta.format_faults ?? 0) + loss.format_faults;
         current.last = sample;
         append(current, {line, sample, elapsedMs:current.elapsed});
       }
@@ -364,7 +403,8 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   }
 
   function start() {
-    if (!storageReady || !device || !fresh || active.current || pendingZero.current || average.current || !serial.current?.last) return;
+    const baseline = serial.current?.last;
+    if (!storageReady || !device || !fresh || active.current || finalizing.current || pendingZero.current || average.current || !baseline) return;
     const id = crypto.randomUUID();
     const snapshot = structuredClone(profile);
     if (!confirmed) snapshot.calibrations = {left:null, right:null};
@@ -372,24 +412,50 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       meta: {context:{id, deviceId:device.id, firmware:device.firmware, startedAt:new Date().toISOString(),
         profile:snapshot, zero:{left:sessionZero.left ?? snapshot.calibrations.left?.zero.mean ?? null,
         right:sessionZero.right ?? snapshot.calibrations.right?.zero.mean ?? null}, pairSkewMs:MAX_PAIR_SKEW_MS},
-        status:"recording", reason:"If recovered without a stop marker, treat this capture as incomplete.", frames:0, malformed:0, missed:0},
-      batch:[], last:null, elapsed:0, nextSave:0, pending:0,
+        status:"recording", reason:"If recovered without a stop marker, treat this capture as incomplete.", frames:0, malformed:0, missed:0, tx_drops:0, format_faults:0, storage_failures:0},
+      batch:[], last:null, elapsed:0, nextSave:0, committed:0, pending:0, baseline, failed:false,
     };
     active.current = c;
     setError(""); setMessage(""); setFrameCount(0); setSelected(id); setRecording(true);
     void flush(c);
   }
   async function exportCapture() {
-    const meta = saved.find(v => v.context.id === selected);
-    if (!meta || recording) return;
+    if (!saved.some(v => v.context.id === selected) || active.current || finalizing.current) return;
     try {
-      const frames = await loadCapture(selected);
+      const {meta, frames, indices} = await loadCapture(selected);
+      const contiguous = indices.every((index, i) => index === i);
+      const storageIntact = contiguous && meta.frames === frames.length;
+      let previous: DeviceSample | null = null;
+      let tx_drops = 0, format_faults = 0;
+      for (const {sample} of frames) {
+        if (!sample) continue;
+        if (previous && clockAdvance(previous, sample)) {
+          const loss = deviceLossSince(previous, sample);
+          tx_drops += loss.tx_drops;
+          format_faults += loss.format_faults;
+        }
+        previous = sample;
+      }
+      const result = {...meta, tx_drops:Math.max(meta.tx_drops ?? 0, tx_drops),
+        format_faults:Math.max(meta.format_faults ?? 0, format_faults)};
+      if (!storageIntact) {
+        result.status = "incomplete";
+        if (!result.storage_failures) result.reason = "Stored frame indices or count disagree with the capture record.";
+      } else if (result.status === "recording" || captureHasKnownLoss(result) || !previous) {
+        if (result.status === "completed") result.reason = "Stored capture has known data loss or no sample.";
+        result.status = "incomplete";
+      }
+      if (!storageIntact || result.status !== meta.status) {
+        setError(result.reason);
+        setSaved(items => items.map(item => item.context.id === result.context.id ? result : item));
+      }
       const raw = frames.map(v => v.line).join("\n") + (frames.length ? "\n" : "");
       const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)))]
         .map(n => n.toString(16).padStart(2, "0")).join("");
-      const result = meta.status === "recording" ? {...meta, status:"incomplete"} : meta;
       const bundle = {schema_version:2, experimental_status:"draft_raw_capture", ...result,
-        frames_committed:frames.length, raw_jsonl_sha256:hash, raw_jsonl:raw, csv:captureCsv(frames, meta.context)};
+        frames_committed:frames.length, stored_indices_contiguous:contiguous,
+        ...(!contiguous ? {committed_frame_indices:indices} : {}),
+        raw_jsonl_sha256:hash, raw_jsonl:raw, csv:captureCsv(frames, meta.context)};
       download(`loadrig-${selected}.json`, JSON.stringify(bundle, null, 2), "application/json");
     } catch (cause) { setError(`Export failed: ${errorMessage(cause)}`); }
   }
@@ -397,7 +463,8 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const scale = positive(profile.mmPerEncoderRev);
   const travel = fresh && latest?.position_valid && encoderAge <= ENCODER_STALE_MS && scale !== null
     ? latest.encoder_delta_counts * scale * profile.sign / COUNTS_PER_REVOLUTION : null;
-  const locked = busy || recording;
+  const locked = busy || recording || saving;
+  const selectedCapture = saved.find(item => item.context.id === selected);
   const currentPage = rigPages.find(entry => entry.id === page)!;
   const pageHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { pageHeading.current?.focus({preventScroll:true}); }, [page]);
@@ -407,7 +474,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       <p>Monitor the rig, check calibration and save raw sensor data.</p></div>
       <div className="loadrig-status-group">
         <span className={fresh ? "loadrig-status connected" : "loadrig-status"} role="status">{state}</span>
-        <span className="loadrig-status loadrig-disabled">Motor disabled</span>
+        <span className="loadrig-status loadrig-disabled">Motion commands unavailable</span>
       </div>
     </header>
     <nav className="loadrig-nav" aria-label="Black Pill rig pages">
@@ -426,15 +493,16 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     </div>}
     {!secure && <p className="loadrig-warning">Open this page via localhost or HTTPS on the USB-connected PC.</p>}
     {secure && !api && <p className="loadrig-warning">Web Serial needs a supported desktop browser such as Chrome or Edge.</p>}
+    {saving && <p className="loadrig-note" role="status">Saving capture…</p>}
     {error && <p className="loadrig-error" role="alert">{error}</p>}
     {message && <p className="loadrig-note" role="status">{message}</p>}
     {page === "setup" && <>
-    <p className="loadrig-warning">Sensor-only firmware holds the TMC2209 disabled and sends no step pulses. Keep motor power disconnected during USB setup.</p>
+    <p className="loadrig-warning">This app does not verify physical motor-driver state. Keep motor power disconnected during USB setup.</p>
     <div className="loadrig-toolbar">
       <button className="button button-primary" type="button" disabled={!secure || !api || state !== "Disconnected"} onClick={() => void connect()}>Connect USB device</button>
       <button className="button button-secondary" type="button" disabled={state === "Disconnected" || state === "Choose USB port…"}
         onClick={() => { const s = serial.current; if (s) void closeSession(s,"USB disconnected."); }}>Disconnect</button>
-      {device && <small>Firmware {device.firmware} · protocol 2 · board {device.id}</small>}
+      {device && <small>Firmware {device.firmware} · protocol 2 · board {device.id} · <span>Firmware reports sensor-only mode</span></small>}
     </div>
     <div className="loadrig-readings">
       {(["left","right"] as const).map(side => {
@@ -497,14 +565,22 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       <p>Capture keeps running between rig pages. Leaving the Black Pill workspace ends it as incomplete. Download the bundle before clearing browser data; it includes raw JSONL, CSV and frozen calibration and tare.</p>
       <div className="loadrig-actions">
         {recording ? <button className="button button-danger" type="button" onClick={()=>finishCapture("Operator ended capture.",true)}>Stop capture</button>
-          : <button className="button button-primary" type="button" disabled={!storageReady || !fresh || zeroBusy || busy} onClick={start}>Start capture</button>}
+          : <button className="button button-primary" type="button" disabled={!storageReady || !fresh || zeroBusy || busy || saving} onClick={start}>Start capture</button>}
         {recording && <span>{frameCount.toLocaleString()} frames during this capture</span>}
-        <label>Saved capture <select value={selected} disabled={!saved.length || recording} onChange={e=>setSelected(e.target.value)}>
+        <label>Saved capture <select value={selected} disabled={!saved.length || recording || saving} onChange={e=>setSelected(e.target.value)}>
           {!saved.length && <option value="">None</option>}
-          {saved.map(item=><option value={item.context.id} key={item.context.id}>{item.context.startedAt} · {item.status==="recording" ? "incomplete or active elsewhere" : item.status}</option>)}
+          {saved.map(item=><option value={item.context.id} key={item.context.id}>{item.context.startedAt} · {item.status==="recording" ? "incomplete or active elsewhere" : captureHasKnownLoss(item) ? "incomplete" : item.status}</option>)}
         </select></label>
-        <button className="button button-secondary" type="button" disabled={!saved.some(item => item.context.id === selected) || recording} onClick={()=>void exportCapture()}>Download capture bundle</button>
+        <button className="button button-secondary" type="button" disabled={!selectedCapture || recording || saving} onClick={()=>void exportCapture()}>Download capture bundle</button>
       </div>
+      {selectedCapture && !recording && !saving && <p className={captureHasKnownLoss(selectedCapture) ? "loadrig-warning" : "loadrig-note"}>
+        {selectedCapture.missed} missing sample frames · {selectedCapture.malformed} malformed lines ·{" "}
+        {selectedCapture.tx_drops ?? "unrecorded"} device transmit drops ·{" "}
+        {selectedCapture.format_faults ?? "unrecorded"} device format faults ·{" "}
+        {selectedCapture.storage_failures ?? "unrecorded"} storage failures
+        {captureHasKnownLoss(selectedCapture) && ". Incomplete: do not rely on the trace for peak force."}
+        {selectedCapture.tx_drops === undefined && ". Older capture: device counters will be checked against the available frames on export."}
+      </p>}
     </div>}
     </div>
   </section>;

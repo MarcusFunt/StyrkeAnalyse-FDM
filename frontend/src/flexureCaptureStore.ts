@@ -19,9 +19,16 @@ export async function saveCapture(meta: CaptureMeta, batch: CaptureFrame[], firs
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(["captures", "frames"], "readwrite");
     tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error("Capture storage aborted."));
-    tx.objectStore("captures").put(meta, meta.context.id);
-    for (let i=0; i<batch.length; i++) tx.objectStore("frames").put(batch[i], [meta.context.id, first+i]);
+    let setupFailure: unknown;
+    tx.onabort = () => reject(setupFailure ?? tx.error ?? new Error("Capture storage aborted."));
+    try {
+      tx.objectStore("captures").put(meta, meta.context.id);
+      for (let i=0; i<batch.length; i++) tx.objectStore("frames").put(batch[i], [meta.context.id, first+i]);
+    } catch (cause) {
+      // A synchronous put exception must not commit the preceding writes.
+      setupFailure = cause;
+      try { tx.abort(); } catch { reject(cause); }
+    }
   });
 }
 export async function listCaptures(): Promise<CaptureMeta[]> {
@@ -32,11 +39,21 @@ export async function listCaptures(): Promise<CaptureMeta[]> {
     req.onsuccess = () => resolve((req.result as CaptureMeta[]).sort((a,b) => b.context.startedAt.localeCompare(a.context.startedAt)));
   });
 }
-export async function loadCapture(id: string): Promise<CaptureFrame[]> {
+export async function loadCapture(id: string) {
   const db = await database();
-  return new Promise((resolve, reject) => {
-    const req = db.transaction("frames").objectStore("frames").getAll(IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]));
-    req.onerror = () => reject(req.error);
-    req.onsuccess = () => resolve(req.result as CaptureFrame[]);
+  return new Promise<{meta: CaptureMeta; frames: CaptureFrame[]; indices: number[]}>((resolve, reject) => {
+    // Read the stop marker and data in one snapshot, including the actual frame keys.
+    const tx = db.transaction(["captures", "frames"]);
+    const store = tx.objectStore("frames");
+    const range = IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER]);
+    const meta = tx.objectStore("captures").get(id);
+    const frames = store.getAll(range);
+    const keys = store.getAllKeys(range);
+    tx.onabort = () => reject(tx.error ?? new Error("Capture read aborted."));
+    tx.oncomplete = () => {
+      if (!meta.result) { reject(new Error("Capture metadata is missing.")); return; }
+      resolve({meta:meta.result as CaptureMeta,frames:frames.result as CaptureFrame[],
+        indices:keys.result.map(key => (key as [string,number])[1])});
+    };
   });
 }

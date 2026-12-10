@@ -1,18 +1,19 @@
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 type RigFixture = Window & {
   rigHello: () => void;
-  rigSample: () => void;
+  rigSample: (changes?: {skip?:number; drops?:number; faults?:number}) => void;
+  rigFeed: (line:string) => void;
   lastRigCommand?: string;
 };
 
-test("sensor-only USB handles a split hello, acknowledges zero and recovers stored captures", async ({page}) => {
+async function mockRig(page: Page) {
   await page.addInitScript(() => {
     const rig = window as unknown as RigFixture;
     let controller: ReadableStreamDefaultController<Uint8Array>;
-    let seq = 0, t = 0, reference = 0;
+    let seq = 0, t = 0, reference = 0, drops = 0, faults = 0;
     const encoder = new TextEncoder(), decoder = new TextDecoder();
     const readable = new ReadableStream<Uint8Array>({start(c) { controller = c; }});
     const feed = (s: string) => controller.enqueue(encoder.encode(s));
@@ -29,16 +30,20 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
       feed('{"type":"hello","protocol":"fdm-loadrig","protocol_');
       feed('version":2,"firmware_version":"test","device_id":"0123456789abcdef01234567","motion_enabled":false}\n');
     };
-    rig.rigSample = () => {
-      ++seq; t += 100;
+    rig.rigFeed = feed;
+    rig.rigSample = (changes = {}) => {
+      seq += 1 + (changes.skip ?? 0); t += 100;
+      drops += changes.drops ?? 0; faults += changes.faults ?? 0;
       feed(JSON.stringify({type:"sample",seq,t_ms:t,left_t_ms:t,right_t_ms:t,left_age_ms:0,right_age_ms:0,
         left_new:true,right_new:true,left_valid:true,right_valid:true,left_raw:100,right_raw:110,left_index:seq,
         right_index:seq,left_faults:0,right_faults:0,encoder_ok:true,encoder_status:32,encoder_t_ms:t,
         position_valid:reference>0,encoder_raw:7,encoder_reference:reference,encoder_delta_counts:0,stop_latched:false,
-        lower_endstop_open:false,lower_endstop_stable:true,lower_endstop_edges:1,tx_dropped:0,format_faults:0})+"\n");
+        lower_endstop_open:false,lower_endstop_stable:true,lower_endstop_edges:1,tx_dropped:drops,format_faults:faults})+"\n");
     };
   });
+}
 
+async function openRig(page: Page) {
   await page.goto("/#/flexure/rig/setup");
   await page.getByRole("button",{name:"Connect USB device"}).click();
   await expect(page.getByText("Handshaking…",{exact:true})).toBeVisible();
@@ -47,6 +52,11 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
   await page.evaluate(() => (window as unknown as RigFixture).rigSample());
   await expect(page.getByText("Magnet valid",{exact:true})).toBeVisible();
   await expect(page.getByText("Closed: clear",{exact:true})).toBeVisible();
+}
+
+test("sensor-only USB handles a split hello, acknowledges zero and recovers stored captures", async ({page}) => {
+  await mockRig(page);
+  await openRig(page);
   await expect(page.getByRole("button",{name:/Jog|Arm driver/})).toHaveCount(0);
   await page.getByRole("button",{name:"Zero relative encoder"}).click();
   await page.waitForFunction(() => (window as unknown as RigFixture).lastRigCommand === "ZERO");
@@ -72,6 +82,91 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
   expect(bundle.raw_jsonl_sha256).toMatch(/^[a-f0-9]{64}$/);
   await page.reload();
   await expect(saved).toBeEnabled();
+});
+
+async function downloadCapture(page: Page) {
+  const wait = page.waitForEvent("download");
+  await page.getByRole("button",{name:"Download capture bundle"}).click();
+  return JSON.parse(await readFile((await (await wait).path())!, "utf8"));
+}
+
+test("operator stop cannot mark a capture complete after an earlier storage batch aborts", async ({page}) => {
+  await mockRig(page);
+  await page.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    let failed = false;
+    IDBObjectStore.prototype.put = function(value, key) {
+      const request = put.call(this, value, key);
+      if (!failed && this.name === "frames" && Array.isArray(key) && key[1] === 32) {
+        failed = true;
+        const tx = this.transaction;
+        const original = tx.onabort;
+        tx.onabort = event => window.setTimeout(() => original?.call(tx,event), 750);
+        queueMicrotask(() => tx.abort());
+      }
+      return request;
+    };
+  });
+  await openRig(page);
+  await page.getByRole("link",{name:/^Capture/}).click();
+  await page.getByRole("button",{name:"Start capture"}).click();
+  await page.evaluate(() => { for(let i=0;i<100;i++) (window as unknown as RigFixture).rigSample(); });
+  await page.getByRole("button",{name:"Stop capture"}).click();
+  await expect(page.getByRole("alert").filter({hasText:"Capture storage failed"})).toBeVisible();
+  await page.reload();
+  const bundle = await downloadCapture(page);
+  expect(bundle.status).toBe("incomplete");
+  expect(bundle.frames).toBe(100);
+  expect(bundle.frames_committed).toBe(32);
+  expect(bundle.storage_failures).toBe(1);
+});
+
+test("capture reports transport faults before export and cannot present an operator stop as complete", async ({page}) => {
+  await mockRig(page);
+  await page.goto("/#/flexure/rig/setup");
+  await expect(page.getByText("Motion commands unavailable",{exact:true})).toBeVisible();
+  await expect(page.getByText("Firmware reports sensor-only mode",{exact:true})).toHaveCount(0);
+  await expect(page.getByText("Motor disabled",{exact:true})).toHaveCount(0);
+  await openRig(page);
+  await expect(page.getByText("Firmware reports sensor-only mode",{exact:true})).toBeVisible();
+  await page.getByRole("link",{name:/^Capture/}).click();
+  await page.getByRole("button",{name:"Start capture"}).click();
+  await page.evaluate(() => {
+    const rig = window as unknown as RigFixture;
+    rig.rigSample();
+    rig.rigFeed("malformed\n");
+    rig.rigSample({skip:2,drops:1,faults:1});
+  });
+  await page.getByRole("button",{name:"Stop capture"}).click();
+  await expect(page.getByText(/2 missing sample frames.*1 malformed.*1 device transmit drop.*1 device format fault/)).toBeVisible();
+  const bundle = await downloadCapture(page);
+  expect(bundle).toMatchObject({status:"incomplete",frames_committed:3,missed:2,malformed:1,tx_drops:1,format_faults:1});
+});
+
+test("export detects a missing stored frame key in a previously completed capture", async ({page}) => {
+  await mockRig(page);
+  await openRig(page);
+  await page.getByRole("link",{name:/^Capture/}).click();
+  await page.getByRole("button",{name:"Start capture"}).click();
+  await page.evaluate(() => { for(let i=0;i<3;i++) (window as unknown as RigFixture).rigSample(); });
+  await page.getByRole("button",{name:"Stop capture"}).click();
+  await expect(page.getByRole("button",{name:"Download capture bundle"})).toBeEnabled();
+  const id = await page.getByLabel("Saved capture").inputValue();
+  await page.evaluate(id => new Promise<void>((resolve,reject) => {
+    const open = indexedDB.open("styrkeanalyse-loadrig-captures",1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("frames","readwrite");
+      tx.objectStore("frames").delete([id,1]);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), id);
+  const bundle = await downloadCapture(page);
+  expect(bundle).toMatchObject({status:"incomplete",frames:3,frames_committed:2,
+    stored_indices_contiguous:false,committed_frame_indices:[0,2]});
+  await expect(page.getByRole("alert").filter({hasText:"Stored frame indices or count disagree"})).toBeVisible();
 });
 
 test("lower endstop commissioning dry run works without USB and stops on a failed contact", async ({page}) => {

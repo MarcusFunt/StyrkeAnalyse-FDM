@@ -143,7 +143,18 @@ export type CaptureFrame = { line: string; elapsedMs: number | null; sample: Dev
 export type CaptureMeta = {
   context: CaptureContext; status: "recording" | "completed" | "incomplete";
   reason: string; frames: number; malformed: number; missed: number;
+  // Optional for captures already stored by the earlier protocol-2 browser.
+  tx_drops?: number; format_faults?: number; storage_failures?: number;
 };
+
+export function captureHasKnownLoss(meta: CaptureMeta) {
+  return Boolean(meta.missed || meta.malformed || meta.tx_drops || meta.format_faults || meta.storage_failures);
+}
+
+export function deviceLossSince(previous: DeviceSample, current: DeviceSample) {
+  return { tx_drops:(current.tx_dropped - previous.tx_dropped) >>> 0,
+    format_faults:(current.format_faults - previous.format_faults) >>> 0 };
+}
 
 function csvCell(x: unknown) { return '"' + String(x ?? "").replaceAll('"', '""') + '"'; }
 export const captureColumns = [
