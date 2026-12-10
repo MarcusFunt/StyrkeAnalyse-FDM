@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import FlexureLibrary from "./FlexureLibrary";
 import FlexureDevicePanel from "./FlexureDevicePanel";
+import { rigHref, type RigPage } from "./loadRigPages";
 import FlexureResults from "./FlexureResults";
 import FlexureSetup, { canonicalizeDraft, EvidenceReview, fieldId, GeometryReview } from "./FlexureSetup";
 import {
@@ -22,6 +23,7 @@ interface Props {
   runnerDetail: string;
   visible: boolean;
   library: boolean;
+  rig?: RigPage;
   requestedRun: string;
   attachedIds: string[];
   draftScope: string;
@@ -79,7 +81,7 @@ export default function FlexurePage(props: Props) {
   const inFlight = useRef(false);
   const visible = useRef(props.visible);
   const runOnScreen = useRef(run);
-  visible.current = props.visible;
+  visible.current = props.visible && !props.rig;
   runOnScreen.current = run;
 
   useEffect(() => {
@@ -115,10 +117,10 @@ export default function FlexurePage(props: Props) {
   }, [props.requestedRun, props.visible, openSequence]);
 
   useEffect(() => {
-    if (!focusResult || !props.visible || props.library || !run) return;
+    if (!focusResult || !props.visible || props.library || props.rig || !run) return;
     showResult();
     setFocusResult(false);
-  }, [props.visible, props.library, focusResult, run]);
+  }, [props.visible, props.library, props.rig, focusResult, run]);
 
   function invalidateDraft() {
     setInputs(undefined);
@@ -245,11 +247,13 @@ export default function FlexurePage(props: Props) {
 
   return <div className="flex-workbench">
     <div className="flex-actions flex-workbench-nav" aria-label="Bending workflow">
-      <button className="button button-secondary" aria-pressed={!props.library} onClick={props.openEditor}>New or current test</button>
+      <button className="button button-secondary" aria-pressed={!props.library && !props.rig} onClick={props.openEditor}>New or current test</button>
       <button className="button button-secondary" aria-pressed={props.library} onClick={props.openLibrary}>Open a saved run</button>
-      {run && !props.library && <button className="button button-secondary" onClick={showResult}>View result</button>}
+      <a className="button button-secondary" href={rigHref("setup")} aria-current={props.rig ? "location" : undefined}>Black Pill live device</a>
+      {run && !props.library && !props.rig && <button className="button button-secondary" onClick={showResult}>View result</button>}
     </div>
-    {!props.library && <FlexureDevicePanel download={props.download} />}
+    {props.rig && props.visible && <FlexureDevicePanel download={props.download} page={props.rig} />}
+    <div hidden={Boolean(props.rig)}>
     {!props.apiReady && <p className="flex-notice">{props.runnerDetail}</p>}
     {progress && <p role="status" className="flex-progress">{progressLabels[progress]} {jobId && <small>Attempt {jobId}</small>}</p>}
     {error && <div role="alert" className="flex-notice flex-validation"><strong>{error}</strong>
@@ -331,6 +335,7 @@ export default function FlexurePage(props: Props) {
       </form>
     </section>
     {run && !props.library && <FlexureResults key={run.id} run={run} previous={stale}
-      attached={props.attachedIds.includes(run.id)} attach={() => props.onAttach(run.id)} download={props.download} visible={props.visible} />}
+      attached={props.attachedIds.includes(run.id)} attach={() => props.onAttach(run.id)} download={props.download} visible={props.visible && !props.rig} />}
+    </div>
   </div>;
 }

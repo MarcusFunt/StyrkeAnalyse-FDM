@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
@@ -38,7 +39,7 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
     };
   });
 
-  await page.goto("/#/flexure");
+  await page.goto("/#/flexure/rig/setup");
   await page.getByRole("button",{name:"Connect USB device"}).click();
   await expect(page.getByText("Handshaking…",{exact:true})).toBeVisible();
   await page.evaluate(() => (window as unknown as RigFixture).rigHello());
@@ -51,9 +52,14 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
   await page.waitForFunction(() => (window as unknown as RigFixture).lastRigCommand === "ZERO");
   await page.evaluate(() => (window as unknown as RigFixture).rigSample());
   await expect(page.getByText("Encoder reference accepted by the Black Pill.",{exact:true})).toBeVisible();
+  const nav = page.getByRole("navigation",{name:"Black Pill rig pages"});
+  await nav.getByRole("link",{name:/Capture/}).click();
   await page.getByRole("button",{name:"Start capture"}).click();
+  await nav.getByRole("link",{name:/Setup/}).click();
+  await expect(page.getByRole("status").filter({hasText:"Recording"})).toBeVisible();
   await page.evaluate(() => { for(let i=0;i<5;i++) (window as unknown as RigFixture).rigSample(); });
   await page.getByRole("button",{name:"Stop capture"}).click();
+  await nav.getByRole("link",{name:/Capture/}).click();
   const saved = page.getByRole("button",{name:"Download capture bundle"});
   const download = page.waitForEvent("download");
   await saved.click();
@@ -70,8 +76,7 @@ test("sensor-only USB handles a split hello, acknowledges zero and recovers stor
 
 test("lower endstop commissioning dry run works without USB and stops on a failed contact", async ({page}) => {
   test.setTimeout(60_000);
-  await page.goto("/#/flexure");
-  await page.getByText("Homing and contact dry run",{exact:true}).click();
+  await page.goto("/#/flexure/rig/homing");
   await page.getByLabel("Simulated insertion clearance (mm)").fill("9");
   const start = page.getByRole("button",{name:"Run simulated startup and unloaded home"});
   const contact = page.getByRole("button",{name:"Simulate specimen insertion and verify contact"});
@@ -86,4 +91,39 @@ test("lower endstop commissioning dry run works without USB and stops on a faile
   await expect(contact).toBeEnabled({timeout:10000});
   await contact.click();
   await expect(page.getByRole("alert").filter({hasText:"No verified contact within the creep travel limit."})).toBeVisible({timeout:10000});
+});
+
+test("rig pages are deep-linkable, separate from analysis, and fit a phone", async ({page}) => {
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/#/flexure");
+  await expect(page.getByRole("heading",{name:"Analyze a three-point bending test"})).toBeVisible();
+  await page.getByRole("link",{name:"Black Pill live device"}).click({timeout:3000});
+  await expect(page.getByRole("heading",{name:"Connect and check sensors"})).toBeVisible();
+  await page.locator(".loadrig-panel").screenshot({path:test.info().outputPath("rig-setup-mobile.png")});
+  await expect(page.getByRole("heading",{name:"Analyze a three-point bending test"})).toBeHidden();
+  const nav = page.getByRole("navigation",{name:"Black Pill rig pages"});
+  await nav.getByRole("link",{name:/Calibrate/}).click();
+  await expect(page).toHaveURL(/#\/flexure\/rig\/calibrate$/);
+  await expect(page.getByLabel("Known mass (kg)")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Start capture"})).toBeHidden();
+  await page.reload();
+  await expect(nav.getByRole("link",{name:/Calibrate/})).toHaveAttribute("aria-current","page");
+  await page.setViewportSize({width:1280,height:900});
+  await page.locator(".loadrig-panel").screenshot({path:test.info().outputPath("rig-calibration-desktop.png")});
+  await page.setViewportSize({width:390,height:844});
+  await nav.getByRole("link",{name:/Capture/}).click();
+  await expect(page.getByLabel("Known mass (kg)")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.goBack();
+  await expect(page.getByLabel("Known mass (kg)")).toBeVisible();
+});
+
+test("every rig page passes serious accessibility checks", async ({page}) => {
+  for (const section of ["setup", "calibrate", "homing", "capture"]) {
+    await page.goto("/#/flexure/rig/" + section);
+    await expect(page.getByRole("navigation",{name:"Black Pill rig pages"})).toBeVisible();
+    const audit = await new AxeBuilder({page}).include(".loadrig-panel").analyze();
+    expect(audit.violations.filter(issue => issue.impact === "serious" || issue.impact === "critical")
+      .map(issue => ({id:issue.id, nodes:issue.nodes.map(node=>node.target)})), section).toEqual([]);
+  }
 });

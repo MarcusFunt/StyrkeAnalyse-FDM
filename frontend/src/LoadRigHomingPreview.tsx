@@ -32,7 +32,7 @@ export default function LoadRigHomingPreview() {
     },60);
     return ()=>window.clearInterval(timer);
   },[running,scenario]);
-  return <details className="loadrig-details loadrig-homing-preview"><summary>Homing and contact dry run</summary>
+  return <div className="loadrig-homing-preview">
     <p className="loadrig-warning">Simulation only. This preview sends nothing to the Black Pill, even if USB is connected. Values are virtual, not machine limits or experiment data.</p>
     <div className="loadrig-control-grid">
       <label className="loadrig-field">Simulated insertion clearance (mm) <input type="number" min="3" max="15" step="0.5" value={clearance}
@@ -56,5 +56,5 @@ export default function LoadRigHomingPreview() {
         {model.force ? ` · reactions ${model.force[0].toFixed(2)} / ${model.force[1].toFixed(2)} N` : ""}</p>
       <ol aria-label="Dry-run stage history">{model.log.map((entry,i)=><li key={i}>{entry}</li>)}</ol>
     </>}
-  </details>;
+  </div>;
 }

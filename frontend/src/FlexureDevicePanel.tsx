@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import "./flexure-device.css";
+import { rigHref, rigPages, type RigPage } from "./loadRigPages";
 import LoadRigHomingPreview from "./LoadRigHomingPreview";
 import {
   ADC_STALE_MS, CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, ENCODER_STALE_MS,
@@ -28,7 +29,7 @@ const z = () => ({ left: null, right: null } as Record<Channel, number | null>);
 const zz = () => ({ left: null, right: null } as Record<Channel, Summary | null>);
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 
-export default function FlexureDevicePanel({download}: Props) {
+export default function FlexureDevicePanel({download, page}: Props & {page: RigPage}) {
   const [profile, setProfile] = useState(emptyProfile);
   const [device, setDevice] = useState<ReturnType<typeof parseHello>>(null);
   const [state, setState] = useState("Disconnected");
@@ -397,16 +398,38 @@ export default function FlexureDevicePanel({download}: Props) {
   const travel = fresh && latest?.position_valid && encoderAge <= ENCODER_STALE_MS && scale !== null
     ? latest.encoder_delta_counts * scale * profile.sign / COUNTS_PER_REVOLUTION : null;
   const locked = busy || recording;
+  const currentPage = rigPages.find(entry => entry.id === page)!;
+  const pageHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { pageHeading.current?.focus({preventScroll:true}); }, [page]);
   return <section className="panel loadrig-panel" aria-labelledby="loadrig-heading">
-    <div className="loadrig-heading">
-      <div><p className="loadrig-kicker">USB SENSOR ACQUISITION</p><h2 id="loadrig-heading">Black Pill live device</h2>
-      <p>Sensor-only firmware. The TMC2209 cannot be enabled by this application. Keep motor power disconnected.</p></div>
-      <span className={fresh ? "loadrig-status connected" : "loadrig-status"} role="status">{state}</span>
+    <header className="loadrig-heading">
+      <div><p className="loadrig-kicker">THREE-POINT BENDING / USB RIG</p><h2 id="loadrig-heading">Black Pill live device</h2>
+      <p>Monitor the rig, check calibration and save raw sensor data.</p></div>
+      <div className="loadrig-status-group">
+        <span className={fresh ? "loadrig-status connected" : "loadrig-status"} role="status">{state}</span>
+        <span className="loadrig-status loadrig-disabled">Motor disabled</span>
+      </div>
+    </header>
+    <nav className="loadrig-nav" aria-label="Black Pill rig pages">
+      {rigPages.map((entry, index) => <a key={entry.id} href={rigHref(entry.id)} aria-current={page === entry.id ? "page" : undefined}>
+        <span aria-hidden="true">0{index + 1}</span>{entry.title}
+      </a>)}
+    </nav>
+    <div className="loadrig-page-body">
+    <div className="loadrig-page-title">
+      <h3 ref={pageHeading} tabIndex={-1}>{currentPage.heading}</h3>
+      <p>{currentPage.hint}</p>
     </div>
+    {recording && page !== "capture" && <div className="loadrig-note loadrig-actions">
+      <span role="status">Recording · {frameCount.toLocaleString()} frames</span>
+      <button className="button button-danger" type="button" onClick={()=>finishCapture("Operator ended capture.",true)}>Stop capture</button>
+    </div>}
     {!secure && <p className="loadrig-warning">Open this page via localhost or HTTPS on the USB-connected PC.</p>}
     {secure && !api && <p className="loadrig-warning">Web Serial needs a supported desktop browser such as Chrome or Edge.</p>}
     {error && <p className="loadrig-error" role="alert">{error}</p>}
     {message && <p className="loadrig-note" role="status">{message}</p>}
+    {page === "setup" && <>
+    <p className="loadrig-warning">Sensor-only firmware holds the TMC2209 disabled and sends no step pulses. Keep motor power disconnected during USB setup.</p>
     <div className="loadrig-toolbar">
       <button className="button button-primary" type="button" disabled={!secure || !api || state !== "Disconnected"} onClick={() => void connect()}>Connect USB device</button>
       <button className="button button-secondary" type="button" disabled={state === "Disconnected" || state === "Choose USB port…"}
@@ -430,7 +453,6 @@ export default function FlexureDevicePanel({download}: Props) {
         <button className="button button-secondary" type="button" disabled={locked || zeroBusy || !fresh || !latest?.encoder_ok}
           onClick={() => void zeroEncoder()}>Zero relative encoder</button>
       </article>
-    </div>
     <article className="loadrig-reading" aria-label="Lower endstop input">
       <div><h3>Lower endstop · PB1</h3></div>
       <p>{!fresh || latest?.lower_endstop_open === undefined ? "No current switch reading" :
@@ -438,8 +460,11 @@ export default function FlexureDevicePanel({download}: Props) {
       latest.lower_endstop_open ? "Open: tripped or disconnected" : "Closed: clear"}</p>
       <small>Continuity indication only; it does not establish a home position or enable motion.</small>
     </article>
-    <LoadRigHomingPreview />
-    <details className="loadrig-details"><summary>Draft calibration and travel settings</summary>
+    </div>
+    </>}
+    {page === "homing" && <LoadRigHomingPreview />}
+    {page === "calibrate" && <div className="loadrig-details">
+      {!device && <p className="loadrig-warning">Connect the Black Pill on <a href={rigHref("setup")}>Setup</a> to calibrate.</p>}
       <p>Identify the fitted sensors before applying any saved calibration. Check independently known loads before using force for analysis.</p>
       <div className="loadrig-cal-grid">
         {(["left","right"] as const).map(side => <div className="loadrig-cal-card" key={side}>
@@ -466,9 +491,10 @@ export default function FlexureDevicePanel({download}: Props) {
         <label>Encoder sign <select value={profile.sign} disabled={locked || !device} onChange={e=>updateProfile({...profile,sign:e.target.value==="-1" ? -1 : 1})}>
           <option value="1">Positive</option><option value="-1">Invert</option></select></label>
       </div>
-    </details>
-    <details className="loadrig-details" open><summary>Record and recover captures</summary>
-      <p>Saved locally in this browser in small batches. Download the draft bundle before clearing browser data. It includes raw JSONL, CSV and the frozen calibration and tare.</p>
+    </div>}
+    {page === "capture" && <div className="loadrig-details">
+      {!fresh && <p className="loadrig-note">Start on <a href={rigHref("setup")}>Setup</a> to record live data. You can recover earlier captures without USB.</p>}
+      <p>Capture keeps running between rig pages. Leaving the Black Pill workspace ends it as incomplete. Download the bundle before clearing browser data; it includes raw JSONL, CSV and frozen calibration and tare.</p>
       <div className="loadrig-actions">
         {recording ? <button className="button button-danger" type="button" onClick={()=>finishCapture("Operator ended capture.",true)}>Stop capture</button>
           : <button className="button button-primary" type="button" disabled={!storageReady || !fresh || zeroBusy || busy} onClick={start}>Start capture</button>}
@@ -479,6 +505,7 @@ export default function FlexureDevicePanel({download}: Props) {
         </select></label>
         <button className="button button-secondary" type="button" disabled={!saved.some(item => item.context.id === selected) || recording} onClick={()=>void exportCapture()}>Download capture bundle</button>
       </div>
-    </details>
+    </div>}
+    </div>
   </section>;
 }

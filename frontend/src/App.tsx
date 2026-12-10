@@ -46,6 +46,7 @@ import { createFemSubmission, type FemJobStatus, type IsotropicTensileRequest } 
 import { loadFemRun, type FemRunDetailData } from "./lib/femRun";
 import { D638_PRESETS, type D638SpecimenType } from "./lib/specimenPresets";
 import FemPage from "./FemPage";
+import { parseRigPage, type RigPage } from "./loadRigPages";
 import { RUN_ID } from "./lib/flexure";
 import { parseEntryNumber } from "./lib/numberEntry";
 import { AttemptCancelled, submitRunAndWait, waitForRun, type RunnerJobEnvelope } from "./lib/runnerClient";
@@ -57,10 +58,11 @@ const FlexurePage = lazy(() => import("./FlexurePage"));
 const DataBrowser = lazy(() => import("./DataBrowser"));
 
 type Page = "overview" | "data" | "results" | "fem" | "flexure" | "catalog";
-type Route = { page: Page; library?: boolean; runId?: string };
+type Route = { page: Page; library?: boolean; runId?: string; rig?: RigPage };
 
 function readRoute(): Route {
   const [, page, section, id] = window.location.hash.split("/");
+  if (page === "flexure" && section === "rig") return { page, rig: parseRigPage(id) };
   if (page === "flexure") return { page, library: section === "library", runId: section === "run" && RUN_ID.test(id ?? "") ? id : undefined };
   return { page: page === "data" || page === "results" || page === "fem" || page === "catalog" ? page : "overview" };
 }
@@ -1333,7 +1335,7 @@ export default function App() {
 
           {hasOpenedFlexure && <div hidden={page !== "flexure"}>
             <Suspense fallback={<p role="status">Loading bending workspace…</p>}>
-              <FlexurePage key={draftScope} visible={page === "flexure"} library={Boolean(route.library)}
+              <FlexurePage key={draftScope} visible={page === "flexure"} library={Boolean(route.library)} rig={route.rig}
                 requestedRun={route.runId ?? ""} draftScope={draftScope} attachedIds={attachedFlexure}
                 apiReady={readiness.status("flexural") === "ready"} runnerDetail={readiness.detail("flexural")}
                 trendApiReady={readiness.status("flexure-trends") === "ready"}
