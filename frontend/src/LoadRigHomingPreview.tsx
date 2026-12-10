@@ -6,7 +6,7 @@ const scenarios: Record<Scenario,string> = {
   normal:"Normal workflow", "open-at-start":"Endstop already open", "never-hits":"Endstop never trips",
   "never-releases":"Endstop never releases", "no-specimen":"No specimen/contact", "bad-calibration":"Failed reference load",
   "missing-load":"Stale load cell", overload:"Force overshoot", "wrong-direction":"Wrong travel direction",
-  "encoder-lost":"Position lost", "unbalanced-contact":"Unbalanced contact",
+  "encoder-lost":"Position lost", "missed-step":"Missed motor step", "encoder-spike":"One bad shaft-angle sample", "unbalanced-contact":"Unbalanced contact",
 };
 
 export default function LoadRigHomingPreview() {

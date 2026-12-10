@@ -5,8 +5,8 @@ import LoadRigForceGraph, { FORCE_PLOT_LIMIT, FORCE_PLOT_MS, type ForcePlotFrame
 import LoadRigHomingPreview from "./LoadRigHomingPreview";
 import {
   ADC_STALE_MS, CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, ENCODER_STALE_MS,
-  HOST_STALE_MS, MAX_CAPTURE_SAMPLES, MAX_PAIR_SKEW_MS, JsonLines,
-  calibrate, captureCsv, captureHasKnownLoss, clockAdvance, currentForce, describe, deviceLossSince, emptyProfile, getProfile, isObject,
+  HOST_STALE_MS, MAX_RIG_CAPTURE_BYTES, MAX_RX_LINE, MAX_PAIR_SKEW_MS, JsonLines,
+  alignedForceTrend, alignedTrendCsv, describePeakObservability, calibrate, captureCapacity, captureFits, captureRawLineCost, strictRigCsv, captureHasKnownLoss, clockAdvance, currentForce, describe, deviceLossSince, emptyProfile, getProfile, isObject,
   parseHello, parseSample, positive, profileKey,
   type CaptureFrame, type CaptureMeta, type Channel, type DeviceSample, type PortLike, type Profile, type Props, type SerialNavigator, type Summary,
 } from "./flexureDeviceModel";
@@ -20,7 +20,7 @@ type PortSession = {
 type ActiveCapture = {
   meta: CaptureMeta; batch: CaptureFrame[]; last: DeviceSample | null;
   elapsed: number; nextSave: number; committed: number; pending: number;
-  baseline: DeviceSample; failed: boolean;
+  baseline: DeviceSample; failed: boolean; hostStarted: number; rawBytes: number;
 };
 type Average = {
   channel: Channel; readings: number[]; lastIndex: number | null;
@@ -32,7 +32,7 @@ const z = () => ({ left: null, right: null } as Record<Channel, number | null>);
 const zz = () => ({ left: null, right: null } as Record<Channel, Summary | null>);
 const errorMessage = (cause: unknown) => cause instanceof Error ? cause.message : String(cause);
 
-export default function FlexureDevicePanel({download, page}: Props & {page: RigPage}) {
+export default function FlexureDevicePanel({download, page, prepareForAnalysis}: Props & {page: RigPage; prepareForAnalysis?: (name: string, load: ()=>Promise<File>)=>Promise<void>}) {
   const [profile, setProfile] = useState(emptyProfile);
   const [device, setDevice] = useState<ReturnType<typeof parseHello>>(null);
   const [state, setState] = useState("Disconnected");
@@ -42,6 +42,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const [fresh, setFresh] = useState(false);
   const [plotFrames, setPlotFrames] = useState<ForcePlotFrame[]>([]);
   const plotBuffer = useRef<ForcePlotFrame[]>([]);
+  const plotGap = useRef(false);
   const [confirmed, setConfirmed] = useState(false);
   const [latest, setLatest] = useState<DeviceSample | null>(null);
   const [sessionZero, setSessionZero] = useState(z);
@@ -50,6 +51,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const [recording, setRecording] = useState(false);
   const [saving, setSaving] = useState(false);
   const [frameCount, setFrameCount] = useState(0);
+  const [capacity, setCapacity] = useState(0);
   const [saved, setSaved] = useState<CaptureMeta[]>([]);
   const [selected, setSelected] = useState("");
   const [storageReady, setStorageReady] = useState(false);
@@ -67,7 +69,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const api = typeof navigator === "undefined" ? undefined : (navigator as SerialNavigator).serial;
   const secure = typeof window !== "undefined" && window.isSecureContext;
 
-  function clearPlot() { plotBuffer.current = []; setPlotFrames([]); }
+  function clearPlot() { plotBuffer.current = []; plotGap.current=false; setPlotFrames([]); }
 
   function rejectAverage(reason: string) {
     const work = average.current;
@@ -117,6 +119,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
           setFinalizing(c, token);
         }
         c.meta.status = "incomplete";
+        c.meta.hostDurationMs ??= performance.now()-c.hostStarted;
         c.meta.storage_failures = 1;
         c.meta.reason = "Capture storage failed. Only the earlier committed portion is recoverable.";
         if (token === lifetime.current) {
@@ -140,6 +143,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     const c = active.current;
     if (!c) return;
     active.current = null;
+    c.meta.hostDurationMs=performance.now()-c.hostStarted;
     const token = lifetime.current;
     setFinalizing(c, notify ? token : -1);
     const hasLoss = captureHasKnownLoss(c.meta);
@@ -153,9 +157,14 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     });
   }
   function append(c: ActiveCapture, frame: CaptureFrame) {
-    c.batch.push(frame);
+    c.batch.push({...frame,hostElapsedMs:performance.now()-c.hostStarted});
     ++c.meta.frames;
-    if (c.meta.frames >= MAX_CAPTURE_SAMPLES) { finishCapture("Capture ended at the frame limit; download the recorded portion."); return; }
+    c.rawBytes += captureRawLineCost(frame.line);
+    // Reserve room for one worst-case line, so the final received frame is
+    // kept instead of silently clipped by an export size check.
+    if (!captureFits(c.meta.frames + 1,c.rawBytes + 6*MAX_RX_LINE + 2)) {
+      finishCapture("Capture stopped at its recording limit; original frames are preserved. Treat this partial test as incomplete."); return;
+    }
     if (c.pending >= 12) { finishCapture("Storage fell behind; recording stopped rather than dropping frames."); return; }
     if (c.batch.length >= 32) void flush(c);
   }
@@ -222,13 +231,16 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     try { candidate = JSON.parse(line); } catch { /* Mark malformed below. */ }
     const c = active.current;
     if (!isObject(candidate)) {
+      plotGap.current=true;
       if (c) { ++c.meta.malformed; append(c, {line, sample:null, elapsedMs:null}); }
       return;
     }
     if (candidate.type === "hello") {
       const identity = parseHello(candidate);
       if (!identity || (session.identity && (session.identity.id !== identity.id || session.identity.firmware !== identity.firmware))) {
-        setError("Wrong firmware or device changed. Flash the matching USB sensor-only image before recording.");
+        setError(candidate.protocol === "fdm-loadrig-bench" && candidate.protocol_version === 3
+          ? "Bench motor firmware detected. This page accepts only sensor-only firmware. No motion controls are available here."
+          : "Wrong firmware or device changed. This page accepts only the matching USB sensor-only firmware.");
         void closeSession(session, "Device identity or protocol mismatch.");
         return;
       }
@@ -252,6 +264,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     }
     const sample = candidate.type === "sample" ? parseSample(candidate) : null;
     if (!sample) {
+      plotGap.current=true;
       if (c) { ++c.meta.malformed; append(c, {line, sample:null, elapsedMs:null}); }
       return;
     }
@@ -274,7 +287,8 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     const tail = buffer.at(-1);
     const hostGap = Boolean(tail && now - session.receivedAt > HOST_STALE_MS);
     const elapsedMs = tail ? tail.elapsedMs + (plotAdvance ? plotAdvance.millis : 0) : 0;
-    buffer.push({elapsedMs, sample, breakBefore:hostGap || Boolean(plotAdvance && plotAdvance.missed)});
+    buffer.push({elapsedMs, sample, breakBefore:hostGap || plotGap.current || Boolean(plotAdvance && plotAdvance.missed)});
+    plotGap.current=false;
     while (buffer[0].elapsedMs < elapsedMs-FORCE_PLOT_MS || buffer.length > FORCE_PLOT_LIMIT) buffer.shift();
     session.last = sample;
     session.receivedAt = now;
@@ -286,6 +300,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       setFresh(true);
       setState("Connected");
       setFrameCount(active.current?.meta.frames ?? 0);
+      if (active.current) setCapacity(captureCapacity(active.current.meta.frames,active.current.rawBytes));
     }
     const current = active.current;
     if (current) {
@@ -350,6 +365,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
           const item = await reader.read();
           if (item.done || session.closed) break;
           const {lines, dropped} = parser.push(decoder.decode(item.value, {stream:true}));
+          if (dropped) plotGap.current=true;
           if (active.current) active.current.meta.malformed += dropped;
           for (const line of lines) {
             if (session.closed) break;
@@ -427,56 +443,83 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     const id = crypto.randomUUID();
     const snapshot = structuredClone(profile);
     if (!confirmed) snapshot.calibrations = {left:null, right:null};
+    if (new TextEncoder().encode(JSON.stringify(snapshot)).length > 128*1024) {
+      setError("The capture profile exceeds 128 KiB. Shorten its labels or settings before recording."); return;
+    }
     const c: ActiveCapture = {
       meta: {context:{id, deviceId:device.id, firmware:device.firmware, startedAt:new Date().toISOString(),
         profile:snapshot, zero:{left:sessionZero.left ?? snapshot.calibrations.left?.zero.mean ?? null,
         right:sessionZero.right ?? snapshot.calibrations.right?.zero.mean ?? null}, pairSkewMs:MAX_PAIR_SKEW_MS},
         status:"recording", reason:"If recovered without a stop marker, treat this capture as incomplete.", frames:0, malformed:0, missed:0, tx_drops:0, format_faults:0, storage_failures:0},
-      batch:[], last:null, elapsed:0, nextSave:0, committed:0, pending:0, baseline, failed:false,
+      batch:[], last:null, elapsed:0, nextSave:0, committed:0, pending:0, baseline, failed:false, hostStarted:performance.now(), rawBytes:0,
     };
     active.current = c;
-    setError(""); setMessage(""); setFrameCount(0); setSelected(id); setRecording(true);
+    setError(""); setMessage(""); setFrameCount(0); setCapacity(0); setSelected(id); setRecording(true);
     void flush(c);
   }
-  async function exportCapture() {
-    if (!saved.some(v => v.context.id === selected) || active.current || finalizing.current) return;
+  async function assembleCapture(action: "bundle" | "csv"): Promise<string> {
+    if (!saved.some(v => v.context.id === selected) || active.current || finalizing.current) throw Error("The selected capture is not available.");
+    const {meta, frames, indices} = await loadCapture(selected);
+    const contiguous = indices.every((index, i) => index === i);
+    const storageIntact = contiguous && meta.frames === frames.length;
+    let previous: DeviceSample | null = null;
+    let tx_drops = 0, format_faults = 0;
+    for (const {sample} of frames) {
+      if (!sample) continue;
+      if (previous && clockAdvance(previous, sample)) {
+        const loss = deviceLossSince(previous, sample);
+        tx_drops += loss.tx_drops;
+        format_faults += loss.format_faults;
+      }
+      previous = sample;
+    }
+    const result = {...meta};
+    if (meta.tx_drops !== undefined || tx_drops) result.tx_drops = Math.max(meta.tx_drops ?? 0,tx_drops);
+    if (meta.format_faults !== undefined || format_faults) result.format_faults = Math.max(meta.format_faults ?? 0,format_faults);
+    const lostSummary = [result.missed,result.malformed,result.tx_drops,result.format_faults,result.storage_failures]
+      .some(value => value === undefined);
+    if (action === "csv") {
+      return strictRigCsv(frames,meta.context);
+    }
+    if (!storageIntact) {
+      result.status = "incomplete";
+      if (!result.storage_failures) result.reason = "Stored frame indices or count disagree with the capture record.";
+    } else if (result.status === "recording" || lostSummary || captureHasKnownLoss(result) || !previous) {
+      if (result.status === "completed") result.reason = lostSummary ? "Older capture: some loss counters were not recorded." : "Stored capture has known data loss or no sample.";
+      result.status = "incomplete";
+    }
+    if (!storageIntact || result.status !== meta.status) {
+      setError(result.reason);
+      setSaved(items => items.map(item => item.context.id === result.context.id ? result : item));
+    }
+    const raw = frames.map(v => v.line).join("\n") + (frames.length ? "\n" : "");
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)))]
+      .map(n => n.toString(16).padStart(2, "0")).join("");
+    // Do not align a storage-damaged or known-loss capture. Keep the
+    // measured rows and their explicit evidence status available.
+    const trend = storageIntact && !captureHasKnownLoss(result) && result.status==="completed"
+      ? alignedForceTrend(frames,meta.context.profile.calibrations,meta.context.zero).points : [];
+    const bundle = {schema_version:lostSummary ? 2 : 3, experimental_status:"draft_raw_capture", ...result,
+      force_peak_observability:describePeakObservability(frames,meta.context,meta.hostDurationMs),
+      ...(trend.length ? {aligned_force_trend_csv:alignedTrendCsv(trend)} : {}),
+      frames_committed:frames.length, stored_indices_contiguous:contiguous,
+      ...(!contiguous ? {committed_frame_indices:indices} : {}),
+      raw_jsonl_sha256:hash, raw_jsonl:raw};
+    return JSON.stringify(bundle);
+  }
+  async function exportCapture(action: "bundle" | "prepare" | "csv" = "bundle") {
+    const filename = `loadrig-${selected}.json`;
     try {
-      const {meta, frames, indices} = await loadCapture(selected);
-      const contiguous = indices.every((index, i) => index === i);
-      const storageIntact = contiguous && meta.frames === frames.length;
-      let previous: DeviceSample | null = null;
-      let tx_drops = 0, format_faults = 0;
-      for (const {sample} of frames) {
-        if (!sample) continue;
-        if (previous && clockAdvance(previous, sample)) {
-          const loss = deviceLossSince(previous, sample);
-          tx_drops += loss.tx_drops;
-          format_faults += loss.format_faults;
-        }
-        previous = sample;
-      }
-      const result = {...meta, tx_drops:Math.max(meta.tx_drops ?? 0, tx_drops),
-        format_faults:Math.max(meta.format_faults ?? 0, format_faults)};
-      if (!storageIntact) {
-        result.status = "incomplete";
-        if (!result.storage_failures) result.reason = "Stored frame indices or count disagree with the capture record.";
-      } else if (result.status === "recording" || captureHasKnownLoss(result) || !previous) {
-        if (result.status === "completed") result.reason = "Stored capture has known data loss or no sample.";
-        result.status = "incomplete";
-      }
-      if (!storageIntact || result.status !== meta.status) {
-        setError(result.reason);
-        setSaved(items => items.map(item => item.context.id === result.context.id ? result : item));
-      }
-      const raw = frames.map(v => v.line).join("\n") + (frames.length ? "\n" : "");
-      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)))]
-        .map(n => n.toString(16).padStart(2, "0")).join("");
-      const bundle = {schema_version:2, experimental_status:"draft_raw_capture", ...result,
-        frames_committed:frames.length, stored_indices_contiguous:contiguous,
-        ...(!contiguous ? {committed_frame_indices:indices} : {}),
-        raw_jsonl_sha256:hash, raw_jsonl:raw, csv:captureCsv(frames, meta.context)};
-      download(`loadrig-${selected}.json`, JSON.stringify(bundle, null, 2), "application/json");
-    } catch (cause) { setError(`Export failed: ${errorMessage(cause)}`); }
+      if (action === "prepare" && prepareForAnalysis) {
+        await prepareForAnalysis(filename,async ()=>{
+          const file = new File([await assembleCapture("bundle")],filename,{type:"application/json"});
+          if (file.size > MAX_RIG_CAPTURE_BYTES) throw Error("This older capture exceeds 40 MiB; download the original for archival use.");
+          return file;
+        });
+      } else if (action === "csv") {
+        download(`loadrig-${selected}-strict.csv`,await assembleCapture("csv"),"text/csv");
+      } else download(filename,await assembleCapture("bundle"),"application/json");
+    } catch (cause) { setError(`${action === "prepare" ? "Capture preparation" : "Export"} failed: ${errorMessage(cause)}`); }
   }
   const encoderAge = latest ? (latest.t_ms - latest.encoder_t_ms) >>> 0 : Infinity;
   const scale = positive(profile.mmPerEncoderRev);
@@ -620,16 +663,20 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     </div>}
     {page === "capture" && <div className="loadrig-details">
       {!fresh && <p className="loadrig-note">Start on <a href={rigHref("setup")}>Setup</a> to record live data. You can recover earlier captures without USB.</p>}
-      <p>Capture keeps running between rig pages. Leaving the Black Pill workspace ends it as incomplete. Download the bundle before clearing browser data; it includes raw JSONL, CSV and frozen calibration and tare.</p>
+      <p>Capture keeps running between rig pages. Leaving the Black Pill workspace ends it as incomplete. Download the bundle before clearing browser data. The strict CSV leaves unpaired force cells blank. The bundle preserves native JSONL without duplicating it in the CSV; aligned trend is not fracture-peak evidence.</p>
+      <p className="loadrig-note">For analysis, use “Prepare capture for analysis” or import the capture bundle JSON in Three-point bending. The strict CSV is for inspection; it does not carry the capture integrity evidence and cannot be analyzed on its own.</p>
       <div className="loadrig-actions">
         {recording ? <button className="button button-danger" type="button" onClick={()=>finishCapture("Operator ended capture.",true)}>Stop capture</button>
           : <button className="button button-primary" type="button" disabled={!storageReady || !fresh || zeroBusy || busy || saving} onClick={start}>Start capture</button>}
-        {recording && <span>{frameCount.toLocaleString()} frames during this capture</span>}
+        {recording && <span>{frameCount.toLocaleString()} frames · {Math.min(100,Math.floor(capacity*100))}% of capture limit</span>}
+        {recording && capacity >= 0.8 && <span className="loadrig-warning" role="status">Approaching the capture limit. At the limit the recording will stop and be marked incomplete.</span>}
         <label>Saved capture <select value={selected} disabled={!saved.length || recording || saving} onChange={e=>setSelected(e.target.value)}>
           {!saved.length && <option value="">None</option>}
           {saved.map(item=><option value={item.context.id} key={item.context.id}>{item.context.startedAt} · {item.status==="recording" ? "incomplete or active elsewhere" : captureHasKnownLoss(item) ? "incomplete" : item.status}</option>)}
         </select></label>
         <button className="button button-secondary" type="button" disabled={!selectedCapture || recording || saving} onClick={()=>void exportCapture()}>Download capture bundle</button>
+        <button className="button button-secondary" type="button" disabled={!selectedCapture || recording || saving} onClick={()=>void exportCapture("csv")}>Download strict data CSV</button>
+        {prepareForAnalysis && <button className="button button-secondary" type="button" disabled={!selectedCapture || recording || saving} onClick={()=>void exportCapture("prepare")}>Prepare capture for analysis</button>}
       </div>
       {forceGraph}
       {selectedCapture && !recording && !saving && <p className={captureHasKnownLoss(selectedCapture) ? "loadrig-warning" : "loadrig-note"}>

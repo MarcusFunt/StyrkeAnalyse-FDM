@@ -1,7 +1,20 @@
 export const GRAVITY_M_S2 = 9.80665;
 export const COUNTS_PER_REVOLUTION = 4096;
 export const CALIBRATION_SAMPLES = 10;
-export const MAX_CAPTURE_SAMPLES = 50000;
+export const MAX_CAPTURE_SAMPLES = 50_000;
+// Raw JSONL as UTF-8 once JSON-escaped. Bundle capacity reserves space for
+// metadata, aligned diagnostic CSV and recovered frame indices.
+export const MAX_CAPTURE_RAW_BYTES = 31 * 1024 * 1024;
+export const MAX_RIG_CAPTURE_BYTES = 40 * 1024 * 1024;
+export const MAX_RIG_TRACE_BYTES = 6 * 1024 * 1024;
+const captureEncoder = new TextEncoder();
+export const captureRawLineCost = (line: string) => captureEncoder.encode(JSON.stringify(line)).byteLength;
+export function captureCapacity(frames: number, rawBytes: number) {
+  return Math.max(frames / MAX_CAPTURE_SAMPLES, rawBytes / MAX_CAPTURE_RAW_BYTES);
+}
+export function captureFits(frames: number, rawBytes: number) {
+  return frames <= MAX_CAPTURE_SAMPLES && rawBytes <= MAX_CAPTURE_RAW_BYTES;
+}
 export const HOST_STALE_MS = 500;
 export const ADC_STALE_MS = 350;
 export const ENCODER_STALE_MS = 100;
@@ -150,12 +163,12 @@ export interface CaptureContext {
   id: string; deviceId: string; firmware: string; startedAt: string;
   profile: Profile; zero: Record<Channel, number | null>; pairSkewMs: number;
 }
-export type CaptureFrame = { line: string; elapsedMs: number | null; sample: DeviceSample | null };
+export type CaptureFrame = { line: string; elapsedMs: number | null; sample: DeviceSample | null; hostElapsedMs?: number };
 export type CaptureMeta = {
   context: CaptureContext; status: "recording" | "completed" | "incomplete";
   reason: string; frames: number; malformed: number; missed: number;
   // Optional for captures already stored by the earlier protocol-2 browser.
-  tx_drops?: number; format_faults?: number; storage_failures?: number;
+  tx_drops?: number; format_faults?: number; storage_failures?: number; hostDurationMs?: number;
 };
 
 export function captureHasKnownLoss(meta: CaptureMeta) {
@@ -190,4 +203,130 @@ export function captureCsv(rows: CaptureFrame[], c: CaptureContext) {
       s.encoder_delta_counts,travel,s.lower_endstop_open,s.lower_endstop_stable,s.lower_endstop_edges,s.left_index,s.right_index,s.tx_dropped,s.format_faults,row.line].map(csvCell).join(","));
   }
   return output.join("\r\n") + "\r\n";
+}
+
+// Keep each sample in acquisition order, including ties on the millisecond
+// clock. raw_frame_index is zero-based in the retained JSONL (not CSV row).
+export const strictRigColumns = ["time_s","device_time_ms","sequence","raw_frame_index","force_total_n_estimate"];
+export function strictRigCsv(rows: readonly CaptureFrame[], c: CaptureContext) {
+  const output = [strictRigColumns.map(csvCell).join(",")];
+  rows.forEach((row, i) => {
+    if (!row.sample || row.elapsedMs === null) return;
+    const {total} = pairedForces(row.sample,c.profile.calibrations,c.zero,c.pairSkewMs);
+    output.push([row.elapsedMs/1000,row.sample.t_ms,row.sample.seq,i,total].map(csvCell).join(","));
+  });
+  return output.join("\r\n") + "\r\n";
+}
+
+// A bounded, delayed display estimate, not a reconstruction of missed peaks.
+// The raw/strict-pair CSV is never changed by this analysis.
+const TREND_MAX_RIGHT_BRACKET_MS = 125;
+type AlignmentFrame = {sample:DeviceSample|null; elapsedMs:number|null; breakBefore?:boolean; line?:string};
+type ForceKnot = {t:number; force:number; index:number};
+export type AlignedForce = {
+  elapsedMs:number; forceN:number; rightBracketMs:number; segment:number;
+  leftIndex:number; rightBeforeIndex:number; rightAfterIndex:number;
+};
+export function alignedForceTrend(
+  frames: readonly AlignmentFrame[], calibrations: Profile["calibrations"], zero: Record<Channel,number|null>,
+) {
+  const points: AlignedForce[] = [];
+  let left:ForceKnot[] = [], right:ForceKnot[] = [];
+  let prior:DeviceSample|null = null;
+  let segment=0;
+  let lastTime:number|null = null;
+
+  function flush() {
+    let j=0;
+    for (const l of left) {
+      while (j+1<right.length && right[j+1].t<l.t) ++j;
+      const a=right[j], b=right[j+1];
+      if (!a || !b || a.t>l.t || b.t<l.t || ((b.index-a.index)>>>0)!==1) continue;
+      const dt=b.t-a.t;
+      if (dt<=0 || dt>TREND_MAX_RIGHT_BRACKET_MS) continue;
+      const forceN=l.force + a.force + (b.force-a.force)*(l.t-a.t)/dt;
+      if (Number.isFinite(forceN)) points.push({elapsedMs:l.t,forceN,rightBracketMs:dt,segment,
+        leftIndex:l.index,rightBeforeIndex:a.index,rightAfterIndex:b.index});
+    }
+    left=[]; right=[];
+  }
+  function cut(){ flush(); ++segment; prior=null; lastTime=null; }
+
+  for (const frame of frames) {
+    const s=frame.sample, t=frame.elapsedMs;
+    if (!s || t===null) {
+      // The firmware repeats the valid identity hello during healthy capture.
+      try {
+        const candidate:unknown=frame.line && JSON.parse(frame.line);
+        if (!frame.breakBefore && isObject(candidate) && candidate.type==="hello" && parseHello(candidate)) continue;
+      } catch { /* malformed input breaks the bracket */ }
+      cut(); continue;
+    }
+    const l=currentForce(s,"left",calibrations.left,zero.left);
+    const r=currentForce(s,"right",calibrations.right,zero.right);
+    if (l===null || r===null) { cut(); continue; }
+    if (frame.breakBefore || (prior && (
+      clockAdvance(prior,s)?.missed!==0 ||
+      s.left_faults!==prior.left_faults || s.right_faults!==prior.right_faults ||
+      s.tx_dropped!==prior.tx_dropped || s.format_faults!==prior.format_faults ||
+      ((s.left_index-prior.left_index)>>>0)>1 || ((s.right_index-prior.right_index)>>>0)>1
+    ))) cut();
+    if (s.left_new && left.at(-1)?.index!==s.left_index)
+      left.push({t:t-s.left_age_ms,force:l,index:s.left_index});
+    if (s.right_new && right.at(-1)?.index!==s.right_index)
+      right.push({t:t-s.right_age_ms,force:r,index:s.right_index});
+    prior=s; lastTime=t;
+  }
+  flush();
+  const end=points.at(-1);
+  const latest=end && lastTime!==null && end.segment===segment && lastTime-end.elapsedMs<=TREND_MAX_RIGHT_BRACKET_MS
+    ? end : null;
+  return {points,latest};
+}
+
+export function alignedTrendCsv(points: readonly AlignedForce[]) {
+  return ["time_s,force_aligned_trend_n,right_bracket_ms,segment,left_index,right_before_index,right_after_index",
+    ...points.map(p=>[p.elapsedMs/1000,p.forceN,p.rightBracketMs,p.segment,p.leftIndex,p.rightBeforeIndex,p.rightAfterIndex].join(",")),
+  ].join("\r\n")+"\r\n";
+}
+
+function pairingWindow(start: number, end: number, pairs: readonly number[]) {
+  const first = pairs[0], last = pairs.at(-1);
+  const leading = first === undefined ? null : first - start;
+  const trailing = last === undefined ? null : end - last;
+  let between: number | null = null;
+  for (let i=1;i<pairs.length;i++) between = Math.max(between ?? 0, pairs[i]-pairs[i-1]);
+  return {leading,trailing,between,longest:leading === null || trailing === null
+    ? end-start : Math.max(leading,trailing,between ?? 0)};
+}
+
+export function describePeakObservability(rows: readonly CaptureFrame[], c: CaptureContext, durationMs?: number) {
+  let firstSample: number | null=null, lastSample: number | null=null;
+  let observed_paired_max_n: number | null=null, eligible_frames=0;
+  const devicePairs: number[] = [], receiptPairs: number[] = [];
+  for (const {sample,elapsedMs,hostElapsedMs} of rows) {
+    if (!sample || elapsedMs===null || !Number.isFinite(elapsedMs)) continue;
+    firstSample=Math.min(firstSample ?? elapsedMs,elapsedMs);
+    lastSample=Math.max(lastSample ?? elapsedMs,elapsedMs);
+    if (sample.left_new || sample.right_new) ++eligible_frames;
+    const {total}=pairedForces(sample,c.profile.calibrations,c.zero,c.pairSkewMs);
+    if (total===null) continue;
+    devicePairs.push(elapsedMs);
+    if (hostElapsedMs !== undefined) receiptPairs.push(hostElapsedMs);
+    observed_paired_max_n=observed_paired_max_n===null ? total : Math.max(observed_paired_max_n,total);
+  }
+  const device = firstSample===null || lastSample===null ? null
+    : pairingWindow(firstSample,lastSample,devicePairs.sort((a,b)=>a-b));
+  const hostDuration = durationMs!==undefined && Number.isFinite(durationMs) && durationMs>=0 ? durationMs : null;
+  const host = hostDuration!==null && receiptPairs.length===devicePairs.length &&
+    receiptPairs.every(t=>Number.isFinite(t) && t>=0 && t<=hostDuration)
+    ? pairingWindow(0,hostDuration,receiptPairs.sort((a,b)=>a-b)) : null;
+  return {peak_verified:false, eligible_frames, paired_samples:devicePairs.length, observed_paired_max_n,
+    sample_span_ms:firstSample!==null && lastSample!==null ? lastSample-firstSample : null,
+    max_paired_interval_ms:device?.between ?? null,
+    leading_unpaired_ms:device?.leading ?? null, trailing_unpaired_ms:device?.trailing ?? null,
+    max_uncovered_interval_ms:device?.longest ?? null,
+    host_recording_duration_ms:hostDuration, host_time_to_first_pair_ms:host?.leading ?? null,
+    host_time_after_last_pair_ms:host?.trailing ?? null, host_max_uncovered_interval_ms:host?.longest ?? null,
+    note:"Sample span uses the device clock; recording edges use browser receipt time (not sensor time). Even short gaps or skew can hide the true peak."};
 }

@@ -95,3 +95,87 @@ test("catalogue never displays another run's detail and restores keyboard focus"
   await expect(page.getByRole("tab", { name: "Attempts" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Attempts" })).toBeFocused();
 });
+
+test("orientation comparison downloads a figure and traceable evidence for the declared selection", async ({ page }) => {
+  const sources = [
+    { ...run(1), source_origin: "synthetic", orientation: "flat", configuration_id: "FLAT-1" },
+    { ...run(2), source_origin: "synthetic", orientation: "upright", configuration_id: "UP-1" },
+    { ...run(3), source_origin: "synthetic", orientation: "upright", configuration_id: "UP-1" },
+  ];
+  const metric = "peak_force_n";
+  const digest = (sequence: number) => sequence.toString(16).repeat(64);
+  const rows = sources.slice(0, 2).map((source, i) => ({
+    ...source, metric, unit: "N", span_mm: 64, eligible: true, reason: null, exclusion_reason: null,
+    processing_id: digest(i + 1), value: 20 + i, raw_sha256: digest(i + 3),
+  }));
+  const mapped = Object.fromEntries(rows.map((item, i) => [
+    item.processing_id, { run_id: item.id, spec_sha256: digest(i + 5), result_sha256: digest(i + 7) },
+  ]));
+  await page.route(/\/api\/flexure\/runs\?/, (route) =>
+    route.fulfill({ json: { runs: sources, next_offset: null } }));
+  await page.route("**/api/flexure/compare", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      run_ids: [id(1), id(2)],
+      comparison: { campaign_id: "PAGING", flat_configuration_id: "FLAT-1", upright_configuration_id: "UP-1", evidence_id: "mock-pair" },
+    });
+    await route.fulfill({ json: {
+      setup_fields: ["span_mm"], specimen_metrics: rows,
+      groups: rows.map((item) => ({
+        ...item, mean: item.value, n_specimens: 1, n_valid: 1, sample_sd: null,
+      })),
+      contrasts: [{ metric, unit: "N", upright_minus_flat: 1, span_mm: 64 }],
+      unmatched_comparisons: [], run_sources: mapped,
+    } });
+  });
+
+  await page.goto("/");
+  const file = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import study file" }).click();
+  await (await file).setFiles({
+    name: "comparison.fdmstudy.json", mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({
+      format: "styrkeanalyse-fdm-study", version: 3, study_name: "Mock comparison study",
+      campaign: { id: "c1", name: "Mock comparison", configurations: [{ id: "config", label: "Configuration" }] },
+      flexure_run_ids: sources.map((item) => item.id),
+      specimens: [{ id: "container", label: "Study container", configuration_id: "config",
+        geometry: { width_mm: null, thickness_mm: null, gauge_length_mm: null }, print_metadata: {}, test_runs: [] }],
+    })),
+  });
+  await page.getByText("Compare flat and upright configurations", { exact: true }).click();
+  await page.getByLabel("Comparison data origin").selectOption("synthetic");
+  await page.getByLabel("Comparison campaign").selectOption("PAGING");
+  await page.getByLabel("Flat configuration").selectOption("FLAT-1");
+  await page.getByLabel("Upright configuration").selectOption("UP-1");
+  await page.getByRole("checkbox", { name: /SPEC-3/ }).uncheck();
+  await page.getByLabel("Declared-pair evidence reference").fill("mock-pair");
+  await page.getByRole("button", { name: "Compare declared pair" }).click();
+  await expect(page.getByText("Upright minus flat", { exact: true })).toBeVisible();
+
+  const { readFile } = await import("node:fs/promises");
+  const download = async (label: string, suffix: string) => {
+    const pending = page.waitForEvent("download");
+    await page.getByRole("button", { name: label }).click();
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe(`PAGING-orientation-peak_force_n.${suffix}`);
+    return readFile((await file.path())!, "utf8");
+  };
+  const manifest = JSON.parse(await download("Download comparison evidence (JSON)", "json"));
+  expect(manifest.selection.evidence_id).toBe("mock-pair");
+  expect(manifest.specimen_metrics[0].run).toEqual(mapped[rows[0].processing_id]);
+  expect(manifest.excluded_runs[0].run_id).toBe(id(3));
+  expect(await download("Download comparison figure (SVG)", "svg")).toContain("SPEC-1: 20 N");
+  const png = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download comparison figure (PNG)" }).click();
+  const pngFile = await png;
+  expect(pngFile.suggestedFilename()).toBe("PAGING-orientation-peak_force_n.png");
+  const pngBytes = await readFile((await pngFile.path())!);
+  expect(pngBytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  const html = await download("Download comparison report (HTML)", "html");
+  expect(html).toContain("Evidence manifest (JSON, all metrics)");
+  expect(html).toContain("Support span (mm): 64");
+  expect(html).toContain("SPEC-3");
+
+  // A subsequent form edit invalidates the response and its exports.
+  await page.getByLabel("Declared-pair evidence reference").fill("changed");
+  await expect(page.getByRole("button", { name: "Download comparison evidence (JSON)" })).toHaveCount(0);
+});

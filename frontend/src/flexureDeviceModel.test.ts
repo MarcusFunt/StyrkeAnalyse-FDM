@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { captureCsv, pairedForces, clockAdvance, currentForce, emptyProfile, JsonLines, parseHello, parseSample,
+import { alignedForceTrend, captureCsv, describePeakObservability, pairedForces, clockAdvance, currentForce, emptyProfile, JsonLines, parseHello, parseSample,
   type CaptureContext, type DeviceSample } from "./flexureDeviceModel";
 
 const hello = { type: "hello", protocol: "fdm-loadrig", protocol_version: 2, motion_enabled: false,
@@ -68,5 +68,71 @@ describe("live force pairing", () => {
     expect(pairedForces({...sample,left_new:false,right_new:false},cells,ctx.zero,25).total).toBeNull();
     expect(pairedForces({...sample,right_age_ms:351},cells,ctx.zero,25)).toEqual({left:9.80665,right:null,total:null});
     expect(pairedForces(sample,{left:cal,right:null},ctx.zero,25).total).toBeNull();
+  });
+});
+
+describe("bounded asynchronous force trend", () => {
+  const phase = [
+    { ...sample, seq: 1, t_ms: 40, left_age_ms: 40, right_age_ms: 0, left_new: false, right_new: true, left_index: 0, right_index: 1, right_raw: 40 },
+    { ...sample, seq: 2, t_ms: 100, left_age_ms: 0, right_age_ms: 60, left_new: true, right_new: false, left_index: 1, left_raw: 50, right_index: 1, right_raw: 40 },
+    { ...sample, seq: 3, t_ms: 140, left_age_ms: 40, right_age_ms: 0, left_new: false, right_new: true, left_index: 1, left_raw: 50, right_index: 2, right_raw: 140 },
+  ].map(s => ({sample:s,elapsedMs:s.t_ms}));
+  const calibrations=ctx.profile.calibrations;
+  it("uses a measured bracket for a delayed trend and never substitutes it for strict pairing", () => {
+    const trend=alignedForceTrend(phase,calibrations,ctx.zero);
+    expect(trend.points).toHaveLength(1);
+    expect(trend.latest).toMatchObject({elapsedMs:100,rightBracketMs:100,leftIndex:1,rightBeforeIndex:1,rightAfterIndex:2});
+    expect(trend.latest?.forceN).toBeCloseTo(14.709975);
+    expect(alignedForceTrend(phase.slice(0,2),calibrations,ctx.zero).points).toEqual([]);
+    const capture=phase.map(row=>({...row,line:"fixture"}));
+    expect(describePeakObservability(capture,ctx)).toMatchObject({peak_verified:false,paired_samples:0,observed_paired_max_n:null});
+  });
+  it("refuses to bridge corrupt lines, late readings, skipped conversions or USB loss", () => {
+    const [a,b,c]=phase;
+    const cases = [
+      [a,b,{...c,sample:{...c.sample,seq:4}}],
+      [a,b,{...c,sample:{...c.sample,right_index:3}}],
+      [a,b,{...c,sample:{...c.sample,tx_dropped:1}}],
+      [a,b,{...c,sample:{...c.sample,right_faults:1}}],
+      [a,b,{...c,breakBefore:true}],
+      [a,b,{sample:null,elapsedMs:null},c],
+      [a,b,{...c,elapsedMs:240,sample:{...c.sample,t_ms:240}}],
+    ];
+    for (const rows of cases) expect(alignedForceTrend(rows,calibrations,ctx.zero).points).toEqual([]);
+  });
+  it("does not display stale trend values through a new sensor fault", () => {
+    const rows=[...phase,{sample:{...phase[2].sample,seq:4,t_ms:150,right_valid:false},elapsedMs:150}];
+    const trend=alignedForceTrend(rows,calibrations,ctx.zero);
+    expect(trend.points).toHaveLength(1);
+    expect(trend.latest).toBeNull();
+  });
+});
+
+describe("force peak coverage", () => {
+  const valid = (t: number, host = t) => ({line:"{}",elapsedMs:t,hostElapsedMs:host,sample:{...sample,t_ms:t}});
+  const unpaired = (t: number, host = t) => ({...valid(t,host),sample:{...sample,t_ms:t,right_age_ms:40}});
+  it("includes the long trailing blind interval in the sampled window", () => {
+    expect(describePeakObservability([valid(0),valid(100),unpaired(10000)],ctx)).toMatchObject({
+      sample_span_ms:10000, max_paired_interval_ms:100, leading_unpaired_ms:0,
+      trailing_unpaired_ms:9900, max_uncovered_interval_ms:9900, paired_samples:2, peak_verified:false,
+    });
+  });
+  it("covers both recording edges on the receipt clock, independently of device time", () => {
+    expect(describePeakObservability([unpaired(0,200),valid(100,300),unpaired(500,400)],ctx,1000)).toMatchObject({
+      leading_unpaired_ms:100,trailing_unpaired_ms:400,max_uncovered_interval_ms:400,
+      host_recording_duration_ms:1000,host_time_to_first_pair_ms:300,
+      host_time_after_last_pair_ms:700,host_max_uncovered_interval_ms:700,max_paired_interval_ms:null,
+    });
+  });
+  it("reports all of an unpaired window as blind and does not invent legacy host timing", () => {
+    expect(describePeakObservability([unpaired(0),unpaired(1000)],ctx)).toMatchObject({
+      paired_samples:0,observed_paired_max_n:null,leading_unpaired_ms:null,trailing_unpaired_ms:null,
+      max_uncovered_interval_ms:1000,host_max_uncovered_interval_ms:null,
+    });
+  });
+  it("keeps a gap in frames unobserved, not as measured zero force", () => {
+    expect(describePeakObservability([valid(0),{line:"bad",elapsedMs:null,sample:null},valid(600)],ctx)).toMatchObject({
+      max_uncovered_interval_ms:600,peak_verified:false,paired_samples:2
+    });
   });
 });

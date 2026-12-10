@@ -279,7 +279,9 @@ class Sample:
         return None
 
 
-def _parse_source(source: bytes, settings: CsvFormat) -> list[Sample]:
+def _parse_source(
+    source: bytes, settings: CsvFormat, *, allow_time_ties: bool = False
+) -> list[Sample]:
     if len(source) > MAX_SOURCE_BYTES:
         raise ValueError(f"flexure source exceeds {MAX_SOURCE_BYTES} bytes")
     stream = io.StringIO(source.decode(settings.encoding), newline="")
@@ -356,7 +358,9 @@ def _parse_source(source: bytes, settings: CsvFormat) -> list[Sample]:
                 normalized.append(number if number is not None and isfinite(number) else None)
             time_s = normalized[0]
             if time_s is not None:
-                if previous_time is not None and time_s <= previous_time:
+                if previous_time is not None and (
+                    time_s < previous_time or (not allow_time_ties and time_s == previous_time)
+                ):
                     raise ValueError(f"timestamps must increase in acquisition order at row {row}")
                 previous_time = time_s
             samples.append(Sample(row, *normalized))
@@ -441,8 +445,15 @@ def _displacement_status(settings: FlexureParameters) -> str | None:
     return None
 
 
-def _normalise(source: bytes, settings: FlexureParameters) -> tuple[list[dict], dict, str | None]:
-    samples = _parse_source(source, settings.csv)
+def _normalise(
+    source: bytes, settings: FlexureParameters, *, verified_rig_capture: bool = False
+) -> tuple[list[dict], dict, str | None]:
+    samples = _parse_source(
+        source,
+        settings.csv,
+        allow_time_ties=verified_rig_capture
+        and settings.machine.displacement_method == "force_only",
+    )
     rows = {sample.row: sample for sample in samples}
     window, machine = settings.window, settings.machine
     try:
@@ -807,10 +818,12 @@ def _endpoints(
     }
 
 
-def reduce_flexure(source: bytes, parameters: dict) -> dict:
+def reduce_flexure(source: bytes, parameters: dict, *, verified_rig_capture: bool = False) -> dict:
     """Reduce a sealed native CSV and declared metadata into independent flexure metrics."""
     settings = validate_flexure_parameters(parameters)
-    trace, zero, displacement_status = _normalise(source, settings)
+    trace, zero, displacement_status = _normalise(
+        source, settings, verified_rig_capture=verified_rig_capture
+    )
     window = settings.window
     loading = [
         point

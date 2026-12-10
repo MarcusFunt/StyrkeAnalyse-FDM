@@ -169,14 +169,14 @@ function optionLabel(value: string) {
   } as Record<string, string>)[value] ?? value.replaceAll("_", " ");
 }
 
-function FieldList({ specs, draft, issues, onEdit }: {
-  specs: Field[]; draft: Draft; issues: FieldIssue[]; onEdit: (path: string, value: unknown) => void;
+function FieldList({ specs, draft, issues, onEdit, locked }: {
+  specs: Field[]; draft: Draft; issues: FieldIssue[]; locked?: (path: string) => boolean; onEdit: (path: string, value: unknown) => void;
 }) {
   return <div className="flex-field-grid">{specs.map(({ path, label, kind, choices, optional: allowEmpty }) => {
     const id = fieldId(path);
     const problem = issues.find((item) => item.field === path);
     const value = draftValue(draft, path);
-    const state = { id, "aria-invalid": problem ? true : undefined, "aria-describedby": problem ? id + "-error" : undefined };
+    const state = { id, disabled:locked?.(path), "aria-invalid": problem ? true : undefined, "aria-describedby": problem ? id + "-error" : undefined };
     const text = typeof value === "number" || typeof value === "string" ? String(value) : "";
     return <label className="field" key={path} htmlFor={id}>
       <span>{label}{allowEmpty ? <small> optional</small> : null}</span>
@@ -232,8 +232,8 @@ export function EvidenceReview({ draft }: { draft: Draft }) {
   })}</dl>;
 }
 
-export default function FlexureSetup({ draft, issues, disabled, onEdit }: {
-  draft: Draft; issues: FieldIssue[]; disabled: boolean; onEdit: (path: string, value: unknown) => void;
+export default function FlexureSetup({ draft, issues, disabled, onEdit, locked }: {
+  draft: Draft; issues: FieldIssue[]; disabled: boolean; locked?: (path: string) => boolean; onEdit: (path: string, value: unknown) => void;
 }) {
   return <fieldset className="flex-setup-fields" disabled={disabled}>
     <legend>Configure the test metadata</legend>
@@ -242,21 +242,21 @@ export default function FlexureSetup({ draft, issues, disabled, onEdit }: {
       {fields === geometry && <GeometryReview draft={draft} />}
       {fields === mapping && <p>Use the exact headings and signs in your machine export. Source rows start at 1 and include the header and any preamble. If a separate units row follows the header, declare its source row so the importer can check and skip it.</p>}
       {fields === instrumentation && <p>Record references to existing evidence for this configuration. The reducer determines which metrics the evidence supports.</p>}
-      <FieldList specs={fields} draft={draft} issues={issues} onEdit={onEdit} />
+      <FieldList specs={fields} draft={draft} issues={issues} onEdit={onEdit} locked={locked} />
     </details>)}
     {draft.source_origin === "published" && <details open>
       <summary>Published source and geometry evidence</summary>
       <p>Use this for external measurements. Keep the publication, dataset record, license status and geometry source visible. Published records stay separate from your laboratory data.</p>
-      <FieldList specs={publishedProvenance} draft={draft} issues={issues} onEdit={onEdit} />
+      <FieldList specs={publishedProvenance} draft={draft} issues={issues} onEdit={onEdit} locked={locked} />
     </details>}
     <details>
       <summary>Documented events and exclusions</summary>
       <p>Record the source row and evidence only for events documented during the test.</p>
       {(["peak_event", "break_event"] as const).map((key) => <div key={key} className="flex-event">
         <label><input type="checkbox" checked={isRecord(draft[key])} onChange={(event) => onEdit(key, event.target.checked ? {} : null)} /> {key === "peak_event" ? "Documented material peak" : "Documented break"}</label>
-        {isRecord(draft[key]) && <FieldList specs={materialEvents(key)} draft={draft} issues={issues} onEdit={onEdit} />}
+        {isRecord(draft[key]) && <FieldList specs={materialEvents(key)} draft={draft} issues={issues} onEdit={onEdit} locked={locked} />}
       </div>)}
-      <FieldList specs={[optional("exclusion_reason", "Exclusion reason")]} draft={draft} issues={issues} onEdit={onEdit} />
+      <FieldList specs={[optional("exclusion_reason", "Exclusion reason")]} draft={draft} issues={issues} onEdit={onEdit} locked={locked} />
     </details>
   </fieldset>;
 }

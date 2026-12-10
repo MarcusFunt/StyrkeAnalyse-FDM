@@ -51,3 +51,8 @@ for path in sorted(Path(sys.argv[1]).glob("stress-*.jsonl")):
     total += len(initial) + len(frames)
 print(f"Verified {total} complete JSON frames across four 12,000-iteration host stress runs.")
 PY
+python "$src/check_virtual_fixture.py" "$tmp/host-rig"
+g++ -std=c++17 -Wall -Wextra -Werror -I"$src" -DFDM_BENCH_MOTION "$src/bench_motion.cpp" -o "$tmp/bench-motion"
+for scenario in normal reverse inverted slip stop command-stop endstop usb encoder timing lease overlong watchdog; do
+  "$tmp/bench-motion" "$scenario"
+done

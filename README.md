@@ -80,11 +80,19 @@ they are not validated simulation models.
 the working tree for development; formal simulation runs must use baked images
 and record their provenance.
 
-Physical rig acquisition and approved instrument-calibration records are
-not implemented in the audited repository. Keep the recorder and rig safety
-controls independent of the container solver; export compatible measurement
-files and traceable calibration metadata for the existing reduction stage.
-The SOP acquisition/recording work is specified in [the execution plan](docs/sop/01_Software_Development_Plan.md).
+**Acquisition status (10 December 2026).** The [active flexure workflow](docs/sop/Flexure_Workflow.md)
+includes a draft [Black Pill sensor-only USB recorder](docs/sop/BlackPill_USB_LoadRig.md).
+Preserve and review the original capture bundle before reduction. Force alignment is a trend,
+not fracture-peak evidence; shaft-derived travel is not direct specimen deflection.
+Installed calibration and hardware acceptance remain pending. A
+[separate opt-in bench target](firmware/blackpill_f401cc/BENCH_MOTION.md)
+is for unloaded, uncoupled motor commissioning only, not assembled-rig motion.
+The recorder and physical safety controls stay independent of the container solver.
+
+For this project use Python **3.12** with the committed lockfile (the GUI and runner
+images use the Python 3.12 line). Do not use the separate Python 3.14 analysis
+workspace for this repository. For a local fallback without the app, see the
+[Python 3.12 golden-run rehearsal](docs/sop/Flexure_Workflow.md#python-312-golden-run-rehearsal).
 
 The toolpath model is an initial M7 data layer only. It does not infer bead
 width, porosity, or local material properties, and it is not yet registered to

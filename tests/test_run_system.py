@@ -1323,6 +1323,12 @@ def test_flexure_runner_replays_exact_csv_through_experimental_entrypoint(tmp_pa
         service, {"run_ids": [run.id, upright.id], "comparison": comparison}
     )
     assert not report["unmatched_comparisons"]
+    assert report["run_sources"][result["processing_id"]] == {
+        "run_id": run.id,
+        "spec_sha256": run.spec_artifact.sha256,
+        "result_sha256": run.result_artifact.sha256,
+    }
+    assert {source["run_id"] for source in report["run_sources"].values()} == {run.id, upright.id}
     assert any(
         item["metric"] == "peak_force_n" and item["upright_minus_flat"] == 0
         for item in report["contrasts"]

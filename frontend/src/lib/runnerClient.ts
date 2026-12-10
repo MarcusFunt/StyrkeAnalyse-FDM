@@ -17,7 +17,7 @@ export interface RunnerJobEnvelope {
     id: string;
     created_at: string;
     operation?: string;
-    input_artifacts?: Array<{ sha256: string }>;
+    input_artifacts?: Array<{ sha256: string; media_type?: string }>;
     stages?: Array<{ git_commit?: string; image_digest?: string }>;
   };
   source_filename?: string | null;

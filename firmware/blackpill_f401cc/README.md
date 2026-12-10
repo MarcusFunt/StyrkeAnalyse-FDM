@@ -36,3 +36,7 @@ Check host firmware tests with `bash firmware/blackpill_f401cc/tests/run_host_ch
 See [pre-flash validation](PREFLASH_VALIDATION.md) for the exact build checksums, host stress coverage and the browser rehearsal driven by host-compiled firmware. The rehearsal requires g++ as well as Playwright.
 
 References: [ST AN2606 §35/boot pin map](https://www.st.com/resource/en/application_note/an2606-introduction-to-system-memory-boot-mode-stmicroelectronics.pdf#page=177), [Avia HX711 Tables 2–3 and Fig. 2](https://datasheet.lcsc.com/lcsc/Avia-Semicon-Xiamen-HX711_C43656.pdf#page=3), [ams OSRAM AS5600 register map](https://www.mouser.com/datasheet/3/5912/1/AS5600_DS000365_5_00.pdf#page=19).
+
+## Separate uncoupled motor commissioning target
+
+The optional [bench motion target](BENCH_MOTION.md) builds a different USB protocol and is never built by the default command. It adds bounded real STEP/DIR output and shaft following-error reporting for an uncoupled motor under supervision. There is no motion change to the sensor-only images above, and the optional target is not approved for the test rig.
