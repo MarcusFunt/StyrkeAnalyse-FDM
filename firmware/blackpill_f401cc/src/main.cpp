@@ -22,6 +22,7 @@ constexpr uint8_t STOP_BUTTON = PB12;  // Active low, software stop only.
 constexpr uint8_t AS5600_ADDRESS = 0x36;
 constexpr uint8_t AS5600_ANGLE_REGISTER = 0x0C;
 constexpr uint32_t ENCODER_POLL_MS = 20;
+constexpr uint32_t SAMPLE_HEARTBEAT_MS = 100;
 constexpr uint32_t MAX_STEP_RATE_SPS = 300;
 constexpr int32_t MAX_MOVE_STEPS = 2000;
 constexpr uint32_t MAX_MOVE_DURATION_MS = 5000;
@@ -29,7 +30,8 @@ constexpr uint32_t HELLO_REPEAT_MS = 2000;
 constexpr uint32_t HX711_SCK_HIGH_US = 1;
 constexpr uint32_t STEP_PULSE_US = 3;
 constexpr size_t COMMAND_BUFFER_SIZE = 160;
-constexpr size_t TX_BUFFER_SIZE = 320;
+constexpr size_t TX_BUFFER_SIZE = 448;
+constexpr size_t USB_TX_RING_SIZE = 2048;
 
 int32_t leftRaw = 0;
 int32_t rightRaw = 0;
@@ -39,6 +41,7 @@ uint32_t leftSampleMs = 0;
 uint32_t rightSampleMs = 0;
 uint32_t sampleSequence = 0;
 uint32_t lastHelloMs = 0;
+uint32_t lastSampleEmitMs = 0;
 
 bool encoderOk = false;
 bool encoderPositionValid = false;
@@ -60,6 +63,9 @@ uint32_t stepHighAtUs = 0;
 char commandBuffer[COMMAND_BUFFER_SIZE];
 size_t commandLength = 0;
 bool discardCommand = false;
+char usbTxRing[USB_TX_RING_SIZE];
+size_t usbTxHead = 0;
+size_t usbTxTail = 0;
 
 bool buttonLastReading = HIGH;
 bool buttonStableState = HIGH;
@@ -71,10 +77,37 @@ static inline bool timeReached(uint32_t now, uint32_t target) {
 
 void emitJson(const char *json) {
   const size_t length = strlen(json);
-  if (Serial.availableForWrite() >= static_cast<int>(length + 1)) {
-    Serial.write(reinterpret_cast<const uint8_t *>(json), length);
-    Serial.write('\n');
+  const size_t frameLength = length + 1;
+  const size_t queued = usbTxHead >= usbTxTail
+      ? usbTxHead - usbTxTail
+      : USB_TX_RING_SIZE - usbTxTail + usbTxHead;
+  const size_t free = USB_TX_RING_SIZE - 1 - queued;
+  if (frameLength > free) return;
+  for (size_t i = 0; i < length; ++i) {
+    usbTxRing[usbTxHead] = json[i];
+    usbTxHead = (usbTxHead + 1) % USB_TX_RING_SIZE;
   }
+  usbTxRing[usbTxHead] = '\n';
+  usbTxHead = (usbTxHead + 1) % USB_TX_RING_SIZE;
+}
+
+void flushUsbTx() {
+  // Avoid queuing stale samples while no desktop browser has opened CDC.
+  if (!Serial.dtr()) {
+    usbTxHead = 0;
+    usbTxTail = 0;
+    return;
+  }
+  const int writable = Serial.availableForWrite();
+  if (writable <= 0 || usbTxHead == usbTxTail) return;
+  const size_t contiguous = usbTxHead > usbTxTail
+      ? usbTxHead - usbTxTail
+      : USB_TX_RING_SIZE - usbTxTail;
+  const size_t available = static_cast<size_t>(writable);
+  const size_t chunk = available < contiguous ? available : contiguous;
+  const size_t written = Serial.write(
+      reinterpret_cast<const uint8_t *>(usbTxRing + usbTxTail), chunk);
+  usbTxTail = (usbTxTail + written) % USB_TX_RING_SIZE;
 }
 
 void emitError(const char *message) {
@@ -175,36 +208,39 @@ void pollSensors() {
     rightNew = true;
   }
 
-  if (leftNew || rightNew) emitSample(leftNew, rightNew);
-
-  if (static_cast<uint32_t>(nowMs - lastEncoderPollMs) < ENCODER_POLL_MS) return;
-  lastEncoderPollMs = nowMs;
-  uint16_t angle = 0;
-  if (!readAs5600(angle)) {
-    encoderOk = false;
-    encoderPositionValid = false;
-    encoderSeeded = false;
-    return;
-  }
-
-  encoderOk = true;
-  encoderRaw = angle;
-  if (!encoderSeeded) {
-    previousEncoderRaw = angle;
-    encoderSeeded = true;
-    if (!encoderSeenOnce) {
-      encoderPositionValid = true;
-      encoderDeltaCounts = 0;
-      encoderSeenOnce = true;
+  if (static_cast<uint32_t>(nowMs - lastEncoderPollMs) >= ENCODER_POLL_MS) {
+    lastEncoderPollMs = nowMs;
+    uint16_t angle = 0;
+    if (!readAs5600(angle)) {
+      encoderOk = false;
+      encoderPositionValid = false;
+      encoderSeeded = false;
+    } else {
+      encoderOk = true;
+      encoderRaw = angle;
+      if (!encoderSeeded) {
+        previousEncoderRaw = angle;
+        encoderSeeded = true;
+        if (!encoderSeenOnce) {
+          encoderPositionValid = true;
+          encoderDeltaCounts = 0;
+          encoderSeenOnce = true;
+        }
+      } else {
+        int16_t delta = static_cast<int16_t>(angle) - static_cast<int16_t>(previousEncoderRaw);
+        if (delta > 2048) delta -= 4096;
+        if (delta < -2048) delta += 4096;
+        encoderDeltaCounts += static_cast<int32_t>(delta);
+        previousEncoderRaw = angle;
+      }
     }
-    return;
   }
 
-  int16_t delta = static_cast<int16_t>(angle) - static_cast<int16_t>(previousEncoderRaw);
-  if (delta > 2048) delta -= 4096;
-  if (delta < -2048) delta += 4096;
-  encoderDeltaCounts += static_cast<int32_t>(delta);
-  previousEncoderRaw = angle;
+  const bool heartbeatDue = static_cast<uint32_t>(nowMs - lastSampleEmitMs) >= SAMPLE_HEARTBEAT_MS;
+  if (leftNew || rightNew || heartbeatDue) {
+    emitSample(leftNew, rightNew);
+    lastSampleEmitMs = nowMs;
+  }
 }
 
 void haltMotion() {
@@ -440,4 +476,5 @@ void loop() {
     lastHelloMs = nowMs;
     emitHello();  // A browser may open USB CDC after the firmware starts.
   }
+  flushUsbTx();
 }

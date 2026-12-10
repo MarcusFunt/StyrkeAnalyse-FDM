@@ -43,7 +43,7 @@ The HX711 RATE strap on the individual breakout determines its conversion rate. 
 
 ## USB protocol v1
 
-The device emits one JSON object per line. It repeats `hello` every two seconds so a host may open the port after the board has booted. A `sample` is emitted when either HX711 has a new conversion; the two channels can have different ages.
+The device emits one JSON object per line. It repeats `hello` every two seconds so a host may open the port after the board has booted. A `sample` is emitted when either HX711 has a new conversion, and at least once every 100 ms as a heartbeat. `left_new` and `right_new` identify which readings are newly converted; the two channels can have different ages. Frames use a bounded nonblocking transmit queue so a stalled USB host cannot block sensor and motion servicing. Sequence gaps expose dropped samples if the host stops reading for long enough.
 
 Host commands are also one JSON object per line:
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import "./flexure-device.css";
 import {
   CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, MAX_CAPTURE_SAMPLES, MAX_MOVE_DURATION_MS,
-  MAX_MOVE_STEPS, MAX_STEP_RATE_SPS, captureCsv, currentKg, emptyCalibration,
+  GRAVITY_M_S2, MAX_MOVE_STEPS, MAX_STEP_RATE_SPS, STORAGE_KEY, captureCsv, currentKg, emptyCalibration,
   finiteNumber, isObject, parseSample, readConfig,
   type CaptureContext, type CaptureWaiter, type CapturedSample, type Channel,
   type ChannelCalibration, type DeviceSample, type DeviceConfig, type PortLike,
@@ -25,7 +25,7 @@ export default function FlexureDevicePanel({ download }: Props) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const portRef = useRef<PortLike | null>(null);
-  const readerRef = useRef<ReadableStreamDefaultReader<string> | null>(null);
+  const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const readerTaskRef = useRef<Promise<void> | null>(null);
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   const helloSeenRef = useRef(false);
@@ -66,6 +66,7 @@ export default function FlexureDevicePanel({ download }: Props) {
         } catch { /* Best effort: jog moves are finite and firmware-capped. */ }
         try { await reader?.cancel(); } catch { /* Port may already be closed. */ }
         try { await readerTask; } catch { /* Reader loop already ended. */ }
+        try { await port.setSignals({ dataTerminalReady: false }); } catch { /* Already disconnected. */ }
         try { await port.close(); } catch { /* Port may already be closed. */ }
       })();
     };
@@ -170,6 +171,7 @@ export default function FlexureDevicePanel({ download }: Props) {
       const port = await serialApi.requestPort();
       await port.open({ baudRate: 115200 });
       openedPort = port;
+      await port.setSignals({ dataTerminalReady: true });
       if (!port.readable) throw new Error("USB serial opened without a readable stream.");
       portRef.current = port;
       setConnected(true);
@@ -181,15 +183,20 @@ export default function FlexureDevicePanel({ download }: Props) {
       setMoving(false);
       setSessionZero({ left: null, right: null });
       setConnection("Connected; waiting for firmware…");
-      const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+      const reader = port.readable.getReader();
       readerRef.current = reader;
       const readerTask = (async () => {
+        const decoder = new TextDecoder();
         let buffer = "";
         try {
           while (portRef.current === port) {
             const result = await reader.read();
-            if (result.done) break;
-            buffer += result.value;
+            if (result.done) {
+              buffer += decoder.decode();
+              if (buffer.trim()) handleLine(buffer);
+              break;
+            }
+            buffer += decoder.decode(result.value, { stream: true });
             let newline = buffer.indexOf("\n");
             while (newline >= 0) {
               handleLine(buffer.slice(0, newline));
@@ -265,6 +272,7 @@ export default function FlexureDevicePanel({ download }: Props) {
     rejectPendingCaptures("The USB device was disconnected during calibration.");
     try { await reader?.cancel(); } catch { /* Already ended. */ }
     try { await readerTask; } catch { /* Reader loop already ended. */ }
+    try { await port.setSignals({ dataTerminalReady: false }); } catch { /* Already closed or disconnected. */ }
     try { await port.close(); } catch { /* Host already closed it. */ }
   }
 
@@ -458,11 +466,12 @@ export default function FlexureDevicePanel({ download }: Props) {
         const force = channel === "left" ? leftN : rightN;
         const raw = channel === "left" ? latest?.left_raw : latest?.right_raw;
         const age = channel === "left" ? latest?.left_age_ms : latest?.right_age_ms;
+        const rawLabel = age === undefined || age >= 999999 ? "—" : Math.round(raw ?? 0).toLocaleString();
         const calibration = config.calibrations[channel];
         return <article className="loadrig-reading" key={channel}>
           <div><h3>{channel === "left" ? "Left support" : "Right support"}</h3><span>{calibration.countsPerKg === null ? "Raw only" : "Draft calibration"}</span></div>
           <strong>{kg === null ? "—" : kg.toFixed(3)} <small>kg-equivalent</small></strong>
-          <p>{force === null ? "Force: not calibrated" : `Force: ${force.toFixed(2)} N`} · raw {raw === undefined ? "—" : Math.round(raw).toLocaleString()}</p>
+          <p>{force === null ? "Force: not calibrated" : `Force: ${force.toFixed(2)} N`} · raw {rawLabel}</p>
           <small>Sample age: {age === undefined || age >= 999999 ? "—" : `${age} ms`}</small>
         </article>;
       })}
