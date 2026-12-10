@@ -347,7 +347,7 @@ export default function FlexurePage(props: Props) {
             <input id="flex-native" ref={sourceInput} type="file" accept=".csv,.tsv,.txt" disabled={busy}
               aria-invalid={Boolean(sourceError)} aria-describedby="flex-native-help"
               onChange={(event) => setNative(event.target.files?.[0])} />
-            <small id="flex-native-help">CSV, TSV or delimited text · up to 24 MiB. {source && "Selected: " + source.name}</small>
+            <small id="flex-native-help">CSV, TSV or delimited text · up to 24 MiB. For Black Pill recordings, select the capture JSON instead of the standalone strict CSV. {source && "Selected: " + source.name}</small>
             {sourceError && <small role="alert" className="flex-field-error">{sourceError}</small>}
           </label>
           <label className="field"><span>Black Pill rig capture JSON</span>

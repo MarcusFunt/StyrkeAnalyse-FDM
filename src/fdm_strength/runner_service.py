@@ -34,6 +34,7 @@ from fdm_strength.provenance import StageProvenance
 from fdm_strength.rig_capture_import import (
     RIG_CAPTURE_MEDIA_TYPE,
     RIG_CAPTURE_NAME,
+    is_standalone_rig_trace,
     verify_rig_capture,
 )
 from fdm_strength.run_jobs import JobStore, RunJob
@@ -1259,6 +1260,14 @@ def _validate_rig_capture_submission(
 ) -> bytes | None:
     evidence = submission.rig_capture
     if evidence is None:
+        if submission.operation == "flexural" and is_standalone_rig_trace(
+            source, parameters["csv"]
+        ):
+            raise ValueError(
+                "This strict rig CSV cannot be analyzed alone: select the original "
+                "Black Pill rig capture JSON in the rig capture field. The JSON preserves "
+                "capture integrity and supports same-millisecond samples."
+            )
         if submission.operation == "flexural" and (
             parameters.get("source_location") or ""
         ).startswith("rig-capture SHA-256 "):

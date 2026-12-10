@@ -27,6 +27,7 @@ from fdm_strength.rig_capture_import import (
     RIG_CAPTURE_MEDIA_TYPE,
     RIG_CAPTURE_NAME,
     UINT_KEYS,
+    is_standalone_rig_trace,
 )
 from fdm_strength.runner import create_runner_server
 from fdm_strength.runner_service import RunInputFile, RunService, RunSubmission, StageExecution
@@ -182,11 +183,34 @@ def test_preflight_seals_force_only_and_rejects_twice_forged_total():
     assert preview["displacement_reason"] == "force_only"
     assert preview["preview"][1]["force_n"] is None
     changed = request.model_copy(update={"rig_capture": None})
-    with pytest.raises(ValueError, match="requires the original"):
+    with pytest.raises(ValueError, match="original.*rig capture JSON"):
         check_flexure_upload(changed.model_dump_json().encode())
     fake, _, _ = fixture(forged=123.0)
     with pytest.raises(ValueError, match="must have a blank total"):
         check_flexure_upload(fake.model_dump_json().encode())
+
+
+@pytest.mark.parametrize("version", [2, 3])
+@pytest.mark.parametrize("missed,times", [(True, None), (False, (500, 500, 550))])
+def test_standalone_rig_csv_requires_original_bundle_in_preflight_and_runner(
+    tmp_path, version, missed, times
+):
+    request, _, _ = fixture((5, 5, 5), version=version, missed=missed, exclude=missed, times=times)
+    settings = dict(request.parameters)
+    settings.update(source_location="ordinary-upload.csv", exclusion_reason=None)
+    standalone = request.model_copy(update={"parameters": settings, "rig_capture": None})
+    with pytest.raises(ValueError, match="original.*rig capture JSON"):
+        check_flexure_upload(standalone.model_dump_json().encode())
+    with pytest.raises(ValueError, match="original.*rig capture JSON"):
+        RunService(tmp_path / "store", executor=_FakeStageExecutor()).submit(standalone)
+    assert check_flexure_upload(request.model_dump_json().encode())["sample_count"] == 3
+
+
+def test_standalone_detection_uses_declared_csv_format_without_blocking_ordinary_input():
+    settings = {"encoding": "utf-8-sig", "header_line": 2, "delimiter": ";"}
+    header = ";".join(COMPACT_COLUMNS)
+    assert is_standalone_rig_trace(f"\ufeffnotes\n{header}\n".encode(), settings)
+    assert not is_standalone_rig_trace(b"notes\ntime_s;force_n\n0;1\n", settings)
 
 
 def test_preflight_rejects_40ms_only_even_with_alignment_and_no_pair_window():
@@ -375,13 +399,22 @@ def test_missing_counter_is_unknown_on_legacy_and_invalid_in_new_schema(key):
 
 
 def test_rollover_ties_reset_and_wrong_source_index():
-    req, _, _ = fixture(version=3, times=(0xFFFFFFFF, 0xFFFFFFFF, 0), sequence_start=0xFFFFFFFE)
+    req, _, source = fixture(
+        version=3, times=(0xFFFFFFFF, 0xFFFFFFFF, 0), sequence_start=0xFFFFFFFE
+    )
     preview = check_flexure_upload(req.model_dump_json().encode())["preview"]
     assert [row["time_s"] for row in preview] == [0, 0, 0.001]
+    ordinary_source = source.replace(b"raw_frame_index", b"ordinary_row_index")
     generic = req.model_copy(
         update={
             "rig_capture": None,
             "parameters": {**req.parameters, "source_location": "ordinary native CSV"},
+            "input_file": req.input_file.model_copy(
+                update={
+                    "sha256": hashlib.sha256(ordinary_source).hexdigest(),
+                    "content_base64": base64.b64encode(ordinary_source).decode(),
+                }
+            ),
         }
     )
     with pytest.raises(ValueError, match="timestamps must increase"):

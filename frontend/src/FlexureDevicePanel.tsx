@@ -664,6 +664,7 @@ export default function FlexureDevicePanel({download, page, prepareForAnalysis}:
     {page === "capture" && <div className="loadrig-details">
       {!fresh && <p className="loadrig-note">Start on <a href={rigHref("setup")}>Setup</a> to record live data. You can recover earlier captures without USB.</p>}
       <p>Capture keeps running between rig pages. Leaving the Black Pill workspace ends it as incomplete. Download the bundle before clearing browser data. The strict CSV leaves unpaired force cells blank. The bundle preserves native JSONL without duplicating it in the CSV; aligned trend is not fracture-peak evidence.</p>
+      <p className="loadrig-note">For analysis, use “Prepare capture for analysis” or import the capture bundle JSON in Three-point bending. The strict CSV is for inspection; it does not carry the capture integrity evidence and cannot be analyzed on its own.</p>
       <div className="loadrig-actions">
         {recording ? <button className="button button-danger" type="button" onClick={()=>finishCapture("Operator ended capture.",true)}>Stop capture</button>
           : <button className="button button-primary" type="button" disabled={!storageReady || !fresh || zeroBusy || busy || saving} onClick={start}>Start capture</button>}

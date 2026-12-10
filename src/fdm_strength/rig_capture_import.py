@@ -58,6 +58,23 @@ INT_RANGES = {
 }
 
 
+def is_standalone_rig_trace(source: bytes, csv_settings: dict) -> bool:
+    """Recognize the exported v2/v3 headers without trusting user metadata."""
+    try:
+        stream = io.StringIO(source.decode(csv_settings["encoding"]), newline="")
+        for _ in range(csv_settings["header_line"] - 1):
+            if not stream.readline():
+                return False
+        reader = csv.reader(stream, delimiter=csv_settings["delimiter"], strict=True)
+        headings = {field.strip() for field in next(reader, [])}
+    except (UnicodeDecodeError, csv.Error):
+        # The normal CSV parser supplies the actionable format error.
+        return False
+    return {"time_s", "device_time_ms", "sequence", "force_total_n_estimate"} <= headings and bool(
+        {"raw_frame_index", "raw_json"} & headings
+    )
+
+
 def _integer(value: object, lower: int = 0, upper: int = UINT32) -> bool:
     return type(value) is int and lower <= value <= upper
 

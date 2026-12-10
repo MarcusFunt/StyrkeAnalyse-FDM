@@ -143,6 +143,14 @@ function syntheticRigFixture(frameCount: number) {
     raw_jsonl,raw_jsonl_sha256:createHash("sha256").update(raw_jsonl).digest("hex")};
 }
 
+test("capture and analysis pages explain the evidence-preserving import route",async ({page})=>{
+  await page.goto("/#/flexure/rig/capture");
+  await expect(page.getByText(/strict CSV is for inspection/)).toBeVisible();
+  await page.goto("/#/flexure");
+  await expect(page.getByText(/select the capture JSON instead of the standalone strict CSV/)).toBeVisible();
+  await expect(page.getByLabel("Black Pill rig capture JSON")).toBeVisible();
+});
+
 test("a failed replacement cannot submit a previously reviewed rig capture",async ({page},testInfo)=>{
   const fixture = syntheticRigFixture(9);
   const buffer=Buffer.from(JSON.stringify(fixture));
