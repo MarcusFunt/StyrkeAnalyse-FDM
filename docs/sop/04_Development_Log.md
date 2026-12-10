@@ -513,3 +513,38 @@ Use the full preserved dossier and its source register as research authority; us
 - Added a test-only bridge from the GUI's mock USB port to the real firmware source compiled as a host process. The browser exercised startup, diagnostics, both known-weight calibrations, both tares, virtual home and contact, live force, clean export, firmware reboot during a second recording and local recovery. Homing remained virtual and sent no driver commands.
 - Both ARM targets rebuilt reproducibly. Inspected vector placement, DFU suffix, and startup GPIO calls; checksums and limits are in firmware/blackpill_f401cc/PREFLASH_VALIDATION.md. No production firmware changes, flash, wiring, hardware calibration or powered motion.
 - Production frontend build, 90 unit tests, all ten focused Chromium tests and host checks passed locally. Full GitHub CI remains a separate check.
+
+### EVT-20261210-blackpill-virtual-flexure-fixture-010
+
+- Added independently timed 10/80 SPS simulated HX711 converters, phase and right-clock drift, quantization, and a selectable right-channel dropout. A test-only one-axis model adds screw reversal and play, a contact gap, frame and specimen compliance, off-centre support reactions, and a sudden irreversible load drop. Encoder counts continue to represent screw travel, not specimen deflection.
+- At 10/10 SPS, the native phase sweep found zero paired totals for each tested 30–70 ms offset despite valid individual readings. The mixed-rate model yielded a 44.63 N paired peak versus a 48 N ideal modeled peak. Both are simulation-only findings, not measurements of the rig. The shipped pairing rule was not changed.
+- Host checks, targeted ASan/UBSan fixture sweep (leak detection disabled), 90 frontend unit tests and all ten focused Chromium tests passed. The full browser rehearsal exercised the mechanical scenario via the host-compiled firmware and actual GUI CSV export, then reproduced a blank total with both channels reading at 40 ms phase offset. No production firmware, analysis data or deployment changes.
+
+### EVT-20261210-blackpill-asynchronous-trend-011
+
+- Added a delayed, explicitly interpolated force trend for asynchronous load cells. It uses measured left samples and an immediately bracketing pair of observed right samples within 125 ms. Invalid channels, missing indices, malformed input, and transport/device fault counts interrupt the estimate. No extrapolation or relaxed strict pairing.
+- Raw JSONL and strict 25 ms CSV stay unchanged. Clean completed captures can export a separate aligned-trend CSV with source conversion indices and bracket width. The bundle records observed paired maximum and pair coverage/gap, with peak verification explicitly false. No live analysis treats an interpolated value as fracture-peak evidence.
+- Tests: host simulator and phase sweep, production frontend build, 93 unit tests and ten focused Chromium tests passed. Host-driven browser testing at 40 ms phase verifies both valid sensors, a blank strict total, a live interpolated trend, zero paired frames in the saved capture, and a separate trend export. Real converter timing and dynamic peak capture are still unverified.
+
+### EVT-20261210-as5600-offset-calibration-012
+
+- Added an offline periodic angle-compensation prototype for a fixed AS5600 mount. Fit a two-harmonic residual curve against an independent shaft reference; require a full turn in both directions and separate CW/CCW held-out runs that improve beyond the reference uncertainty. Respect magnet status, raw-export integrity and explicit device/mount identity. Keep firmware, live zero, homing, displacement analysis and native exports unchanged.
+- Synthetic software tests recovered a known injected 1.353° RMS periodic error to 0.025° RMS on each held-out direction, preserved turn count at wrap, and rejected direction disagreement, incomplete coverage and mismatched or damaged captures. This is not a measured error or calibration of the actual encoder. See docs/sop/AS5600_Offset_Compensation.md.
+
+### EVT-20261210-blackpill-motor-shaft-following-013
+
+- Marcus confirmed the AS5600 is mounted directly to the NEMA 17 motor shaft. Keep screw/nut backlash downstream, not in the relationship between emitted STEP edges and measured shaft angle.
+- In the Homing preview, drop one full step from the virtual rotor while pulses and other shaft movement continue. A persistent shaft-angle discrepancy latches MOTOR_POSITION_MISMATCH with signed error and expected/measured counts; simulated command goes to zero. A one-sample spike does not latch it. These are dry-run thresholds, not settings for the assembled rig.
+- On draft PR #20 base d8544cc, the new missed-step regression failed before implementation (simulation reached done). After the fix, 95 unit tests, production build, two focused Chromium tests (normal/contact and missed-step alert), and native firmware stress/virtual fixture checks passed. No live firmware, deployment, actual missed-step detection or hardware test.
+
+### EVT-20261210-blackpill-uncoupled-motor-bench-014
+
+- Added explicitly opt-in F401CC bench firmware based on af4c740. It can issue bounded STEP/DIR jogs, checks signed emitted pulses against the direct motor-shaft AS5600, and latches a suspected position-loss error. It stops on local inputs, link or keepalive loss, bad encoder feedback, excessive loop delay, operator stop, or deadline; watchdog reset does not resume motion.
+- Default DFU and ST-Link builds remain sensor-only and matched their previous firmware hashes byte for byte. The bench build announces its own incompatible USB protocol and is restricted to supervised uncoupled commissioning. No live GUI control, physical homing/contact, force-controlled test or motor holding is enabled.
+- New host regression first failed against the original sensor-only firmware. Both default sensor-only checks (48,000 stress iterations) and all 13 bench scenarios passed with `bash firmware/blackpill_f401cc/tests/run_host_checks.sh`; the bench group also passed UBSan. All three PlatformIO builds succeeded. Bench DFU SHA-256: `7a34325b7941b000d8d7190f0ac6837238eed5b1092e74c415437446d8032071`. No board flashed, driver powered, physical stop timing measured, or specimen data produced.
+
+### EVT-20261210-blackpill-draft-integration-015
+
+- Integration branch combines PRs #20 (simulation and force evidence), #21 (offline AS5600 compensation) and #22 (separate uncoupled motor commissioning firmware). Preserve all five original log sections in chronological order; run both the virtual HX711 phase sweep and the isolated motor scenarios from the shared host test script.
+- A browser regression takes the bench-protocol hello from host-compiled firmware and tests that the sensor UI refuses it without issuing commands or enabling capture. Before the UI change the same frame showed only a generic flash prompt; now it identifies the bench firmware. The offline angle correction is not connected to the firmware, and the bench interface is intentionally not connected to the GUI.
+- No changes to the existing draft heads or main; no hardware flashing, deployment, force-run evidence or physical calibration.

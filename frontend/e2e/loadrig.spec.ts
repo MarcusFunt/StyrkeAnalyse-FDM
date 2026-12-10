@@ -58,6 +58,25 @@ async function openRig(page: Page) {
   await expect(page.getByText("Closed: clear",{exact:true})).toBeVisible();
 }
 
+test("sensor GUI rejects the host-compiled motion firmware and sends no commands", async ({page},testInfo) => {
+  const cpp=resolve(dirname(testInfo.file),"../../firmware/blackpill_f401cc/tests/bench_motion.cpp");
+  const bin=testInfo.outputPath("bench-hello");
+  mkdirSync(dirname(bin),{recursive:true});
+  execFileSync("g++",["-std=c++17","-Wall","-Wextra","-Werror","-DFDM_BENCH_MOTION","-I",dirname(cpp),cpp,"-o",bin]);
+  const hello=execFileSync(bin,["hello"],{encoding:"utf8"});
+  expect(JSON.parse(hello)).toMatchObject({protocol:"fdm-loadrig-bench",protocol_version:3,motion_enabled:true});
+  await mockRig(page);
+  await page.goto("/#/flexure/rig/setup");
+  await page.getByRole("button",{name:"Connect USB device"}).click();
+  await expect(page.getByText("Handshaking…",{exact:true})).toBeVisible();
+  await page.evaluate((reply)=>(window as unknown as RigFixture).rigFeed(reply),hello);
+  await expect(page.getByRole("alert")).toContainText("Bench motor firmware detected.");
+  await expect(page.getByRole("button",{name:"Connect USB device"})).toBeEnabled();
+  expect(await page.evaluate(()=>(window as unknown as RigFixture).lastRigCommand ?? null)).toBeNull();
+  await page.getByRole("link",{name:/^Capture/}).click();
+  await expect(page.getByRole("button",{name:"Start capture"})).toBeDisabled();
+});
+
 test("sensor-only USB handles a split hello, acknowledges zero and recovers stored captures", async ({page}) => {
   await mockRig(page);
   await openRig(page);
@@ -277,6 +296,15 @@ test("lower endstop commissioning dry run works without USB and stops on a faile
   await expect(page.getByRole("alert").filter({hasText:"No verified contact within the creep travel limit."})).toBeVisible({timeout:10000});
 });
 
+test("shaft mismatch stops simulated homing and reports a suspected missed step", async ({page}) => {
+  await page.goto("/#/flexure/rig/homing");
+  await page.getByLabel("Simulation scenario").selectOption("missed-step");
+  await page.getByRole("button",{name:"Run simulated startup and unloaded home"}).click();
+  await expect(page.getByRole("alert")).toContainText(/MOTOR_POSITION_MISMATCH.*suspected missed step.*1\.0 full steps/i);
+  await expect(page.getByRole("status").filter({hasText:"Stopped on fault"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Simulate specimen insertion and verify contact"})).toBeDisabled();
+});
+
 test("rig pages are deep-linkable, separate from analysis, and fit a phone", async ({page}) => {
   await page.setViewportSize({width:390,height:844});
   await page.goto("/#/flexure");
@@ -355,6 +383,8 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     hostAction:(action:string)=>Promise<void>;
     hostHold:number[];
     hostRunning:boolean;
+    hostPlant:boolean;
+    hostPlantMs:number;
   };
   await page.addInitScript(() => {
     const w=window as unknown as HostWindow;
@@ -363,6 +393,8 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     let closed = false, inTick = false;
     w.hostHold=[100,110,15];
     w.hostRunning=false;
+    w.hostPlant=false;
+    w.hostPlantMs=0;
     const readable=new ReadableStream<Uint8Array>({start(c){controller=c;},cancel(){closed=true;}});
     w.hostAction=async action => {
       const reply=await w.exchangeWithFirmware(action);
@@ -378,7 +410,10 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     window.setInterval(async () => {
       if(!w.hostRunning || closed || inTick)return;
       inTick=true;
-      try { await w.hostAction("sample "+w.hostHold.join(" ")); } finally { inTick=false; }
+      try {
+        if(w.hostPlant) { await w.hostAction("advance 90"); w.hostPlantMs+=90; }
+        else { await w.hostAction("sample "+w.hostHold.join(" ")); }
+      } finally { inTick=false; }
     },45);
     Object.defineProperty(navigator,"serial",{value:{async requestPort(){return port;}}});
   });
@@ -455,6 +490,54 @@ test("host-compiled firmware: startup to calibration, virtual home, export and r
     const total=rows[0].indexOf('"force_total_n_estimate",');
     expect(total).toBeGreaterThan(0);
     expect(rows.slice(1).some((row:string[])=>Math.abs(Number(row[total].slice(1,-2))-14.709975)<1e-5)).toBe(true);
+    // Route the actual firmware's independently clocked mechanical scenario
+    // through live UI, IndexedDB and CSV, not through a parallel test reducer.
+    await page.evaluate(async () => {
+      const w=window as unknown as HostWindow;
+      w.hostRunning=false;
+      await w.hostAction("plant 10 80 6000 250 0 0 1200");
+      w.hostPlant=true;
+    });
+    await page.getByRole("button",{name:"Start capture"}).click();
+    await page.evaluate(() => { (window as unknown as HostWindow).hostRunning=true; });
+    await page.waitForFunction(() => (window as unknown as HostWindow).hostPlantMs>=4500);
+    await page.getByRole("button",{name:"Stop capture"}).click();
+    const bent=await downloadCapture(page);
+    expect(bent.status).toBe("completed");
+    const bentRows=bent.csv.trim().split(/\r?\n/).slice(1).map((line:string) => line.match(/"(?:[^"]|"")*"(?:,|$)/g));
+    const totalValues=bentRows.flatMap((row:string[]) => {
+      const value=row[total].slice(1,-2);
+      return value ? [Number(value)] : [];
+    });
+    expect(totalValues.length).toBeGreaterThan(30);
+    expect(Math.max(...totalValues)).toBeGreaterThan(43);
+    expect(Math.max(...totalValues)).toBeLessThan(49);
+    expect(totalValues.at(-1)).toBeGreaterThan(6);
+    expect(totalValues.at(-1)).toBeLessThan(8);
+
+    await page.evaluate(async () => {
+      const w=window as unknown as HostWindow;
+      w.hostRunning=false;
+      await w.hostAction("plant 10 10 40000 250 0 0 0");
+      w.hostPlantMs=0;
+      w.hostRunning=true;
+    });
+    await page.waitForFunction(() => (window as unknown as HostWindow).hostPlantMs>=1000);
+    const trace=page.getByRole("region",{name:"Live load-cell force"});
+    await expect(trace.getByRole("listitem").filter({hasText:"Left support"})).toContainText("N");
+    await expect(trace.getByRole("listitem").filter({hasText:"Right support"})).toContainText("N");
+    await expect(trace.getByRole("listitem").filter({hasText:"Total"})).toContainText("—");
+    await expect(trace.getByRole("listitem").filter({hasText:"Aligned trend"})).toContainText("N");
+    await page.getByRole("button",{name:"Start capture"}).click();
+    await page.waitForFunction(() => (window as unknown as HostWindow).hostPlantMs>=1850);
+    await page.getByRole("button",{name:"Stop capture"}).click();
+    const phased=await downloadCapture(page);
+    expect(phased.status).toBe("completed");
+    expect(phased.force_peak_observability).toMatchObject({peak_verified:false,paired_samples:0,observed_paired_max_n:null});
+    expect(phased.aligned_force_trend_csv).toContain("force_aligned_trend_n");
+    expect(phased.aligned_force_trend_csv.trim().split(/\r?\n/).length).toBeGreaterThan(3);
+
+    await page.evaluate(() => { (window as unknown as HostWindow).hostPlant=false; });
     await page.getByRole("button",{name:"Start capture"}).click();
     await page.waitForTimeout(140);
     await action("reboot");

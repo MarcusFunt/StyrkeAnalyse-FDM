@@ -1,6 +1,8 @@
 #include "Arduino.h"
 #include "Wire.h"
+#include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -157,8 +159,75 @@ int stress(uint32_t seed) {
 // A deterministic virtual fixture driven by a test runner. Real application
 // firmware handles every sample and every browser command; input voltages,
 // I2C, USB, and time are still mocks. Never use the output as lab data.
+// A test-only one-axis fixture. Time, ADC conversion readiness and the
+// mechanical loading schedule are independent of the production controller.
+struct VirtualFixture {
+  static constexpr uint32_t TickUs=500;
+  static constexpr double Gravity=9.80665;
+  uint64_t originUs=0, elapsedUs=0, next[2]={}, period[2]={};
+  unsigned outageMs=0, outageDuration=0, conversion[2]={};
+  unsigned loadPermille=250;
+  double carriageMm=0;
+  bool fractured=false, active=false;
+
+  void begin(unsigned lHz, unsigned rHz, unsigned phaseUs, unsigned point,
+             unsigned dropMs, unsigned duration, int ppm) {
+    // Limit this command to known chip rates and a bounded test parameter space.
+    if ((lHz!=10 && lHz!=80) || (rHz!=10 && rHz!=80) ||
+        phaseUs>=1000000u/rHz || point>1000 || dropMs>20000 ||
+        duration>20000 || ppm < -10000 || ppm > 10000) std::abort();
+    *this={};
+    active=true;
+    originUs=clockUs;
+    period[0]=1000000u/lHz;
+    period[1]=static_cast<uint64_t>(std::lround((1000000.0/rHz)*(1.0+ppm/1000000.0)));
+    next[0]=0;
+    next[1]=phaseUs;
+    outageMs=dropMs;
+    outageDuration=duration;
+    loadPermille=point;
+    adc[0].ready=adc[1].ready=false;
+  }
+
+  void advance(unsigned ms) {
+    if (!active || ms>10000) std::abort();
+    for (unsigned tick=0;tick<ms*1000u/TickUs;++tick) {
+      elapsedUs+=TickUs;
+      // Do not add firmware's per-conversion execution time to the ADC period.
+      clockUs=std::max(clockUs,originUs+elapsedUs);
+      const double t=elapsedUs/1000000.0;
+      const double screwMm=t<=0.7 ? 0 : t<=1.0 ? -0.4*(t-0.7) : -0.12+0.7*(t-1.0);
+      // A reversal must take up 0.16 mm of play before the tip follows.
+      carriageMm=std::clamp(carriageMm,screwMm-0.08,screwMm+0.08);
+      const double compression=std::max(0.0,carriageMm-0.60);
+      // Elastic specimen (80 N/mm) in series with the frame (240 N/mm).
+      const double load=60.0*compression;
+      if (load>=48.0) fractured=true;
+      const double total=fractured ? 7.2 : load;
+      const double right=total*loadPermille/1000.0;
+      const double left=total-right;
+      // AS5600 is on the motor shaft. This model assumes rigid motor-to-screw coupling;
+      // nut play is downstream and does not change the measured motor angle.
+      const long angle=std::lround(screwMm*4096.0/1.25);
+      Wire.angle=static_cast<uint16_t>((angle%4096L+4096L)%4096L);
+      for (unsigned side=0;side<2;++side) {
+        if (elapsedUs<next[side]) continue;
+        next[side]+=period[side];
+        if (side==1 && outageDuration && elapsedUs>=uint64_t{outageMs}*1000u &&
+            elapsedUs<uint64_t{outageMs+outageDuration}*1000u) continue;
+        // Fixed ±1-count pattern and independently clocked conversions.
+        const int noise=static_cast<int>(conversion[side]++%3u)-1;
+        const double counts=side==0 ? 120+left*400/Gravity : 90-right*500/Gravity;
+        present(side,static_cast<int32_t>(std::lround(counts))+noise);
+      }
+      safeLoop();
+    }
+  }
+};
+
 void interactive() {
   boot();
+  VirtualFixture plant;
   for(std::string line; std::getline(std::cin,line);) {
     std::istringstream input(line);
     std::string action;
@@ -170,6 +239,15 @@ void interactive() {
       int32_t l,r; unsigned a;
       if(!(input>>l>>r>>a) || a>4095) std::abort();
       present(0,l); present(1,r); Wire.angle=static_cast<uint16_t>(a); step(100);
+    } else if(action=="plant") {
+      unsigned lHz,rHz,phaseUs,location,dropMs,duration;
+      int ppm;
+      if(!(input>>lHz>>rHz>>phaseUs>>location>>dropMs>>duration>>ppm)) std::abort();
+      plant.begin(lHz,rHz,phaseUs,location,dropMs,duration,ppm);
+    } else if(action=="advance") {
+      unsigned ms;
+      if(!(input>>ms)) std::abort();
+      plant.advance(ms);
     } else if(action=="endstop") {
       unsigned open;
       if(!(input>>open) || open>1) std::abort();

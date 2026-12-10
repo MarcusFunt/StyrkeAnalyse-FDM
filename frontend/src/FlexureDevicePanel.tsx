@@ -6,7 +6,7 @@ import LoadRigHomingPreview from "./LoadRigHomingPreview";
 import {
   ADC_STALE_MS, CALIBRATION_SAMPLES, COUNTS_PER_REVOLUTION, ENCODER_STALE_MS,
   HOST_STALE_MS, MAX_CAPTURE_SAMPLES, MAX_PAIR_SKEW_MS, JsonLines,
-  calibrate, captureCsv, captureHasKnownLoss, clockAdvance, currentForce, describe, deviceLossSince, emptyProfile, getProfile, isObject,
+  alignedForceTrend, alignedTrendCsv, describePeakObservability, calibrate, captureCsv, captureHasKnownLoss, clockAdvance, currentForce, describe, deviceLossSince, emptyProfile, getProfile, isObject,
   parseHello, parseSample, positive, profileKey,
   type CaptureFrame, type CaptureMeta, type Channel, type DeviceSample, type PortLike, type Profile, type Props, type SerialNavigator, type Summary,
 } from "./flexureDeviceModel";
@@ -42,6 +42,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const [fresh, setFresh] = useState(false);
   const [plotFrames, setPlotFrames] = useState<ForcePlotFrame[]>([]);
   const plotBuffer = useRef<ForcePlotFrame[]>([]);
+  const plotGap = useRef(false);
   const [confirmed, setConfirmed] = useState(false);
   const [latest, setLatest] = useState<DeviceSample | null>(null);
   const [sessionZero, setSessionZero] = useState(z);
@@ -67,7 +68,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
   const api = typeof navigator === "undefined" ? undefined : (navigator as SerialNavigator).serial;
   const secure = typeof window !== "undefined" && window.isSecureContext;
 
-  function clearPlot() { plotBuffer.current = []; setPlotFrames([]); }
+  function clearPlot() { plotBuffer.current = []; plotGap.current=false; setPlotFrames([]); }
 
   function rejectAverage(reason: string) {
     const work = average.current;
@@ -222,13 +223,16 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     try { candidate = JSON.parse(line); } catch { /* Mark malformed below. */ }
     const c = active.current;
     if (!isObject(candidate)) {
+      plotGap.current=true;
       if (c) { ++c.meta.malformed; append(c, {line, sample:null, elapsedMs:null}); }
       return;
     }
     if (candidate.type === "hello") {
       const identity = parseHello(candidate);
       if (!identity || (session.identity && (session.identity.id !== identity.id || session.identity.firmware !== identity.firmware))) {
-        setError("Wrong firmware or device changed. Flash the matching USB sensor-only image before recording.");
+        setError(candidate.protocol === "fdm-loadrig-bench" && candidate.protocol_version === 3
+          ? "Bench motor firmware detected. This page accepts only sensor-only firmware. No motion controls are available here."
+          : "Wrong firmware or device changed. This page accepts only the matching USB sensor-only firmware.");
         void closeSession(session, "Device identity or protocol mismatch.");
         return;
       }
@@ -252,6 +256,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     }
     const sample = candidate.type === "sample" ? parseSample(candidate) : null;
     if (!sample) {
+      plotGap.current=true;
       if (c) { ++c.meta.malformed; append(c, {line, sample:null, elapsedMs:null}); }
       return;
     }
@@ -274,7 +279,8 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     const tail = buffer.at(-1);
     const hostGap = Boolean(tail && now - session.receivedAt > HOST_STALE_MS);
     const elapsedMs = tail ? tail.elapsedMs + (plotAdvance ? plotAdvance.millis : 0) : 0;
-    buffer.push({elapsedMs, sample, breakBefore:hostGap || Boolean(plotAdvance && plotAdvance.missed)});
+    buffer.push({elapsedMs, sample, breakBefore:hostGap || plotGap.current || Boolean(plotAdvance && plotAdvance.missed)});
+    plotGap.current=false;
     while (buffer[0].elapsedMs < elapsedMs-FORCE_PLOT_MS || buffer.length > FORCE_PLOT_LIMIT) buffer.shift();
     session.last = sample;
     session.receivedAt = now;
@@ -350,6 +356,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
           const item = await reader.read();
           if (item.done || session.closed) break;
           const {lines, dropped} = parser.push(decoder.decode(item.value, {stream:true}));
+          if (dropped) plotGap.current=true;
           if (active.current) active.current.meta.malformed += dropped;
           for (const line of lines) {
             if (session.closed) break;
@@ -471,7 +478,13 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
       const raw = frames.map(v => v.line).join("\n") + (frames.length ? "\n" : "");
       const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw)))]
         .map(n => n.toString(16).padStart(2, "0")).join("");
+      // Do not align a storage-damaged or known-loss capture. Keep the
+      // measured rows and their explicit evidence status available.
+      const trend = storageIntact && !captureHasKnownLoss(result) && result.status==="completed"
+        ? alignedForceTrend(frames,meta.context.profile.calibrations,meta.context.zero).points : [];
       const bundle = {schema_version:2, experimental_status:"draft_raw_capture", ...result,
+        force_peak_observability:describePeakObservability(frames,meta.context),
+        ...(trend.length ? {aligned_force_trend_csv:alignedTrendCsv(trend)} : {}),
         frames_committed:frames.length, stored_indices_contiguous:contiguous,
         ...(!contiguous ? {committed_frame_indices:indices} : {}),
         raw_jsonl_sha256:hash, raw_jsonl:raw, csv:captureCsv(frames, meta.context)};
@@ -620,7 +633,7 @@ export default function FlexureDevicePanel({download, page}: Props & {page: RigP
     </div>}
     {page === "capture" && <div className="loadrig-details">
       {!fresh && <p className="loadrig-note">Start on <a href={rigHref("setup")}>Setup</a> to record live data. You can recover earlier captures without USB.</p>}
-      <p>Capture keeps running between rig pages. Leaving the Black Pill workspace ends it as incomplete. Download the bundle before clearing browser data; it includes raw JSONL, CSV and frozen calibration and tare.</p>
+      <p>Capture keeps running between rig pages. Leaving the Black Pill workspace ends it as incomplete. Download the bundle before clearing browser data. The raw CSV keeps only strict pairs; any aligned trend is a separate CSV, not fracture-peak evidence.</p>
       <div className="loadrig-actions">
         {recording ? <button className="button button-danger" type="button" onClick={()=>finishCapture("Operator ended capture.",true)}>Stop capture</button>
           : <button className="button button-primary" type="button" disabled={!storageReady || !fresh || zeroBusy || busy || saving} onClick={start}>Start capture</button>}

@@ -191,3 +191,92 @@ export function captureCsv(rows: CaptureFrame[], c: CaptureContext) {
   }
   return output.join("\r\n") + "\r\n";
 }
+
+// A bounded, delayed display estimate, not a reconstruction of missed peaks.
+// The raw/strict-pair CSV is never changed by this analysis.
+const TREND_MAX_RIGHT_BRACKET_MS = 125;
+type AlignmentFrame = {sample:DeviceSample|null; elapsedMs:number|null; breakBefore?:boolean; line?:string};
+type ForceKnot = {t:number; force:number; index:number};
+export type AlignedForce = {
+  elapsedMs:number; forceN:number; rightBracketMs:number; segment:number;
+  leftIndex:number; rightBeforeIndex:number; rightAfterIndex:number;
+};
+export function alignedForceTrend(
+  frames: readonly AlignmentFrame[], calibrations: Profile["calibrations"], zero: Record<Channel,number|null>,
+) {
+  const points: AlignedForce[] = [];
+  let left:ForceKnot[] = [], right:ForceKnot[] = [];
+  let prior:DeviceSample|null = null;
+  let segment=0;
+  let lastTime:number|null = null;
+
+  function flush() {
+    let j=0;
+    for (const l of left) {
+      while (j+1<right.length && right[j+1].t<l.t) ++j;
+      const a=right[j], b=right[j+1];
+      if (!a || !b || a.t>l.t || b.t<l.t || ((b.index-a.index)>>>0)!==1) continue;
+      const dt=b.t-a.t;
+      if (dt<=0 || dt>TREND_MAX_RIGHT_BRACKET_MS) continue;
+      const forceN=l.force + a.force + (b.force-a.force)*(l.t-a.t)/dt;
+      if (Number.isFinite(forceN)) points.push({elapsedMs:l.t,forceN,rightBracketMs:dt,segment,
+        leftIndex:l.index,rightBeforeIndex:a.index,rightAfterIndex:b.index});
+    }
+    left=[]; right=[];
+  }
+  function cut(){ flush(); ++segment; prior=null; lastTime=null; }
+
+  for (const frame of frames) {
+    const s=frame.sample, t=frame.elapsedMs;
+    if (!s || t===null) {
+      // The firmware repeats the valid identity hello during healthy capture.
+      try {
+        const candidate:unknown=frame.line && JSON.parse(frame.line);
+        if (!frame.breakBefore && isObject(candidate) && candidate.type==="hello" && parseHello(candidate)) continue;
+      } catch { /* malformed input breaks the bracket */ }
+      cut(); continue;
+    }
+    const l=currentForce(s,"left",calibrations.left,zero.left);
+    const r=currentForce(s,"right",calibrations.right,zero.right);
+    if (l===null || r===null) { cut(); continue; }
+    if (frame.breakBefore || (prior && (
+      clockAdvance(prior,s)?.missed!==0 ||
+      s.left_faults!==prior.left_faults || s.right_faults!==prior.right_faults ||
+      s.tx_dropped!==prior.tx_dropped || s.format_faults!==prior.format_faults ||
+      ((s.left_index-prior.left_index)>>>0)>1 || ((s.right_index-prior.right_index)>>>0)>1
+    ))) cut();
+    if (s.left_new && left.at(-1)?.index!==s.left_index)
+      left.push({t:t-s.left_age_ms,force:l,index:s.left_index});
+    if (s.right_new && right.at(-1)?.index!==s.right_index)
+      right.push({t:t-s.right_age_ms,force:r,index:s.right_index});
+    prior=s; lastTime=t;
+  }
+  flush();
+  const end=points.at(-1);
+  const latest=end && lastTime!==null && end.segment===segment && lastTime-end.elapsedMs<=TREND_MAX_RIGHT_BRACKET_MS
+    ? end : null;
+  return {points,latest};
+}
+
+export function alignedTrendCsv(points: readonly AlignedForce[]) {
+  return ["time_s,force_aligned_trend_n,right_bracket_ms,segment,left_index,right_before_index,right_after_index",
+    ...points.map(p=>[p.elapsedMs/1000,p.forceN,p.rightBracketMs,p.segment,p.leftIndex,p.rightBeforeIndex,p.rightAfterIndex].join(",")),
+  ].join("\r\n")+"\r\n";
+}
+
+export function describePeakObservability(rows: readonly CaptureFrame[], c: CaptureContext) {
+  let observed_paired_max_n:number|null=null, max_paired_interval_ms:number|null=null;
+  let paired_samples=0, previousPairTime:number|null=null, eligible_frames=0;
+  for (const {sample,elapsedMs} of rows) {
+    if (!sample || elapsedMs===null) continue;
+    if (sample.left_new || sample.right_new) ++eligible_frames;
+    const {total}=pairedForces(sample,c.profile.calibrations,c.zero,c.pairSkewMs);
+    if (total===null) continue;
+    ++paired_samples;
+    observed_paired_max_n=observed_paired_max_n===null ? total : Math.max(observed_paired_max_n,total);
+    if (previousPairTime!==null) max_paired_interval_ms=Math.max(max_paired_interval_ms??0,elapsedMs-previousPairTime);
+    previousPairTime=elapsedMs;
+  }
+  return {peak_verified:false, eligible_frames, paired_samples, observed_paired_max_n, max_paired_interval_ms,
+    note:"A maximum of sampled pairs only. Events between conversions or unpaired readings may conceal the true peak."};
+}
