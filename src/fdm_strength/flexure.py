@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints, m
 
 from fdm_strength.analytical import three_point_bend_modulus_mpa, three_point_bend_stress_mpa
 
-REDUCER_VERSION = "1.3.0"
+REDUCER_VERSION = "1.4.0"
 MAX_SOURCE_BYTES = 24 * 1024**2
 MAX_SAMPLES = 500_000
 CHORD_STRAINS = (0.0005, 0.0025)
@@ -88,6 +88,15 @@ class Machine(Record):
     sample_rate_hz: Positive | None = None
     filter_description: Text | None = None
     sampling_evidence_id: Text | None = None
+    peak_validation_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = (
+        None
+    )
+    peak_validation_reference_instrument: Text | None = None
+    peak_validation_scope: Text | None = None
+    peak_validation_reviewer: Text | None = None
+    peak_validation_trials: Annotated[int, Field(ge=2)] | None = None
+    peak_validation_limit_n: Positive | None = None
+    peak_validation_max_error_n: Nonnegative | None = None
 
     @model_validator(mode="after")
     def force_range(self) -> Machine:
@@ -245,6 +254,48 @@ class FlexureParameters(Record):
 
 def validate_flexure_parameters(parameters: dict) -> FlexureParameters:
     return FlexureParameters.model_validate(parameters)
+
+
+PEAK_DEPENDENT_METRICS = frozenset(
+    ("peak_force_n", "peak_moment_n_mm", "peak_nominal_stress_mpa", "flexural_strength_mpa")
+)
+
+
+def peak_capture_assessment(parameters: dict) -> str:
+    """Classify declared evidence; this does not authenticate or inspect the referenced report."""
+    if parameters.get("source_origin") == "synthetic" and not str(
+        parameters.get("source_location") or ""
+    ).startswith("rig-capture SHA-256 "):
+        return "synthetic"
+    machine = parameters.get("machine")
+    if not isinstance(machine, dict):
+        return "unverified"
+    for key in (
+        "sampling_evidence_id",
+        "peak_validation_reference_instrument",
+        "peak_validation_scope",
+        "peak_validation_reviewer",
+    ):
+        if not isinstance(machine.get(key), str) or not machine[key].strip():
+            return "unverified"
+    digest = machine.get("peak_validation_sha256")
+    trials = machine.get("peak_validation_trials")
+    limit = machine.get("peak_validation_limit_n")
+    error = machine.get("peak_validation_max_error_n")
+    if (
+        not isinstance(digest, str)
+        or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+        or type(trials) is not int
+        or trials < 2
+        or type(limit) not in (int, float)
+        or type(error) not in (int, float)
+        or not isfinite(limit)
+        or not isfinite(error)
+        or not 0 <= error <= limit
+        or limit <= 0
+    ):
+        return "unverified"
+    return "attested"
 
 
 def measurement_setup(metadata: dict) -> dict:
@@ -713,7 +764,7 @@ def _qualify_peak(
         return _result_metric("MPa", reason="incomplete_peak_force_or_deflection")
     if force <= 0 or not _within_force_range(force, settings):
         return _result_metric("MPa", reason="peak_force_outside_verified_range")
-    if settings.source_origin == "laboratory" and not settings.machine.sampling_evidence_id:
+    if peak_capture_assessment(settings.model_dump(mode="json")) == "unverified":
         return _result_metric("MPa", reason="peak_capture_unverified")
     after = [point for point in eligible if point["row"] > row]
     documented_drop = (
@@ -762,6 +813,9 @@ def _endpoints(
         if gap:
             for key in ("peak_force_n", "peak_moment_n_mm", "peak_nominal_stress_mpa"):
                 metrics[key]["reason"] = "observed_samples_only_incomplete_loading"
+        elif peak_capture_assessment(settings.model_dump(mode="json")) == "unverified":
+            for key in ("peak_force_n", "peak_moment_n_mm", "peak_nominal_stress_mpa"):
+                metrics[key]["reason"] = "peak_capture_unverified"
     else:
         for key in ("peak_force_n", "peak_moment_n_mm", "peak_nominal_stress_mpa"):
             metrics[key]["reason"] = "missing_peak_or_force_outside_verified_range"
@@ -882,7 +936,12 @@ def reduce_flexure(source: bytes, parameters: dict, *, verified_rig_capture: boo
             flag
             for flag in (
                 displacement_status,
-                "peak_capture_unverified" if not settings.machine.sampling_evidence_id else None,
+                "peak_capture_unverified"
+                if peak_capture_assessment(metadata) == "unverified"
+                else None,
+                "peak_capture_validation_attested"
+                if peak_capture_assessment(metadata) == "attested"
+                else None,
                 "sparse_gross_section_nominal_stress" if settings.profile == "sparse" else None,
                 "published_reference_not_project_validation"
                 if settings.source_origin == "published"

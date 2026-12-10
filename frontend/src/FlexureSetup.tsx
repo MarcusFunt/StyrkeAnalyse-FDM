@@ -105,6 +105,13 @@ const instrumentation = [
   decimal("machine.sample_rate_hz", "Sample rate (Hz)", true),
   optional("machine.filter_description", "Filter description"),
   optional("machine.sampling_evidence_id", "Sampling evidence reference"),
+  optional("machine.peak_validation_sha256", "Independent comparison report SHA-256"),
+  optional("machine.peak_validation_reference_instrument", "Reference instrument ID"),
+  optional("machine.peak_validation_scope", "Validated acquisition setup and conditions"),
+  optional("machine.peak_validation_reviewer", "Validation reviewer"),
+  integer("machine.peak_validation_trials", "Independent comparison trials", true),
+  decimal("machine.peak_validation_limit_n", "Accepted maximum peak error (N)", true),
+  decimal("machine.peak_validation_max_error_n", "Measured maximum peak error (N)", true),
 ];
 const publishedProvenance = [
   field("published_source.citation", "Publication citation"),
@@ -241,7 +248,7 @@ export default function FlexureSetup({ draft, issues, disabled, onEdit, locked }
       <summary>{title}</summary>
       {fields === geometry && <GeometryReview draft={draft} />}
       {fields === mapping && <p>Use the exact headings and signs in your machine export. Source rows start at 1 and include the header and any preamble. If a separate units row follows the header, declare its source row so the importer can check and skip it.</p>}
-      {fields === instrumentation && <p>Record references to existing evidence for this configuration. The reducer determines which metrics the evidence supports.</p>}
+      {fields === instrumentation && <p>Peak qualification requires a reviewed independent dynamic comparison for this setup. Fill all peak-validation fields only from that report; a sampling reference alone is insufficient. The software records your declaration but cannot verify the report or physical instrument.</p>}
       <FieldList specs={fields} draft={draft} issues={issues} onEdit={onEdit} locked={locked} />
     </details>)}
     {draft.source_origin === "published" && <details open>

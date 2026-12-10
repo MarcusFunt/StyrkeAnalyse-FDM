@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from scipy.optimize import linprog
 from scipy.stats import t as student_t
 
+from fdm_strength.flexure import PEAK_DEPENDENT_METRICS, peak_capture_assessment
 from fdm_strength.flexure_trend_models import (
     CATEGORICAL_FACTORS,
     COUNT_FACTORS,
@@ -48,6 +49,9 @@ def _canonical_row(run_id: str, entry: dict[str, Any], outcome: str) -> dict[str
     window = parameters.get("window")
     if not isinstance(window, dict):
         window = {}
+    reason = metric.get("reason")
+    if outcome in PEAK_DEPENDENT_METRICS and peak_capture_assessment(parameters) == "unverified":
+        reason = reason or "peak_capture_unverified"
     return {
         "run_id": run_id,
         "campaign_id": parameters.get("campaign_id"),
@@ -110,8 +114,8 @@ def _canonical_row(run_id: str, entry: dict[str, Any], outcome: str) -> dict[str
         "outcome": outcome,
         "value": _finite_number(metric.get("value")),
         "unit": metric.get("unit"),
-        "eligible": metric.get("value") is not None and metric.get("reason") is None,
-        "exclusion_reason": metric.get("reason"),
+        "eligible": metric.get("value") is not None and reason is None,
+        "exclusion_reason": reason,
     }
 
 

@@ -74,4 +74,14 @@ describe("orientation comparison evidence downloads", () => {
     expect(svg).toContain("-3 N");
     expect(svg).not.toMatch(/NaN|Infinity/);
   });
+
+  it("retains attested evidence and its review warning in exports", () => {
+    const declared = { ...row, peak_capture_status: "attested", peak_validation_sha256: c,
+      peak_validation_reviewer: "Reviewer", peak_validation_scope: "Test setup" };
+    const { json, html, svg } = makeComparisonExport({ ...report, specimen_metrics: [declared] }, selection, metric);
+    expect(JSON.parse(json).specimen_metrics[0]).toMatchObject({ peak_capture_status: "attested", peak_validation_sha256: c });
+    expect(JSON.parse(json).interpretation).toContain("operator-attested");
+    expect(html).toContain("attested");
+    expect(svg).toContain("requires independent review");
+  });
 });

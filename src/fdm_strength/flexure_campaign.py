@@ -14,7 +14,15 @@ from tempfile import TemporaryDirectory
 
 from pydantic import TypeAdapter
 
-from fdm_strength.flexure import Record, Text, canonical_json, measurement_setup, reduce_flexure
+from fdm_strength.flexure import (
+    PEAK_DEPENDENT_METRICS,
+    Record,
+    Text,
+    canonical_json,
+    measurement_setup,
+    peak_capture_assessment,
+    reduce_flexure,
+)
 from fdm_strength.flexure_bundle import FILES, replay_bundle
 
 METADATA_STRATUM = (
@@ -174,15 +182,25 @@ def summarize_flexure(
         }
         if on_result is not None:
             on_result(identity, result)
+        peak_status = peak_capture_assessment(metadata)
+        machine = metadata.get("machine") or {}
         for metric, entry in result["metrics"].items():
+            reason = entry["reason"]
+            if metric in PEAK_DEPENDENT_METRICS and peak_status == "unverified":
+                reason = reason or "peak_capture_unverified"
             row = {
                 **identity,
+                "peak_capture_status": peak_status,
+                "peak_validation_reference": machine.get("sampling_evidence_id"),
+                "peak_validation_sha256": machine.get("peak_validation_sha256"),
+                "peak_validation_reviewer": machine.get("peak_validation_reviewer"),
+                "peak_validation_scope": machine.get("peak_validation_scope"),
                 "metric": metric,
                 "value": entry["value"],
                 "unit": entry["unit"],
-                "reason": entry["reason"],
+                "reason": reason,
                 "source_rows": entry["rows"],
-                "eligible": entry["value"] is not None and entry["reason"] is None,
+                "eligible": entry["value"] is not None and reason is None,
             }
             grouped[tuple(identity[key] for key in GROUP) + (metric, entry["unit"])].append(row)
             rows.append(row)

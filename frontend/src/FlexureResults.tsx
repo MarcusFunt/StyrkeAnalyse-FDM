@@ -81,7 +81,10 @@ export default function FlexureResults({ run, previous, attached, attach, downlo
   const nativeArtifact = "/api/artifacts/" + result.raw_sha256;
   const mainMetrics = ["peak_force_n", "flexural_strength_mpa", "modulus_mpa"];
   const samplingNote = result.quality_flags.includes("peak_capture_unverified");
-  const qualifiers = metadata.machine.sampling_evidence_id ? "Sampling reference supplied." : "Sampling reference missing.";
+  const qualifiers = result.quality_flags.includes("peak_capture_validation_attested")
+    ? "Peak capture validation declared; the referenced report requires independent review."
+    : result.quality_flags.includes("peak_capture_unverified") ? "Peak capture is unverified."
+      : "Synthetic reference data; no physical validation implied.";
 
   useEffect(() => {
     if (!visible) setPlotReady(false);

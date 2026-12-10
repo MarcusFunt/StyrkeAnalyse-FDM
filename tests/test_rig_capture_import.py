@@ -20,6 +20,8 @@ import pytest
 from test_run_system import _FakeStageExecutor
 
 from fdm_strength.exp_reduction_stage import main
+from fdm_strength.flexure import reduce_flexure
+from fdm_strength.flexure_campaign import summarize_flexure
 from fdm_strength.rig_capture_import import (
     BOOL_KEYS,
     COMPACT_COLUMNS,
@@ -188,6 +190,51 @@ def test_preflight_seals_force_only_and_rejects_twice_forged_total():
     fake, _, _ = fixture(forged=123.0)
     with pytest.raises(ValueError, match="must have a blank total"):
         check_flexure_upload(fake.model_dump_json().encode())
+
+
+def test_unverified_rig_peak_remains_descriptive_and_cannot_enter_comparisons():
+    request, _, source = fixture((5, 5, 5), version=3)
+    request.parameters["machine"]["sampling_evidence_id"] = "reference-alone-is-not-validation"
+    check_flexure_upload(request.model_dump_json().encode())
+    result = reduce_flexure(source, request.parameters, verified_rig_capture=True)
+    peak = result["metrics"]["peak_force_n"]
+    assert peak["value"] == pytest.approx(58.8399)
+    assert peak["reason"] == "peak_capture_unverified"
+    report = summarize_flexure([result])
+    group = next(row for row in report["groups"] if row["metric"] == "peak_force_n")
+    assert group["n_valid"] == 0 and group["mean"] is None
+    # Older saved results may contain an unqualified value with no reason.
+    peak["reason"] = None
+    old_report = summarize_flexure([result])
+    old_row = next(row for row in old_report["specimen_metrics"] if row["metric"] == "peak_force_n")
+    assert old_row["reason"] == "peak_capture_unverified" and not old_row["eligible"]
+
+
+def test_rig_peak_validation_is_explicitly_attested_not_a_reference_alone():
+    request, _, source = fixture((5, 5, 5), version=3)
+    machine = request.parameters["machine"]
+    machine.update(
+        sampling_evidence_id="synthetic-test-report",
+        peak_validation_sha256="b" * 64,
+        peak_validation_reference_instrument="synthetic-reference",
+        peak_validation_scope="synthetic-only fixture",
+        peak_validation_reviewer="synthetic-reviewer",
+        peak_validation_trials=3,
+        peak_validation_limit_n=1.0,
+        peak_validation_max_error_n=1.1,
+    )
+    failed = reduce_flexure(source, request.parameters, verified_rig_capture=True)
+    assert failed["metrics"]["peak_force_n"]["reason"] == "peak_capture_unverified"
+    machine["peak_validation_max_error_n"] = 0.9
+    accepted = reduce_flexure(source, request.parameters, verified_rig_capture=True)
+    assert accepted["metrics"]["peak_force_n"]["reason"] is None
+    assert "peak_capture_validation_attested" in accepted["quality_flags"]
+    row = next(
+        row
+        for row in summarize_flexure([accepted])["specimen_metrics"]
+        if row["metric"] == "peak_force_n"
+    )
+    assert row["eligible"] and row["value"] == pytest.approx(58.8399)
 
 
 @pytest.mark.parametrize("version", [2, 3])

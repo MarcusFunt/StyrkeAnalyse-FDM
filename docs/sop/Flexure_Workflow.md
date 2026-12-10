@@ -4,6 +4,22 @@ The active SOP path is [three-point bending](Flexure_Protocol.md). The [pilot ch
 
 ## Live hardware capture
 
+Peak metrics retain the observed sampled maximum and source rows, but are withheld
+from qualified comparisons and response models when peak capture is unverified.
+A sampling reference alone is not validation. To declare an independent dynamic
+comparison, enter its SHA-256 and reference, reference instrument, tested setup
+scope, reviewer, number of trials, accepted peak error and observed maximum error.
+The software checks that these fields are complete and the declared error meets
+the declared limit; it does not fetch or authenticate the report, assess whether
+its setup matches the real test, or physically verify any instrument. Treat an
+accepted record as operator-attested and independently review the underlying
+report. A verified rig capture itself remains a force-only acquisition and does
+not automatically establish peak fidelity. Existing unverified Runs are screened
+again when building comparisons; synthetic non-rig examples remain synthetic.
+Reducer version 1.4.0 changes the eligibility rules: preserve older results and
+their original reducer for replay; create a separately identified new analysis
+to apply the current rules.
+
 The first-pass Black Pill USB bridge, setup notes and draft sensor calibration controls are described in [Black Pill USB load-rig quickstart](BlackPill_USB_LoadRig.md). Captured CSV/JSONL remains raw acquisition output until calibration, geometry and source evidence have been reviewed.
 
 Use **Prepare capture for analysis** on the saved capture, or import its JSON

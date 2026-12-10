@@ -154,6 +154,8 @@ function CampaignComparison({ runs, download }: {
       <label className="field"><span>Comparison metric</span><select value={metric} onChange={(event) => setMetric(event.target.value)}>
         {metrics.map((key) => <option key={key} value={key}>{metricLabels[key] ?? key}</option>)}
       </select></label>
+      {(["peak_force_n", "peak_moment_n_mm", "peak_nominal_stress_mpa", "flexural_strength_mpa"].includes(metric)) &&
+        <p>Unverified peak values are withheld from comparison. A declared validation is operator-attested: independently review the report and whether it applies to this test.</p>}
       <div className="flex-summary">
         {activeGroups.map((group, index) => <article className="flex-metric" key={group.configuration_id + index}>
           <h4>{group.configuration_id} · {group.orientation}</h4>
@@ -170,7 +172,7 @@ function CampaignComparison({ runs, download }: {
         <table><thead><tr>{["Specimen", "Configuration", "Value", "Eligibility"].map((cell) => <th scope="col" key={cell}>{cell}</th>)}</tr></thead>
           <tbody>{report.specimen_metrics.filter((row) => row.metric === metric).map((row) => <tr key={row.processing_id}>
             <th scope="row">{row.specimen_id}</th><td>{row.configuration_id}</td>
-            <td>{numberLabel(row.value)} {row.unit}</td><td>{row.eligible ? "Available" : explainReason(row.exclusion_reason || row.reason)}</td>
+            <td>{numberLabel(row.value)} {row.unit}</td><td>{row.eligible ? (row.peak_capture_status === "attested" ? "Available · validation attested" : "Available") : explainReason(row.exclusion_reason || row.reason)}</td>
           </tr>)}</tbody>
         </table>
       </div>
