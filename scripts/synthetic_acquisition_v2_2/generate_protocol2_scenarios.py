@@ -54,13 +54,20 @@ class Scenario:
     no_ready_window_s: tuple[str, float, float] | None = None
     stuck_low_window_s: tuple[str, float, float] | None = None
     saturation: tuple[str, float, float] | None = None
-    environment_noise_rms_pct_fs: float = 0.0
-    creep_pct_fs_at_180s: float = 0.0
-    nonlinearity_pct_fs: float = 0.0
+    environment_noise_rms_pct_fs: float = 0.005
+    common_noise_rms_pct_fs: float = 0.003
+    sensor_error_mode: str = "bounded"
+    creep_pct_fs_at_180s: float = 0.05
+    creep_time_constant_s: float = 60.0
+    nonlinearity_pct_fs: float = 0.05
+    hysteresis_pct_fs: float = 0.05
+    repeatability_pct_fs: float = 0.03
+    zero_balance_pct_fs: float = 0.1
     temperature_start_c: float = 20.0
     temperature_end_c: float = 20.0
-    zero_temp_coeff_pct_fs_per_10c: float = 0.0
-    span_temp_coeff_pct_per_10c: float = 0.0
+    zero_temp_coeff_pct_fs_per_10c: float = 0.05
+    span_temp_coeff_pct_per_10c: float = 0.05
+    noise_correlation_time_s: float = 0.25
     encoder_inl_amplitude_deg: float = 0.0
     encoder_bad_field_window_s: tuple[float, float] | None = None
     usb_drop_window_s: tuple[float, float] | None = None
@@ -91,6 +98,15 @@ SCENARIOS = [
              zero_temp_coeff_pct_fs_per_10c=0.05, span_temp_coeff_pct_per_10c=-0.05,
              seed=8108,
              description="Selected supplier-specification terms plus an added, hypothetical correlated system-noise stress."),
+    Scenario("flat_cell_characterization_envelope", environment_noise_rms_pct_fs=0.005,
+             common_noise_rms_pct_fs=0.003, creep_pct_fs_at_180s=0.05,
+             nonlinearity_pct_fs=0.05, seed=8116,
+             description="Seeded per-cell bounded sensor realization for calibration, hysteresis, repeatability and timed creep characterization."),
+    Scenario("flat_cell_tolerance_corner_stress", environment_noise_rms_pct_fs=0.005,
+             common_noise_rms_pct_fs=0.003, sensor_error_mode="tolerance_corner",
+             creep_pct_fs_at_180s=0.05, nonlinearity_pct_fs=0.05,
+             seed=8117,
+             description="Seeded component-limit stress; simultaneous limits are not the supplier combined-error guarantee or a likely cell."),
     Scenario("right_converter_no_ready_2s", no_ready_window_s=("right", 47.0, 49.0), seed=8109,
              description="Right converter produces no ready reads for two seconds; readings age into invalidity and resume."),
     Scenario("right_converter_stuck_low_recovery", stuck_low_window_s=("right", 47.0, 49.0), seed=8110,
@@ -192,13 +208,49 @@ def thermal_error(force_n: float, temp_delta: float, zero_coeff: float, span_coe
     return CELL_FS_N * zero_coeff * temp_delta / 10.0 + force_n * span_coeff * temp_delta / 10.0
 
 
-def signal_force(force_n: float, t_s: float, contact_s: float, sensor: dict,
-                 scenario: Scenario, env_noise_n: float) -> float:
+def draw_error_fraction(limit_pct: float, mode: str, rng: np.random.Generator) -> float:
+    """Draw one reproducible signed component within its declared envelope."""
+    limit_pct = abs(float(limit_pct))
+    if limit_pct <= 0.0:
+        return 0.0
+    if mode == "tolerance_corner":
+        return float(rng.choice((-1.0, 1.0))) * limit_pct / 100.0
+    return float(rng.uniform(-limit_pct, limit_pct)) / 100.0
+
+
+def advance_ar1(previous: float, sigma: float, dt_s: float, tau_s: float,
+                rng: np.random.Generator) -> float:
+    """Stationary AR(1) update whose physical correlation time is rate invariant."""
+    if sigma <= 0.0:
+        return 0.0
+    dt = max(0.0, float(dt_s))
+    phi = math.exp(-dt / max(float(tau_s), 1e-9))
+    return phi * previous + rng.normal(0.0, sigma * math.sqrt(max(0.0, 1.0 - phi * phi)))
+
+
+def signal_force(force_n: float, t_s: float, sensor: dict, scenario: Scenario,
+                 env_noise_n: float, dt_s: float, repeatability_fraction: float | None = None) -> float:
     pos = max(0.0, force_n)
     frac = pos / CELL_FS_N
     nonlinear = CELL_FS_N * sensor["nonlinearity_fraction"] * frac * frac
-    since_contact = max(0.0, t_s - contact_s)
-    creep = CELL_FS_N * sensor["creep_fraction_at_180s"] * min(since_contact / 180.0, 1.0)
+    # A first-order load-following state creeps during a sustained load and
+    # recovers exponentially after unloading. Normalize the step response so
+    # its value at 180 s equals the declared full-scale creep term.
+    tau = max(scenario.creep_time_constant_s, 1e-9)
+    target_creep = (CELL_FS_N * sensor["creep_fraction_at_180s"] * frac
+                    / (1.0 - math.exp(-180.0 / tau)))
+    sensor["creep_state_n"] += (target_creep - sensor["creep_state_n"]) * (
+        1.0 - math.exp(-max(0.0, dt_s) / tau)
+    )
+    creep = sensor["creep_state_n"]
+    delta = pos - sensor.get("last_force_n", 0.0)
+    if abs(delta) > max(1e-9, CELL_FS_N * 1e-7):
+        sensor["loading_direction"] = 1.0 if delta > 0 else -1.0
+    sensor["last_force_n"] = pos
+    hysteresis = (sensor["loading_direction"] * CELL_FS_N
+                  * sensor["hysteresis_fraction"] * 0.5 * min(frac, 1.0))
+    repeatability = pos * (sensor["repeatability_fraction"] if repeatability_fraction is None
+                           else repeatability_fraction)
     temp = scenario.temperature_start_c + (
         scenario.temperature_end_c - scenario.temperature_start_c
     ) * min(max(t_s / SAMPLE_DURATION_S, 0.0), 1.0)
@@ -207,26 +259,29 @@ def signal_force(force_n: float, t_s: float, contact_s: float, sensor: dict,
         sensor["zero_temp_coeff_fraction_per_10c"],
         sensor["span_temp_coeff_fraction_per_10c"],
     )
-    return pos + nonlinear + creep + temp_drift + env_noise_n
+    return pos + nonlinear + creep + hysteresis + repeatability + temp_drift + env_noise_n
 
 
-def calibrate_sensor(side: str, true_counts_per_kg: float, zero_offset_counts: float,
-                     noise_sigma_counts: float, rng: np.random.Generator) -> tuple[dict, float, list[dict]]:
+def calibrate_sensor(side: str, sensor: dict, noise_sigma_counts: float,
+                     rng: np.random.Generator) -> tuple[dict, float, list[dict], list[dict]]:
     # Mirrors the app's per-cell 10-read zero + known-load calibration shape.
     # These are generated reference readings, not a physical calibration.
+    zero_offset_counts = sensor["zero_offset_counts"]
     zero = np.rint(zero_offset_counts + rng.normal(0, noise_sigma_counts, 10)).astype(np.int64)
     reference_mass_kg = 2.0
     force_n = reference_mass_kg * G
-    load_error_n = CELL_FS_N * rng.uniform(-0.0003, 0.0003)
-    loaded = zero_offset_counts + (force_n + load_error_n) / G * true_counts_per_kg
+    frac = force_n / CELL_FS_N
+    calibration_force = force_n + CELL_FS_N * sensor["nonlinearity_fraction"] * frac * frac
+    calibration_force += (CELL_FS_N * sensor["hysteresis_fraction"] * 0.5 * frac)
+    loaded = zero_offset_counts + calibration_force / G * sensor["true_counts_per_kg"]
     loaded = np.rint(loaded + rng.normal(0, noise_sigma_counts, 10)).astype(np.int64)
     records = [
-        {"side": side, "calibration_id": f"synthetic-cal-{side}-v2",
+        {"side": side, "calibration_id": f"synthetic-cal-{side}-v2.2",
          "reading_index": i + 1, "step": "unloaded_zero", "reference_mass_kg": 0.0,
          "raw_counts": int(value), "data_origin": "SYNTHETIC_NOT_MEASURED"}
         for i, value in enumerate(zero)
     ] + [
-        {"side": side, "calibration_id": f"synthetic-cal-{side}-v2",
+        {"side": side, "calibration_id": f"synthetic-cal-{side}-v2.2",
          "reading_index": i + 1, "step": "known_load", "reference_mass_kg": reference_mass_kg,
          "raw_counts": int(value), "data_origin": "SYNTHETIC_NOT_MEASURED"}
         for i, value in enumerate(loaded)
@@ -235,11 +290,107 @@ def calibrate_sensor(side: str, true_counts_per_kg: float, zero_offset_counts: f
         "zero": stats(zero.astype(float).tolist()), "loaded": stats(loaded.astype(float).tolist()),
         "referenceMassKg": reference_mass_kg,
         "countsPerKg": (float(np.mean(loaded)) - float(np.mean(zero))) / reference_mass_kg,
-        "id": f"synthetic-cal-{side}-v2",
+        "id": f"synthetic-cal-{side}-v2.2",
         "createdAt": datetime.now(LOCAL_TZ).isoformat(timespec="seconds"),
     }
-    session_zero = zero_offset_counts + float(np.mean(rng.normal(0, noise_sigma_counts, 10)))
-    return calibration, session_zero, records
+    tare_raw = np.rint(zero_offset_counts + rng.normal(0, noise_sigma_counts, 10)).astype(np.int64)
+    tare_records = [
+        {"side": side, "tare_id": f"synthetic-session-tare-{side}-v2.2",
+         "reading_index": i + 1, "elapsed_ms": i * 100,
+         "raw_counts": int(value), "data_origin": "SYNTHETIC_NOT_MEASURED"}
+        for i, value in enumerate(tare_raw)
+    ]
+    session_zero = float(np.mean(tare_raw.astype(float)))
+    return calibration, session_zero, records, tare_records
+
+
+def generate_calibration_sweep(scenario: Scenario, sensors: dict, calibrations: dict,
+                                seed: int) -> tuple[list[dict], list[dict], list[dict]]:
+    """Generate 3 × 9 × 10 exported readings per cell after 10 s load dwells."""
+    rng = np.random.default_rng(seed)
+    levels_kg = (0.0, 2.0, 5.0, 8.0, 10.0, 8.0, 5.0, 2.0, 0.0)
+    dwell_s = 10.0
+    observations: list[dict] = []
+    truths: list[dict] = []
+    calibrated: list[dict] = []
+    runtime = {}
+    for side in ("left", "right"):
+        sensor = dict(sensors[side])
+        sensor["creep_state_n"] = 0.0
+        sensor["last_force_n"] = 0.0
+        sensor["loading_direction"] = 1.0
+        sensor["noise_state_n"] = rng.normal(0.0, sensor["environment_sigma_n"])
+        sensor["last_sweep_sample_time_s"] = 0.0
+        runtime[side] = sensor
+    common_sigma_n = CELL_FS_N * scenario.common_noise_rms_pct_fs / 100.0
+    common_state_n = rng.normal(0.0, common_sigma_n) if common_sigma_n else 0.0
+    common_time_s = 0.0
+    maximum_rate = max(int(runtime[side]["sps"]) for side in ("left", "right"))
+    for cycle in range(1, 4):
+        for level_index, level_kg in enumerate(levels_kg, start=1):
+            sample_counts = {
+                side: int(runtime[side]["sps"] * dwell_s) for side in ("left", "right")
+            }
+            rate_divisors = {
+                side: maximum_rate // int(runtime[side]["sps"]) for side in ("left", "right")
+            }
+            total_steps = int(maximum_rate * dwell_s)
+            for step_index in range(1, total_steps + 1):
+                # The final ten native-rate samples are exported. The earlier
+                # dwell samples advance creep, recovery and correlated noise.
+                t_in_level = step_index / maximum_rate
+                sim_time_s = ((cycle - 1) * len(levels_kg) + (level_index - 1)) * dwell_s + t_in_level
+                common_state_n = advance_ar1(
+                    common_state_n, common_sigma_n, sim_time_s - common_time_s,
+                    scenario.noise_correlation_time_s, rng,
+                )
+                common_time_s = sim_time_s
+                for side in ("left", "right"):
+                    sensor = runtime[side]
+                    divisor = rate_divisors[side]
+                    if step_index % divisor != 0:
+                        continue
+                    sample_index = step_index // divisor
+                    force_n = level_kg * G
+                    delta_t = sim_time_s - sensor["last_sweep_sample_time_s"]
+                    sensor["noise_state_n"] = advance_ar1(
+                        sensor["noise_state_n"], sensor["environment_sigma_n"], delta_t,
+                        scenario.noise_correlation_time_s, rng,
+                    )
+                    sensor["last_sweep_sample_time_s"] = sim_time_s
+                    analog_n = signal_force(
+                        force_n, 0.0, sensor, scenario,
+                        common_state_n + sensor["noise_state_n"], delta_t,
+                        sensor["cycle_repeatability_by_cycle"][cycle - 1],
+                    )
+                    raw = int(np.clip(np.rint(
+                        sensor["zero_offset_counts"] + analog_n / G * sensor["true_counts_per_kg"]
+                        + rng.normal(0.0, sensor["noise_sigma_counts"])
+                    ), HX_MIN, HX_MAX))
+                    if sample_index > sample_counts[side] - 10:
+                        row = {
+                            "scenario_id": scenario.scenario_id, "side": side, "cycle": cycle,
+                            "level_index": level_index,
+                            "sample_index_in_export": sample_index - (sample_counts[side] - 10),
+                            "time_s": sim_time_s, "load_kg": level_kg,
+                            "raw_counts": raw, "data_origin": "SYNTHETIC_NOT_MEASURED",
+                        }
+                        observations.append(row)
+                        truths.append({
+                            **row, "ideal_force_n": force_n,
+                            "modeled_force_n_before_adc": analog_n,
+                            "modeled_error_n": analog_n - force_n,
+                            "adc_input_noise_counts_rms": sensor["noise_sigma_counts"],
+                        })
+                        cal = calibrations[side]
+                        estimated_n = ((raw - cal["zero"]["mean"])
+                                       / cal["countsPerKg"] * G)
+                        calibrated.append({
+                            **row, "calibrated_force_n": estimated_n,
+                            "force_residual_n": estimated_n - force_n,
+                            "data_origin": "SYNTHETIC_DERIVED_FROM_SYNTHETIC_RAW",
+                        })
+    return observations, truths, calibrated
 
 
 def moving_pair_window(first: float, last: float, points: list[float]) -> dict:
@@ -254,29 +405,62 @@ def moving_pair_window(first: float, last: float, points: list[float]) -> dict:
 
 def simulate(scenario: Scenario, truth: pd.DataFrame, output_dir: Path) -> dict:
     rng = np.random.default_rng(scenario.seed)
-    sensitivity_mv_v = {"left": 0.94, "right": 1.06}
     bridge_sign = {"left": 1, "right": -1}
-    sensors, calibrations, session_zero, calibration_records = {}, {}, {}, []
+    sensors, calibrations, session_zero = {}, {}, {}
+    calibration_records, tare_records = [], []
     for side in ("left", "right"):
         rate = getattr(scenario, f"{side}_sps")
-        scale = signed_scale_counts_per_kg(sensitivity_mv_v[side], bridge_sign[side])
+        # Draw each channel's sensitivity and error terms independently. The
+        # polarity is an explicit assumed wiring convention, not a random fault.
+        sensitivity_mv_v = (
+            float(rng.choice((0.85, 1.15)))
+            if scenario.sensor_error_mode == "tolerance_corner"
+            else float(rng.uniform(0.85, 1.15))
+        )
+        scale = signed_scale_counts_per_kg(sensitivity_mv_v, bridge_sign[side])
         noise = noise_counts_rms(rate)
-        zero_offset = bridge_sign[side] * 0.0005 * CELL_FS_N / G * abs(scale)
+        zero_balance_fraction = draw_error_fraction(
+            scenario.zero_balance_pct_fs, scenario.sensor_error_mode, rng
+        )
+        zero_offset = zero_balance_fraction * CELL_FS_N / G * scale
         sensor = {
             "side": side, "sps": rate, "true_counts_per_kg": scale,
-            "zero_offset_counts": zero_offset, "noise_sigma_counts": noise,
-            "nonlinearity_fraction": scenario.nonlinearity_pct_fs / 100.0 * (1 if side == "left" else -1),
-            "creep_fraction_at_180s": scenario.creep_pct_fs_at_180s / 100.0 * (-1 if side == "left" else 1),
-            "zero_temp_coeff_fraction_per_10c": scenario.zero_temp_coeff_pct_fs_per_10c / 100.0 * (1 if side == "left" else -1),
-            "span_temp_coeff_fraction_per_10c": scenario.span_temp_coeff_pct_per_10c / 100.0 * (-1 if side == "left" else 1),
+            "sensitivity_mv_v_assumed": sensitivity_mv_v,
+            "polarity_assumed": bridge_sign[side],
+            "zero_offset_counts": zero_offset, "zero_balance_fraction": zero_balance_fraction,
+            "noise_sigma_counts": noise,
+            "nonlinearity_fraction": draw_error_fraction(
+                scenario.nonlinearity_pct_fs, scenario.sensor_error_mode, rng
+            ),
+            "creep_fraction_at_180s": draw_error_fraction(
+                scenario.creep_pct_fs_at_180s, scenario.sensor_error_mode, rng
+            ),
+            "hysteresis_fraction": draw_error_fraction(
+                scenario.hysteresis_pct_fs, scenario.sensor_error_mode, rng
+            ),
+            "repeatability_fraction": draw_error_fraction(
+                scenario.repeatability_pct_fs, scenario.sensor_error_mode, rng
+            ),
+            "cycle_repeatability_by_cycle": [draw_error_fraction(
+                scenario.repeatability_pct_fs, scenario.sensor_error_mode, rng
+            ) for _ in range(3)],
+            "zero_temp_coeff_fraction_per_10c": draw_error_fraction(
+                scenario.zero_temp_coeff_pct_fs_per_10c, scenario.sensor_error_mode, rng
+            ),
+            "span_temp_coeff_fraction_per_10c": draw_error_fraction(
+                scenario.span_temp_coeff_pct_per_10c, scenario.sensor_error_mode, rng
+            ),
+            "environment_sigma_n": CELL_FS_N * scenario.environment_noise_rms_pct_fs / 100.0,
+            "creep_state_n": 0.0, "last_force_n": 0.0, "loading_direction": 1.0,
         }
         sensors[side] = sensor
-        cal, tare, raw_calibration = calibrate_sensor(side, scale, zero_offset, noise, rng)
+        cal, tare, raw_calibration, raw_tare = calibrate_sensor(side, sensor, noise, rng)
         calibrations[side], session_zero[side] = cal, tare
         calibration_records.extend(raw_calibration)
+        tare_records.extend(raw_tare)
 
     context = {
-        "id": f"synthetic-v2-{scenario.scenario_id}",
+        "id": f"synthetic-v2.2-{scenario.scenario_id}",
         "deviceId": DEVICE_ID, "firmware": FIRMWARE,
         "startedAt": datetime.now(LOCAL_TZ).isoformat(timespec="seconds"),
         "profile": {
@@ -302,10 +486,14 @@ def simulate(scenario: Scenario, truth: pd.DataFrame, output_dir: Path) -> dict:
     hello_ticks = set(range(0, int(SAMPLE_DURATION_S * 1000) + 1, 1000))
     state = {
         side: {"seen": False, "raw": 0, "t_ms": 0, "index": 0, "faults": 0,
-               "fault": False, "settle_from_ms": 0, "env": 0.0,
-               "env_sigma_n": CELL_FS_N * scenario.environment_noise_rms_pct_fs / 100.0}
+               "fault": False, "settle_from_ms": 0, "env": rng.normal(
+                   0.0, sensors[side]["environment_sigma_n"]
+               ), "env_sigma_n": sensors[side]["environment_sigma_n"], "last_read_s": 0.0}
         for side in ("left", "right")
     }
+    common_sigma_n = CELL_FS_N * scenario.common_noise_rms_pct_fs / 100.0
+    common_env_n = rng.normal(0.0, common_sigma_n) if common_sigma_n else 0.0
+    common_time_s = 0.0
     sequence, elapsed_ms, previous_tick = 0, 0, None
     encoder_ref_valid, encoder_t_ms, encoder_raw, encoder_delta = True, 0, 0, 0
     encoder_events = {}
@@ -323,8 +511,6 @@ def simulate(scenario: Scenario, truth: pd.DataFrame, output_dir: Path) -> dict:
     eligible_frames = 0
     missed = 0
     last_hello = -1
-    contact_idx = np.flatnonzero(np.asarray(truth["trueTotal"]) > 0.01)
-    contact_s = float(truth["time_s"].iloc[int(contact_idx[0])]) if len(contact_idx) else 0.0
     storage_failure_ms = (
         int(round(scenario.host_storage_failure_s * 1000))
         if scenario.host_storage_failure_s is not None else None
@@ -385,6 +571,13 @@ def simulate(scenario: Scenario, truth: pd.DataFrame, output_dir: Path) -> dict:
         if tick not in sample_ticks:
             continue
 
+        current_time_s = tick / 1000.0
+        common_env_n = advance_ar1(
+            common_env_n, common_sigma_n, current_time_s - common_time_s,
+            scenario.noise_correlation_time_s, rng,
+        )
+        common_time_s = current_time_s
+
         new = {"left": False, "right": False}
         for side in ("left", "right"):
             ideal_s = conversion_lookup[side].get(tick)
@@ -411,12 +604,14 @@ def simulate(scenario: Scenario, truth: pd.DataFrame, output_dir: Path) -> dict:
             st["t_ms"], st["seen"], new[side] = tick, True, True
             column = "plant.leftTrue" if side == "left" else "plant.rightTrue"
             force_n = force_at_conversion(truth, column, ideal_s)
-            if st["env_sigma_n"]:
-                st["env"] = 0.92 * st["env"] + rng.normal(
-                    0.0, st["env_sigma_n"] * math.sqrt(1 - 0.92**2)
-                )
-            sensed_force = signal_force(force_n, ideal_s, contact_s, sensors[side],
-                                        scenario, st["env"])
+            dt_s = max(0.0, ideal_s - st["last_read_s"])
+            st["env"] = advance_ar1(
+                st["env"], st["env_sigma_n"], dt_s,
+                scenario.noise_correlation_time_s, rng,
+            )
+            st["last_read_s"] = ideal_s
+            sensed_force = signal_force(force_n, ideal_s, sensors[side], scenario,
+                                        common_env_n + st["env"], dt_s)
             true_counts = sensed_force / G * sensors[side]["true_counts_per_kg"]
             true_counts += sensors[side]["zero_offset_counts"]
             true_counts += rng.normal(0.0, sensors[side]["noise_sigma_counts"])
@@ -604,15 +799,57 @@ def simulate(scenario: Scenario, truth: pd.DataFrame, output_dir: Path) -> dict:
         ], lineterminator="\r\n")
         writer.writeheader()
         writer.writerows(calibration_records)
+    tare_path = folder / f"{scenario.scenario_id}_session_tare_readings.csv"
+    with tare_path.open("w", encoding="utf-8", newline="") as fp:
+        writer = csv.DictWriter(fp, fieldnames=[
+            "side", "tare_id", "reading_index", "elapsed_ms", "raw_counts", "data_origin",
+        ], lineterminator="\r\n")
+        writer.writeheader()
+        writer.writerows(tare_records)
     model_truth = truth.copy()
     model_truth["data_origin"] = "SYNTHETIC_MODEL_TRUTH"
     model_truth.to_csv(folder / f"{scenario.scenario_id}_separate_model_truth.csv",
                        index=False, float_format="%.8f")
 
+    sweep_rows, sweep_truth, sweep_calibrated = generate_calibration_sweep(
+        scenario, sensors, calibrations, scenario.seed + 20_000,
+    )
+    sweep_path = folder / f"{scenario.scenario_id}_calibration_sweep.csv"
+    sweep_truth_path = folder / f"{scenario.scenario_id}_calibration_sweep_truth.csv"
+    sweep_calibrated_path = folder / f"{scenario.scenario_id}_calibration_sweep_one_point_calibrated.csv"
+    pd.DataFrame(sweep_rows).to_csv(sweep_path, index=False, float_format="%.8f")
+    pd.DataFrame(sweep_truth).to_csv(sweep_truth_path, index=False, float_format="%.8f")
+    pd.DataFrame(sweep_calibrated).to_csv(sweep_calibrated_path, index=False, float_format="%.8f")
+
     summary = {
         "scenario_id": scenario.scenario_id, "capture_sha256": sha256(capture_bytes),
         "raw_jsonl_sha256": raw_hash, "capture_bytes": len(capture_bytes),
         "calibration_readings_sha256": sha256(calibration_path.read_bytes()),
+        "session_tare_readings_sha256": sha256(tare_path.read_bytes()),
+        "calibration_sweep_sha256": sha256(sweep_path.read_bytes()),
+        "calibration_sweep_truth_sha256": sha256(sweep_truth_path.read_bytes()),
+        "calibration_sweep_one_point_calibrated_sha256": sha256(sweep_calibrated_path.read_bytes()),
+        "calibration_sweep_rows": len(sweep_rows),
+        "cell_realizations": {
+            side: {
+                "sensitivity_mv_v_assumed": sensors[side]["sensitivity_mv_v_assumed"],
+                "polarity_assumed": sensors[side]["polarity_assumed"],
+                "zero_balance_pct_fs_assumed": sensors[side]["zero_balance_fraction"] * 100.0,
+                "nonlinearity_pct_fs_assumed": sensors[side]["nonlinearity_fraction"] * 100.0,
+                "creep_pct_fs_at_180s_assumed": sensors[side]["creep_fraction_at_180s"] * 100.0,
+                "hysteresis_pct_fs_assumed": sensors[side]["hysteresis_fraction"] * 100.0,
+                "repeatability_pct_fs_assumed": sensors[side]["repeatability_fraction"] * 100.0,
+                "zero_temp_coeff_pct_fs_per_10c_assumed": (
+                    sensors[side]["zero_temp_coeff_fraction_per_10c"] * 100.0
+                ),
+                "span_temp_coeff_pct_per_10c_assumed": (
+                    sensors[side]["span_temp_coeff_fraction_per_10c"] * 100.0
+                ),
+                "calibration_counts_per_kg_estimate": calibrations[side]["countsPerKg"],
+                "session_tare_raw_mean_counts": session_zero[side],
+            }
+            for side in ("left", "right")
+        },
         "model": scenario.model, "description": scenario.description,
         "left_sps_nominal": scenario.left_sps, "right_sps_nominal": scenario.right_sps,
         "left_clock_ppm_assumed": scenario.left_clock_ppm,
@@ -639,7 +876,8 @@ def simulate(scenario: Scenario, truth: pd.DataFrame, output_dir: Path) -> dict:
         "scenario_parameters": asdict(scenario),
     }
     return {"summary": summary, "rows": rows, "truth": truth, "trace_path": trace_path,
-            "capture_path": capture_path, "scenario": scenario, "samples": samples_received}
+            "capture_path": capture_path, "scenario": scenario, "samples": samples_received,
+            "sweep_path": sweep_path, "sweep_calibrated_path": sweep_calibrated_path}
 
 
 def make_plot(results: list[dict], output_dir: Path) -> Path:
@@ -698,9 +936,65 @@ def make_plot(results: list[dict], output_dir: Path) -> Path:
     for ax in axs.flat:
         ax.grid(alpha=0.25)
         ax.legend(fontsize=8, loc="best")
-    fig.suptitle("SYNTHETIC V2.1 — uncalibrated simulated acquisition", fontweight="bold")
-    path = output_dir / "SYNTHETIC_V2_1_acquisition_overview.png"
+    fig.suptitle("SYNTHETIC V2.2 — simulated acquisition; peak unverified", fontweight="bold")
+    path = output_dir / "SYNTHETIC_V2_2_acquisition_overview.png"
     fig.savefig(path, dpi=160)
+    plt.close(fig)
+    return path
+
+
+def make_sensor_plot(results: list[dict], output_dir: Path) -> Path:
+    """Create a report-ready view of one explicitly synthetic sensor fixture."""
+    result = next(r for r in results if r["scenario"].scenario_id == "flat_cell_characterization_envelope")
+    data = pd.read_csv(result["sweep_calibrated_path"])
+    colors = {"left": "#16697A", "right": "#DB6400"}
+    fig, axs = plt.subplots(2, 2, figsize=(13.5, 9.0), layout="constrained")
+
+    for side in ("left", "right"):
+        part = data[data["side"] == side]
+        axs[0, 0].scatter(part["load_kg"], part["calibrated_force_n"], s=10, alpha=0.45,
+                          color=colors[side], label=f"{side.title()} cell")
+    x = np.linspace(0, 10, 100)
+    axs[0, 0].plot(x, x * G, color="#2D3142", linewidth=1.4, linestyle="--", label="Ideal reference")
+    axs[0, 0].set(title="One-point-calibrated sensor sweep", xlabel="Applied reference load (kg)",
+                  ylabel="Estimated force (N)")
+    axs[0, 0].legend(fontsize=8, loc="best")
+
+    for side in ("left", "right"):
+        part = data[data["side"] == side]
+        axs[0, 1].scatter(part["load_kg"], part["force_residual_n"], s=11, alpha=0.5,
+                          color=colors[side], label=f"{side.title()} cell")
+    axs[0, 1].axhline(0, color="#2D3142", linewidth=1.0, linestyle="--")
+    axs[0, 1].set(title="Residual after the 2 kg profile calibration", xlabel="Applied reference load (kg)",
+                  ylabel="Estimated − reference (N)")
+    axs[0, 1].legend(fontsize=8, loc="best")
+
+    for side in ("left", "right"):
+        part = data[(data["side"] == side) & (data["cycle"] == 1)]
+        grouped = part.groupby("level_index", sort=True).agg(
+            load_kg=("load_kg", "first"), estimate_n=("calibrated_force_n", "mean"),
+        )
+        axs[1, 0].plot(grouped["load_kg"], grouped["estimate_n"], marker="o", markersize=3,
+                       linewidth=1.1, color=colors[side], label=f"{side.title()} cell, cycle 1")
+    axs[1, 0].plot(x, x * G, color="#2D3142", linewidth=1.0, linestyle="--", label="Ideal reference")
+    axs[1, 0].set(title="Illustrative loading/unloading branch", xlabel="Applied reference load (kg)",
+                  ylabel="Estimated force (N)")
+    axs[1, 0].legend(fontsize=8, loc="best")
+
+    for side in ("left", "right"):
+        values = data.loc[data["side"] == side, "force_residual_n"].to_numpy(dtype=float)
+        axs[1, 1].hist(values, bins=22, alpha=0.58, color=colors[side], label=f"{side.title()} cell")
+    axs[1, 1].set(title="Residual distribution across exported sweep rows", xlabel="Residual (N)", ylabel="Rows")
+    axs[1, 1].legend(fontsize=8, loc="best")
+
+    for ax in axs.flat:
+        ax.grid(alpha=0.24)
+    fig.suptitle("SYNTHETIC V2.2 — seeded sensor characterization fixture", fontweight="bold")
+    fig.text(0.5, -0.01,
+             "Assumed cell and converter behavior only. Not a calibration result or measured uncertainty.",
+             ha="center", fontsize=9, color="#5B5B5B")
+    path = output_dir / "SYNTHETIC_V2_2_sensor_characterization.png"
+    fig.savefig(path, dpi=180, bbox_inches="tight")
     plt.close(fig)
     return path
 
@@ -744,6 +1038,7 @@ def main() -> None:
 
     results = [simulate(s, models[s.model], output_dir) for s in SCENARIOS]
     plot_path = make_plot(results, output_dir)
+    sensor_plot_path = make_sensor_plot(results, output_dir)
     summaries = [r["summary"] for r in results]
     (output_dir / "scenario_summary.json").write_text(
         json.dumps(summaries, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -752,7 +1047,7 @@ def main() -> None:
         output_dir / "scenario_summary.csv", index=False
     )
     manifest = {
-        "title": "Synthetic 3PB protocol-2 acquisition V2.1",
+        "title": "Synthetic 3PB protocol-2 acquisition V2.2",
         "data_origin": "SYNTHETIC_NOT_MEASURED",
         "generated_at": datetime.now(LOCAL_TZ).isoformat(timespec="seconds"),
         "source_model_sha256": source_hash,
@@ -766,7 +1061,7 @@ def main() -> None:
             "encoder_poll_ms": 20, "encoder_stale_ms": 100, "strict_pair_skew_ms": 25,
         },
         "reviewed_repository_snapshot": {
-            "commit": "c9930482a7b45145693e2d264ae930295784c8b9",
+            "commit": "c185568459f33ec7678bd85f513f378b5d62c9d3",
             "firmware_main_cpp_sha256": "ca9b351680d7552e6d85676e40bc84701efe07072283e2c0b4625a95f7d00976",
             "firmware_readme_sha256": "aa698c1ac4d42d22ab59ddba052355fdaafa2b4ee3f3eaca20414211aad22d2d",
             "python_rig_importer_sha256": "15c40295189a98c0dbe3ba60c4bf2ba0d4bc9f0b51ea72de5826249d78fa3c48",
@@ -775,16 +1070,37 @@ def main() -> None:
         "sensor_model": {
             "load_cell_capacity_assumed_kg_each": CAPACITY_KG,
             "rated_output_mv_v_nominal": 1.0,
-            "rated_output_mv_v_example_cells": {"left": 0.94, "right": 1.06},
+            "rated_output_mv_v_range_assumed": [0.85, 1.15],
+            "load_cell_terms_pct_fs_assumed": {
+                "zero_balance_limit": 0.1, "nonlinearity_limit": 0.05,
+                "hysteresis_limit": 0.05, "repeatability_limit": 0.03,
+                "creep_limit_at_180s": 0.05,
+                "zero_and_span_temperature_coefficients_per_10c": 0.05,
+            },
             "excitation_and_avdd_v_assumed": 5.0, "hx711_gain_assumed": 128,
             "hx711_input_noise_source": "AVIA HX711 V2.0 datasheet typical input noise",
             "hx711_conversion_value_model": "Model force sampled at the simulated conversion-ready timestamp; normal-run filter/step response is uncharacterized",
             "hx711_input_noise_distribution": "Gaussianized typical RMS noise; exact board/system noise distribution is unmeasured",
             "as5600_noise_assumption": "0.015 degree RMS for datasheet slow-filter condition",
+            "as5600_fixed_delay_s_assumption": 0.0022,
             "lead_mm_per_rev_assumed": LEAD_MM_PER_REV,
-            "calibration": "synthetic 10-reading unloaded zero + synthetic 2 kg reference load",
+            "environmental_noise": {
+                "common_and_independent_ar1": True,
+                "time_constant_s_assumed": 0.25,
+                "stationary_initialization": True,
+            },
+            "creep_model": {
+                "first_order_time_constant_s_assumed": 60.0,
+                "recovery_after_unload": "exponential",
+                "180s_step_response_normalized_to_declared_limit": True,
+            },
+            "adc_quantization": "rounded to signed 24-bit integer counts",
+            "calibration": "separate synthetic 10-reading per-cell zero and exact 2 kg reference load; session tare separately exported",
+            "characterization_sweep": "three 0-2-5-8-10-8-5-2-0 kg cycles; 10 s dwell per level; final ten samples per cell and level exported",
         },
         "scenario_count": len(results), "plot": plot_path.name,
+        "sensor_characterization_plot": sensor_plot_path.name,
+        "generator_sha256": sha256(Path(__file__).read_bytes()),
         "software_tests_run": False, "physical_calibration_or_validation": False,
     }
     (output_dir / "manifest.json").write_text(
@@ -792,9 +1108,11 @@ def main() -> None:
     )
     print(json.dumps({
         "output_dir": str(output_dir), "scenario_count": len(results),
-        "plot": str(plot_path), "summaries": summaries,
+        "plot": str(plot_path), "sensor_characterization_plot": str(sensor_plot_path),
+        "summaries": summaries,
     }, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
     main()
+

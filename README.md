@@ -88,7 +88,7 @@ Installed calibration and hardware acceptance remain pending. A
 [separate opt-in bench target](firmware/blackpill_f401cc/BENCH_MOTION.md)
 is for unloaded, uncoupled motor commissioning only, not assembled-rig motion.
 The recorder and physical safety controls stay independent of the container solver.
-The [synthetic 3PB acquisition generator](scripts/synthetic_acquisition_v2_1/README.md) creates protocol-2-shaped scenarios from a bundled model and declared sensor assumptions. Its output is synthetic workflow data only; it is not device capture, calibration, or SOP experimental evidence.
+The [synthetic 3PB acquisition generator](scripts/synthetic_acquisition_v2_2/README.md) creates protocol-2-shaped scenarios from a bundled model and declared sensor assumptions. Its output is synthetic workflow data only; it is not device capture, calibration, or SOP experimental evidence.
 
 For this project use Python **3.12** with the committed lockfile (the GUI and runner
 images use the Python 3.12 line). Do not use the separate Python 3.14 analysis
