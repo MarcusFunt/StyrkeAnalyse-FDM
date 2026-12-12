@@ -1,0 +1,4 @@
+# Synthetic output files are reproducible locally, not source evidence.
+/output/
+/SYNTHETIC_3PB_Acquisition_V2_2/
+__pycache__/
