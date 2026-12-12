@@ -83,6 +83,13 @@ export interface FlexureRun {
   result: FlexureResult;
 }
 
+export function needsPeakWarning(result: Pick<FlexureResult, "metadata" | "quality_flags">): boolean {
+  const { metadata, quality_flags: flags } = result;
+  const rig = typeof metadata.source_location === "string" && metadata.source_location.startsWith("rig-capture SHA-256 ");
+  return flags.includes("peak_capture_unverified") ||
+    (!flags.includes("peak_capture_validation_attested") && (metadata.source_origin !== "synthetic" || rig));
+}
+
 export interface FlexureRunSummary {
   id: string;
   created_at: string;
@@ -201,7 +208,8 @@ export const metricLabels: Record<string, string> = {
 
 const reasons: Record<string, string> = {
   endpoint_not_observed: "This endpoint was unavailable in the declared loading window.",
-  peak_capture_unverified: "Sampling evidence for capture of the force peak is missing. Add the applicable sampling record before qualifying a laboratory peak.",
+  peak_capture_unverified: "Observed samples only: peak capture has not been validated. This value is withheld from qualified comparisons.",
+  peak_capture_validation_attested: "Peak validation is operator-attested; review the independent report and its applicability. The software has not verified the report.",
   material_peak_not_confirmed: "The peak lacks the documented break or force-drop evidence required by the protocol.",
   missing_displacement_calibration: "The displacement calibration reference is missing.",
   missing_force_calibration: "The force calibration reference is missing.",

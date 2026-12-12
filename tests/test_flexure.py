@@ -386,6 +386,16 @@ def test_lab_chord_checks_sampled_anchors_and_peak_capture(golden):
     assert values(unverified)["peak_force_n"] == 120
     assert unverified["metrics"]["flexural_strength_mpa"]["reason"] == "peak_capture_unverified"
     params["machine"]["sampling_evidence_id"] = "fixture-peak-capture"
+    assert values(reduce_flexure(source, params))["flexural_strength_mpa"] is None
+    params["machine"].update(
+        peak_validation_sha256="a" * 64,
+        peak_validation_reference_instrument="synthetic-reference",
+        peak_validation_scope="synthetic-test-only",
+        peak_validation_reviewer="synthetic-reviewer",
+        peak_validation_trials=2,
+        peak_validation_limit_n=2.0,
+        peak_validation_max_error_n=1.0,
+    )
     assert values(reduce_flexure(source, params))["flexural_strength_mpa"] == 72
     source = source.replace(
         b"1,2.5,0.08533333333333333,0.08533333333333333",
@@ -585,7 +595,7 @@ def _reduce_synthetic_points(golden, points, *, loading_start_row=3, peak_event=
 )
 def test_strength_uses_complete_first_limit_history(golden, name, points, loading_start, reason):
     result = _reduce_synthetic_points(golden, points, loading_start_row=loading_start)
-    assert result["reducer_version"] == "1.3.0"
+    assert result["reducer_version"] == "1.4.0"
     assert result["metrics"]["peak_force_n"]["value"] == 120
     assert result["metrics"]["peak_force_n"]["rows"][-1] == (
         2 + max(range(len(points)), key=lambda index: points[index][1] or -1)

@@ -55,7 +55,7 @@ export function makeComparisonExport(report: Comparison, selection: ComparisonSe
   const selectedSpecimens = specimens.filter((row) => row.metric === metric);
   const groups = report.groups.filter((group) => group.metric === metric);
   const contrasts = report.contrasts.filter((contrast) => contrast.metric === metric);
-  const exportWarning = "Descriptive comparison only. Points are eligible individual specimens; diamonds are group means. Withheld values are not plotted.";
+  const exportWarning = "Descriptive comparison only. Points are eligible individual specimens; diamonds are group means. Withheld values are not plotted. Peak validation records are operator-attested and require independent review.";
   const title = metricLabels[metric] ?? metric;
   const origin = sourceLabel(selection.source_origin);
   // List submitted and omitted run IDs independently of the server's specimen rows.
@@ -69,7 +69,7 @@ export function makeComparisonExport(report: Comparison, selection: ComparisonSe
   });
   const { included, excluded, ...declaration } = selection;
   const manifest = {
-    format: "fdm-flexure-orientation-comparison", schema_version: 1, selected_metric: metric,
+    format: "fdm-flexure-orientation-comparison", schema_version: 1, selected_metric: metric, interpretation: exportWarning,
     selection: declaration, included_runs: included.map(relevantSummary),
     excluded_runs: excluded.map((run) => ({ ...relevantSummary(run), reason: "omitted_from_declared_selection" })),
     setup_fields: report.setup_fields, specimen_metrics: specimens, groups: report.groups, contrasts: report.contrasts,
@@ -85,7 +85,7 @@ export function makeComparisonExport(report: Comparison, selection: ComparisonSe
   const units = [...new Set(groups.map((group) => group.unit))];
   const W = 1000, x0 = 410, x1 = 950;
   const chartContent: string[] = [];
-  let y = 104;
+  let y = 120;
   for (const unit of units) {
     const panels = plotted.filter((p) => p.group.unit === unit);
     const values = panels.flatMap(({ group, rows }) => [
@@ -135,7 +135,8 @@ export function makeComparisonExport(report: Comparison, selection: ComparisonSe
 <desc id="figure-desc">${escape(exportWarning)}</desc>
 <text x="24" y="33" font-size="24" font-weight="bold">${escape(title)} by print orientation</text>
 <text x="24" y="59" font-size="14">${escape(origin)}</text>
-<text x="24" y="81" font-size="12">${escape(exportWarning)}</text>
+<text x="24" y="81" font-size="12">Descriptive comparison; withheld values are not plotted.</text>
+<text x="24" y="97" font-size="12">Peak validation is operator-attested and requires independent review.</text>
 ${chartContent.join("\n")}</svg>`;
 
   const row = (cells: unknown[], tags: "td" | "th" = "td") =>
@@ -157,9 +158,10 @@ ${table(["Figure row", "Configuration", "Orientation", "Eligible / submitted", "
 ${table(["Upright minus flat", "Unit", "Matching conditions"], contrasts.map((c) => row([numberLabel(c.upright_minus_flat), c.unit, conditions(report.setup_fields, c)])), "No eligible matched contrast for this metric.")}
 ${report.unmatched_comparisons.length ? `<p>Declared pair issue: ${escape(report.unmatched_comparisons.map((c) => explainReason(c.reason)).join("; "))}</p>` : ""}
 <h2>Individual specimens</h2>
-${table(["Specimen", "Configuration", "Value", "Unit", "Eligibility", "Run ID", "Processing ID", "Raw SHA-256"],
+${table(["Specimen", "Configuration", "Value", "Unit", "Eligibility", "Peak evidence", "Run ID", "Processing ID", "Raw SHA-256"],
     selectedSpecimens.map((s) => row([s.specimen_id, s.configuration_id, numberLabel(s.value), s.unit,
       s.eligible ? "Eligible" : "Withheld: " + explainReason(s.reason || s.exclusion_reason),
+      s.peak_capture_status,
       s.run?.run_id ?? "Not returned by runner; do not infer", s.processing_id, s.raw_sha256])), "No specimen values available.")}
 <h2>Runs omitted by the reviewer</h2>
 ${table(["Specimen", "Configuration", "Run ID", "Reason"], excluded.map((s) => row([s.specimen_id, s.configuration_id, s.id, "Not selected as a primary run"])), "No candidate runs were omitted.")}

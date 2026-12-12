@@ -49,6 +49,15 @@ def _case(*, origin="published"):
                 "fixture_id": "fixture-A",
                 "displacement_method": "published_export" if origin == "published" else "direct",
                 "displacement_reference": "crosshead" if origin == "published" else "midspan",
+                # Synthetic test metadata: declared evidence is not a real calibration.
+                "sampling_evidence_id": "synthetic-comparison",
+                "peak_validation_sha256": "a" * 64,
+                "peak_validation_reference_instrument": "synthetic-reference",
+                "peak_validation_scope": "synthetic-fixture",
+                "peak_validation_reviewer": "synthetic-reviewer",
+                "peak_validation_trials": 2,
+                "peak_validation_limit_n": 2.0,
+                "peak_validation_max_error_n": 1.0,
             },
         }
         if origin == "published":
@@ -74,6 +83,14 @@ def _case(*, origin="published"):
             }
         )
     return request, rows
+
+
+def test_peak_trends_reject_old_results_without_structured_evidence():
+    request, rows = _case(origin="laboratory")
+    for row in rows:
+        row["parameters"]["machine"].pop("peak_validation_sha256")
+    with pytest.raises(ValueError, match="no eligible specimen"):
+        _fit(request, rows)
 
 
 def _fit(request, rows):
