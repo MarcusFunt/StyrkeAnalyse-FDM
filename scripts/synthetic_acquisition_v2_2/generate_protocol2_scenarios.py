@@ -185,7 +185,10 @@ def force_at_conversion(frame: pd.DataFrame, column: str, t_s: float) -> float:
     # Sample truth at the simulated conversion-ready timestamp. The HX711
     # datasheet gives startup/reset/channel-change settling, not a normal-run
     # transfer function; do not pretend that settling time is a boxcar filter.
-    return model_value(frame, column, t_s)
+    # V3 may supply explicitly assumed, precomputed sensor dynamics.
+    # The original V2.2 truth sampling is unchanged without this column.
+    sensor_column = column + "_sensor_input"
+    return model_value(frame, sensor_column if sensor_column in frame else column, t_s)
 
 
 def converter_times(sps: int, phase_ms: float, ppm: float, jitter_ms: float,
