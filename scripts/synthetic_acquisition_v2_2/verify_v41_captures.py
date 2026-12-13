@@ -16,7 +16,7 @@ def main():
     root = args.run_directory
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     folders = sorted((root / "captures").iterdir())
-    if not folders or len(folders) != len(manifest["captures"]):
+    if not folders or len(folders) != len(manifest.get("captures", manifest.get("cases", []))):
         raise ValueError("Missing or unexpected capture directories")
     for folder in folders:
         name = folder.name

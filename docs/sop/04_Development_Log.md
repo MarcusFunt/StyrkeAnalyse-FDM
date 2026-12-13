@@ -621,3 +621,33 @@ Use the full preserved dossier and its source register as research authority; us
   physical calibration, independent material validation, or safety validation.
   The inherited sensor lag/ripple and all failure-tail parameters remain
   assumed. Peak verification remains false.
+
+
+## DEC-20261213-PREHARDWARE-PUBLISHED-002 — Published-shape acquisition rehearsal
+
+- On the isolated `codex/synthetic-v41-acquisition-20261213` branch, added a
+  generator reusing V4's transformed Harvard PLA loading and post-peak traces,
+  with the existing V3/V2.2 acquisition simulation. The Harvard source has
+  unknown orientation. No synthetic source mode is assigned a probability.
+- Inspected SOP Space research pages and the newer 27-curve orientation
+  digitization pack in the analysis workspace: its README identifies
+  digitized figures, missing/occluded portions and sequence proxy rather than
+  recorded time. These are comparison context, not fabricated raw dynamics.
+- Generated six aligned 10 SPS captures, three observed-tail categories in
+  each assumed orientation, and six drift-stress captures. The force-only
+  capture verifier accepted both sets 6/6; app preflight and `reduce_flexure`
+  completed for all 12. None used a real rig or browser.
+- Aligned strict-pair availability was 99.5–99.8% of sample frames; the
+  illustrative mismatch case produced 10.3–21.0%. The reducer flagged all
+  selected default full-run windows as observed-only incomplete loading; its
+  current gap predicate treats any missing force row in the loading window as
+  a gap. For example, an aligned run had three blank paired-force frames after
+  2 s, in addition to startup blanks. This does not establish a hardware defect
+  or a need to relax the analysis gate; investigate window selection and real
+  timing before changing qualification logic.
+- The first broad pytest run lacked PYTHONPATH and stopped at collection; the
+  next had 36 passes and one native-host compile failure under the system PATH.
+  A rerun includes the UCRT toolchain on PATH. The test verdict is recorded in
+  the final task report. No physical validation, certified peak capture, or
+  specimen-deflection/modulus channel has been established.
+- Rerun with `PYTHONPATH=src` and `C:\msys64\ucrt64\bin` on PATH: `python -m pytest -q tests/test_prehardware_readings.py tests/test_synthetic_v41_acquisition.py tests/test_rig_capture_import.py` — 37 passed, 4 dependency warnings.
