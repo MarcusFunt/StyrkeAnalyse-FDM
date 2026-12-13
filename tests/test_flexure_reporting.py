@@ -63,6 +63,12 @@ def test_campaign_links_figures_counts_and_uncertainty(setup_bundles, tmp_path):
     assert len(list(output.glob("*.svg"))) == 2
     assert "trace_figure" in (output / "specimen-metrics.csv").read_text()
     portable = json.loads((output / "campaign.json").read_bytes())
+    assert len(portable["trace_overlays"]) == 1
+    overlay = (output / portable["trace_overlays"][0]["file"]).read_text(encoding="utf-8")
+    assert "Midterudbøjning (mm)" in overlay and "Kraft (N)" in overlay
+    assert "Flad (n=1)" in overlay and "Stående (n=1)" in overlay
+    assert "120 N" in overlay and "110 N" in overlay
+    assert "ikke nødvendigvis verificeret brudkraft" in overlay
     for processing_id, evidence in portable["specimen_evidence"].items():
         replayed = replay_bundle(output / evidence["bundle"])
         assert replayed["processing_id"] == processing_id
@@ -122,7 +128,7 @@ def test_campaign_svg_shows_points_without_connecting_when_gap_limit_missing(tmp
     assert len(root.findall(f".//{namespace}circle")) == 3
     assert len(root.findall(f".//{namespace}path")) == 1
     assert (
-        "No recorded sample-gap limit; points shown without connecting line" in output.read_text()
+        "Ingen registreret grænse for måleinterval; punkter vises uden forbindelseslinje" in output.read_text(encoding="utf-8")
     )
 
 

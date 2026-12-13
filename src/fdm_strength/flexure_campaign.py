@@ -362,27 +362,151 @@ def _draw_trace(path: Path, identity: dict, result: dict) -> None:
             markers.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="1.6"/>')
         trace_markup = (
             '<g fill="#116b65">' + "".join(markers) + '</g><text x="78" y="46" font-size="10">'
-            "No recorded sample-gap limit; points shown without connecting line"
+            "Ingen registreret grænse for måleinterval; punkter vises uden forbindelseslinje"
             "</text>"
         )
-    x_label = "Midspan deflection (mm)" if uses_deflection else "Time (s)"
+    # Annotate the observed maximum only when the reducer provides peak evidence.
+    # This is not a statement that fracture or dynamic peak fidelity is verified.
+    peak_rows = result["metrics"].get("peak_force_n", {}).get("rows", [])
+    peak_candidates = [point for part in trace_parts for point in part
+                       if point["row"] in peak_rows]
+    if peak_candidates:
+        peak_point = max(peak_candidates, key=lambda point: point["force_n"])
+        px = 77 + 620 * (peak_point[x_key] - xmin) / (xmax - xmin or 1)
+        py = 352 - 300 * (peak_point["force_n"] - ymin) / (ymax - ymin or 1)
+        label_x = min(685, max(155, px - 8))
+        label_y = max(45, py - 9)
+        peak_text = f"{peak_point['force_n']:.3g}".replace(".", ",")
+        trace_markup += (
+            f'<circle cx="{px:.2f}" cy="{py:.2f}" r="3" fill="white" stroke="#116b65"/>'
+            f'<text x="{label_x:.2f}" y="{label_y:.2f}" text-anchor="end" '
+            f'font-family="sans-serif" font-size="11" fill="#52616b" '
+            f'stroke="white" stroke-width="2.5" paint-order="stroke">F<tspan '
+            f'baseline-shift="sub" font-size="8">maks</tspan> = {peak_text} N'
+            '<title>Observeret maksimum; ikke nødvendigvis verificeret brudkraft</title></text>'
+        )
+    x_label = "Midterudbøjning (mm)" if uses_deflection else "Tid (s)"
     label = escape(
         f"{identity['specimen_id']} · {identity['orientation']} · {identity['source_origin']}"
     )
+    grid_markup = ""
+    for i in range(1, 5):
+        xp, yp = 77 + 620*i/5, 352 - 300*i/5
+        xv, yv = xmin + (xmax-xmin)*i/5, ymin + (ymax-ymin)*i/5
+        grid_markup += (
+            f'<line x1="{xp}" y1="52" x2="{xp}" y2="352" stroke="#e8edf0"/>'
+            f'<line x1="77" y1="{yp}" x2="697" y2="{yp}" stroke="#e8edf0"/>'
+            f'<text x="{xp}" y="373" text-anchor="middle" font-size="11">{xv:.3g}</text>'
+            f'<text x="69" y="{yp+4}" text-anchor="end" font-size="11">{yv:.3g}</text>'
+        )
+    grid_markup = '<g font-family="sans-serif" fill="#52616b">' + grid_markup + '</g>'
     path.write_text(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 418" role="img">'
         f'<title>Force trace for {label}</title><rect width="740" height="418" fill="white"/>'
         '<g font-family="sans-serif" fill="#172534">'
         f'<text x="20" y="28" font-size="17">{label}</text>'
-        '<text x="24" y="202" transform="rotate(-90 24 202)">Force (N)</text>'
+        '<text x="24" y="202" transform="rotate(-90 24 202)">Kraft (N)</text>'
         f'<text x="330" y="399">{x_label}</text>'
         f'<text x="42" y="357">{ymin:.3g}</text><text x="42" y="56">{ymax:.3g}</text>'
         f'<text x="77" y="373">{xmin:.3g}</text><text x="670" y="373">{xmax:.3g}</text>'
-        '</g><path d="M77 52 V352 H697" fill="none" stroke="#172534"/>'
+        '</g>' + grid_markup + '<path d="M77 52 V352 H697" fill="none" stroke="#172534"/>'
         f"{trace_markup}"
         "</svg>\n",
         encoding="utf-8",
     )
+
+
+
+def _overlay_key(identity: dict, result: dict) -> tuple:
+    # Span variation is retained, not silently normalized. This is a descriptive
+    # force overlay, not an eligibility claim for a matched strength comparison.
+    coordinate = "deflection_mm" if any(p["deflection_mm"] is not None
+                                         for p in result["trace"]) else "time_s"
+    return (*[identity.get(k) for k in STRATUM if k != "span_mm"], coordinate)
+
+
+def _draw_overlay(path: Path, entries: list[tuple[dict, dict]]) -> bool:
+    """Shared-axis descriptive curves; preserve gaps and observed peak evidence."""
+    if len(entries) < 2:
+        return False
+    key = _overlay_key(*entries[0])
+    if any(_overlay_key(*entry) != key for entry in entries):
+        raise ValueError("overlay requires one origin, measurement setup and coordinate")
+    x_key = key[-1]
+    traces = []
+    for identity, result in entries:
+        trace = result["trace"]
+        gap = result.get("metadata", {}).get("window", {}).get("max_gap_s")
+        continuous = isinstance(gap, (int, float)) and not isinstance(gap, bool) and math.isfinite(gap) and gap > 0
+        parts = (_trace_segments(trace, x_key, gap) if continuous else
+                 [[p for p in trace if p[x_key] is not None and p["force_n"] is not None]])
+        parts = [part for part in parts if part]
+        if parts:
+            traces.append((identity, result, continuous, parts))
+    if len(traces) < 2:
+        return False
+    obs = [p for _, _, _, parts in traces for part in parts for p in part]
+    xmin, xmax = min(0., min(p[x_key] for p in obs)), max(p[x_key] for p in obs)
+    ymin, ymax = min(0., min(p["force_n"] for p in obs)), max(p["force_n"] for p in obs)
+    if xmax == xmin: xmax += 1.
+    if ymax == ymin: ymax += 1.
+    xspan, yspan = xmax-xmin, ymax-ymin
+    X=lambda x: 82+710*(x-xmin)/xspan
+    Y=lambda y: 440-345*(y-ymin)/yspan
+    fmt=lambda n: f"{n:.3g}".replace(".", ",")
+    colors={"flat":"#176b87","upright":"#b65c39"}
+    names={"flat":"Flad","upright":"Stående"}
+    pieces=['<svg xmlns="http://www.w3.org/2000/svg" width="870" height="530" viewBox="0 0 870 530" role="img">',
+            '<title>Sammenligning af kraftkurver</title><rect width="870" height="530" fill="white"/>',
+            '<g font-family="sans-serif" fill="#172534">',
+            '<text x="28" y="28" font-size="19" font-weight="600">Sammenligning af kraftkurver</text>',
+            f'<text x="28" y="49" font-size="11">{escape(str(entries[0][0].get("source_origin")))} · Fælles akser; beskrivende, ikke matchet styrkevalidering</text>',
+            '<text x="25" y="268" transform="rotate(-90 25 268)" font-size="14">Kraft (N)</text>',
+            f'<text x="437" y="487" text-anchor="middle" font-size="14">{"Midterudbøjning (mm)" if x_key=="deflection_mm" else "Tid (s)"}</text>']
+    for i in range(6):
+        x,y=X(xmin+xspan*i/5),Y(ymin+yspan*i/5)
+        pieces.extend([f'<line x1="{x:.2f}" x2="{x:.2f}" y1="95" y2="440" stroke="#e8edf0"/>',
+                       f'<line x1="82" x2="792" y1="{y:.2f}" y2="{y:.2f}" stroke="#e8edf0"/>',
+                       f'<text x="{x:.2f}" y="458" text-anchor="middle" font-size="11">{fmt(xmin+xspan*i/5)}</text>',
+                       f'<text x="73" y="{y+4:.2f}" text-anchor="end" font-size="11">{fmt(ymin+yspan*i/5)}</text>'])
+    pieces.append('<path d="M82 95 V440 H792" fill="none" stroke="#172534"/>')
+    peaks = {}
+    counts = defaultdict(int)
+    for identity, result, continuous, parts in traces:
+        orientation = identity.get("orientation", "unknown")
+        color = colors.get(orientation, "#687580")
+        counts[orientation]+=1
+        evidence = {r for m in result["metrics"].values() for r in m["rows"]}
+        peak_rows = result["metrics"].get("peak_force_n", {}).get("rows", [])
+        candidates = [p for part in parts for p in part if p["row"] in peak_rows]
+        if candidates:
+            point = max(candidates, key=lambda p:p["force_n"])
+            if orientation not in peaks or point["force_n"]>peaks[orientation]["force_n"]:
+                peaks[orientation]=point
+        pieces.append(f'<g opacity="0.76"><title>{escape(str(identity.get("specimen_id")))}</title>')
+        for part in parts:
+            sampled = _sample_trace_segment(part,evidence,max(2,2400//len(parts)))
+            if continuous:
+                d=" ".join(f"{'L' if i else 'M'}{X(p[x_key]):.2f},{Y(p['force_n']):.2f}" for i,p in enumerate(sampled))
+                pieces.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.5"/>')
+                if len(sampled)==1:
+                    pieces.append(f'<circle cx="{X(sampled[0][x_key]):.2f}" cy="{Y(sampled[0]["force_n"]):.2f}" r="1.5" fill="{color}"/>')
+            else:
+                pieces.extend(f'<circle cx="{X(p[x_key]):.2f}" cy="{Y(p["force_n"]):.2f}" r="1.2" fill="{color}"/>' for p in sampled)
+        pieces.append('</g>')
+    for i,orientation in enumerate(sorted(counts)):
+        color=colors.get(orientation,"#687580")
+        x=82+220*i
+        pieces.append(f'<line x1="{x}" x2="{x+25}" y1="73" y2="73" stroke="{color}" stroke-width="2.5"/>')
+        pieces.append(f'<text x="{x+32}" y="77" font-size="12">{escape(names.get(orientation,str(orientation)))} (n={counts[orientation]})</text>')
+        if orientation in peaks:
+            p=peaks[orientation]; px,py=X(p[x_key]),Y(p["force_n"])
+            pieces.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="3" fill="white" stroke="{color}"/>')
+            pieces.append(f'<text x="{max(160,min(780,px-7)):.2f}" y="{max(89,py-7):.2f}" text-anchor="end" font-size="11" fill="{color}" stroke="white" stroke-width="3" paint-order="stroke">F<tspan baseline-shift="sub" font-size="8">maks</tspan> = {fmt(p["force_n"])} N</text>')
+    pieces.append('<text x="28" y="511" font-size="10" fill="#52616b">Fmaks: største observerede prøveværdi pr. gruppe; ikke nødvendigvis verificeret brudkraft.</text></g></svg>')
+    path.write_text("".join(pieces),encoding="utf-8")
+    return True
+
 
 
 def write_campaign(
@@ -411,6 +535,19 @@ def write_campaign(
             filename = f"{processing_id}.svg"
             _draw_trace(staging / filename, identity, result)
             figures[processing_id] = filename if (staging / filename).is_file() else None
+        overlay_groups = defaultdict(list)
+        for identity, result in traces:
+            overlay_groups[_overlay_key(identity, result)].append((identity, result))
+        report["trace_overlays"] = []
+        for i, entries in enumerate(overlay_groups.values(), 1):
+            relative = f"overlays/overlay-{i:02d}.svg"
+            (staging / "overlays").mkdir(exist_ok=True)
+            if _draw_overlay(staging / relative, entries):
+                report["trace_overlays"].append({
+                    "file": relative,
+                    "processing_ids": [identity["processing_id"] for identity, _ in entries],
+                    "interpretation": "descriptive_only",
+                })
         for row in report["specimen_metrics"]:
             row["trace_figure"] = figures[row["processing_id"]]
         (staging / "campaign.json").write_bytes(canonical_json(report))

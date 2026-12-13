@@ -135,7 +135,7 @@ def metrics(s):
         "tail_minimum_force_fraction":float(s.tail_f.min()),"tail_end_reason":s.end_reason,
         "observed_80pct_drop":bool(np.min(s.tail_f)<=.2)}
 
-def empirical_plant(recipe,seed,shape):
+def empirical_plant(recipe,seed,shape,elastic_anchor=False):
     _,meta=v3.plant(recipe,seed,offset_mm=2. if recipe==v3.LIMIT else 0.)
     peak=meta["uncensored_failure_force_n"]
     k=meta["initial_stiffness_n_per_mm"]
@@ -147,6 +147,27 @@ def empirical_plant(recipe,seed,shape):
     dpeak=shape.slope*peak/k
     fgrid=shape.pre*peak
     dgrid=GRID*dpeak
+    anchor_applied = False
+    if elastic_anchor:
+        # The standard chord lies at nominal outer-fiber strain 0.05--0.25%.
+        # Preserve F=k*d through 0.30% and blend continuously into the
+        # empirical loading branch. This is a hybrid constitutive assumption,
+        # not a re-fit to, or independent validation on, the source dataset.
+        d_elastic = .003*meta["span_mm"]**2/(6*meta["height_mm"])
+        f_elastic = k*d_elastic
+        possible = np.flatnonzero((dgrid>=2*d_elastic)&(fgrid>f_elastic)&(dgrid<dpeak))
+        if f_elastic<peak and len(possible):
+            join = int(possible[0])
+            d_join, f_join = dgrid[join], fgrid[join]
+            augmented = np.unique(np.r_[dgrid,d_elastic])
+            original = np.interp(augmented,dgrid,fgrid)
+            transition = f_elastic+(f_join-f_elastic)*(augmented-d_elastic)/(d_join-d_elastic)
+            fgrid = np.where(augmented<=d_elastic,k*augmented,
+                             np.where(augmented<d_join,transition,original))
+            dgrid = augmented
+            anchor_applied = True
+            assert np.all(np.diff(fgrid)>=-1e-8)
+            assert abs(fgrid[-1]-peak)<1e-8
     xgrid=dgrid+fgrid/frame_k+seat*(-np.expm1(-fgrid/sf))
     target=min(peak,cap)
     # First crossing of target; avoids taking the end of a plateau.
@@ -202,7 +223,7 @@ def empirical_plant(recipe,seed,shape):
         "source_layer_mm":shape.layer_mm,"source_tail_duration_s":tail_source_duration,
         "transferred_tail_duration_s":tail_duration,"shape_slope":shape.slope,"event_s":event,
         "outcome":outcome,"duration_s":duration,"fracture_tau_s":None,
-        "modeled_peak_n":float(f.max()),"source_orientation_known":False,
+        "modeled_peak_n":float(f.max()),"source_orientation_known":False,"elastic_anchor_applied":anchor_applied,
         "source_transfer":"dimensionless travel/force, not a target-material measurement"})
     # The discrete sample grid may miss an abrupt source peak by one time step.
     v3.validate(frame,meta)
@@ -215,6 +236,7 @@ def main():
     p.add_argument("--trace-results",type=Path,required=True)
     p.add_argument("--output-dir",type=Path,required=True)
     p.add_argument("--truth-only",action="store_true")
+    p.add_argument("--elastic-anchor",action="store_true",help="Constrain early loading to the prescribed beam stiffness")
     p.add_argument("--replicates",type=int,default=5)
     a=p.parse_args()
     if not 1<=a.replicates<=50:p.error("replicates 1..50")
@@ -257,7 +279,7 @@ def main():
         for i in range(1 if recipe==v3.LIMIT else a.replicates):
             shape=train[draws[idx%len(draws)]];idx+=1
             key=f"{recipe.name}_{i+1:02d}"
-            frame,meta=empirical_plant(recipe,92000+j*100+i,shape)
+            frame,meta=empirical_plant(recipe,92000+j*100+i,shape,elastic_anchor=a.elastic_anchor)
             path=root/"model_truth"/f"SYNTHETIC_{key}.csv.gz"
             frame.assign(data_origin="SYNTHETIC_MODEL_TRUTH").to_csv(path,index=False,compression={"method":"gzip","mtime":0})
             meta.update({"scenario_id":key,"data_origin":ORIGIN,"truth_sha256":hashlib.sha256(path.read_bytes()).hexdigest()})
@@ -287,10 +309,10 @@ def main():
     pd.DataFrame(results).to_csv(root/"SYNTHETIC_specimen_summary.csv",index=False)
     if captures:pd.DataFrame(captures).to_csv(root/"SYNTHETIC_capture_summary.csv",index=False)
     manifest={"data_origin":ORIGIN,"physical_validation":False,"peak_verified":False,
-        "source_doi":DOI,"source_count":len(harvard),"training_count":len(train),"holdout_count":len(hold),
+        "source_doi":DOI,"elastic_anchor":a.elastic_anchor,"source_count":len(harvard),"training_count":len(train),"holdout_count":len(hold),
         "external_count":len(external),"rejects":reject+rej2,"validation":report.to_dict(orient="index"),
         "generator_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "limitations":["shape validation after peak normalization, not absolute strength prediction",
+        "limitations":["shape validation after peak normalization, not absolute strength prediction; published holdout scores refer to the unanchored shape library",
         "Harvard orientation not established; no validated orientation-dependent fracture law",
         "source displacement channels identical; shape transfer is an effective travel proxy, not isolated specimen deformation",
         "tail duration rescaled by assumed test speed, not target fracture kinetics",
