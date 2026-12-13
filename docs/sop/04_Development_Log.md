@@ -594,3 +594,30 @@ Use the full preserved dossier and its source register as research authority; us
 - Synthetic browser rehearsal against the existing `aab39f3` GUI used a separate headless browser profile and mocked USB, not the physical rig. A complete 8-frame capture, reload recovery, simulated USB disconnect, incomplete 8-frame recovery and another reload passed; original and same-drive backup copies matched SHA-256. Files are in `D:\SO3A_3PB_Analysis\rehearsals\SYNTHETIC_capture_20261210_211424`. Initial two download attempts failed with Windows EPERM for Playwright's default temporary path; directing the test's download/temp directory into the rehearsal folder succeeded. These copies are not independent-drive backups; the rehearsal does not validate real firmware, measurements or hardware power-failure recovery.
 - The completed and interrupted synthetic bundles were subsequently copied off-device and restored into a separate workspace; both restored SHA-256 hashes matched the PC originals. GitHub Verify run 48638226607 passed 35 browser tests but failed the published-data flow because the new "Reference instrument ID" field made the existing "Instrument ID" label ambiguous. Renamed the new label to "Independent reference device" and reran verification; this was a UI/test-disambiguation correction, not evidence of physical testing.
 - Legacy saved laboratory and rig results can lack both new quality flags. Show those results as unverified under current evidence rules rather than describing them as synthetic; non-rig synthetic examples remain explicitly synthetic. A frontend regression covers both old-data cases and an attested record.
+
+
+## DEC-20261213-V41-ACQ-001 — Optional V4.1 acquisition integration
+
+- Base revision: `c0ea38d`; branch `codex/synthetic-v41-acquisition-20261213`.
+  Optional new entry points only; prior defaults and main checkout remain unchanged.
+- Connected V4.1's summary-anchored pre-peak model to V2.2 protocol-shaped
+  acquisition, preserving separate model truth and capture metadata. Six
+  hypothetical failure/termination scenarios apply independently of orientation;
+  no scenario frequencies or installed-rig validation are claimed.
+- Source inspection found V4 shape scores based on peak-aligned normalized
+  traces and mixed external transfer. V4.1 is not that evaluated model.
+  The manifest and accompanying guide explicitly limit those comparisons.
+- Generated 12 cases at 10 SPS (six scenarios, two orientations), and a
+  separate flat abrupt-break case at 80 SPS in fresh directories under
+  `D:\SO3A_3PB_Analysis\OpenModelica_3PB\enhanced_synthetic`.
+  `verify_v41_captures.py <run-directory>` accepted 12/12 and 1/1 against
+  the branch's force-only importer verifier, respectively.
+- `python -m pytest -q tests/test_synthetic_v41_acquisition.py`:
+  14 passed. Earlier invocation through the SO3A venv failed because pytest
+  is not installed there; the first system-Python run had a wording assertion
+  failure which was corrected before the successful rerun.
+- Scope: synthetic generation, numerical invariants and branch-revision
+  importer verification only. No browser end-to-end execution, firmware test,
+  physical calibration, independent material validation, or safety validation.
+  The inherited sensor lag/ripple and all failure-tail parameters remain
+  assumed. Peak verification remains false.
