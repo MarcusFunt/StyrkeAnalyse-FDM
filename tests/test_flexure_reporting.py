@@ -69,6 +69,13 @@ def test_campaign_links_figures_counts_and_uncertainty(setup_bundles, tmp_path):
     assert "Flad (n=1)" in overlay and "Stående (n=1)" in overlay
     assert "120 N" in overlay and "110 N" in overlay
     assert "ikke nødvendigvis verificeret brudkraft" in overlay
+    assert overlay.count("Syntetiske data") == 1
+    assert 'y="519"' in overlay
+    assert "synthetic ·" not in overlay
+    for svg_path in output.glob("*.svg"):
+        svg = svg_path.read_text(encoding="utf-8")
+        assert svg.count("Syntetiske data") == 1
+        assert 'y="431"' in svg
     for processing_id, evidence in portable["specimen_evidence"].items():
         replayed = replay_bundle(output / evidence["bundle"])
         assert replayed["processing_id"] == processing_id

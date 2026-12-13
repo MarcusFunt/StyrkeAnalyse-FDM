@@ -387,8 +387,9 @@ def _draw_trace(path: Path, identity: dict, result: dict) -> None:
         )
     x_label = "Midterudbøjning (mm)" if uses_deflection else "Tid (s)"
     label = escape(
-        f"{identity['specimen_id']} · {identity['orientation']} · {identity['source_origin']}"
+        f"{identity['specimen_id']} · " + {"flat": "Flad", "upright": "Stående"}.get(identity["orientation"], identity["orientation"])
     )
+    origin_label = {"synthetic": "Syntetiske data", "published": "Publicerede data", "laboratory": "Laboratoriedata"}.get(identity["source_origin"], identity["source_origin"])
     grid_markup = ""
     for i in range(1, 5):
         xp, yp = 77 + 620*i/5, 352 - 300*i/5
@@ -401,8 +402,8 @@ def _draw_trace(path: Path, identity: dict, result: dict) -> None:
         )
     grid_markup = '<g font-family="sans-serif" fill="#52616b">' + grid_markup + '</g>'
     path.write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 418" role="img">'
-        f'<title>Force trace for {label}</title><rect width="740" height="418" fill="white"/>'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 740 440" role="img">'
+        f'<title>Force trace for {label}</title><rect width="740" height="440" fill="white"/>'
         '<g font-family="sans-serif" fill="#172534">'
         f'<text x="20" y="28" font-size="17">{label}</text>'
         '<text x="24" y="202" transform="rotate(-90 24 202)">Kraft (N)</text>'
@@ -411,6 +412,7 @@ def _draw_trace(path: Path, identity: dict, result: dict) -> None:
         f'<text x="77" y="373">{xmin:.3g}</text><text x="670" y="373">{xmax:.3g}</text>'
         '</g>' + grid_markup + '<path d="M77 52 V352 H697" fill="none" stroke="#172534"/>'
         f"{trace_markup}"
+        f'<text x="370" y="431" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#64748b">{escape(origin_label)}</text>'
         "</svg>\n",
         encoding="utf-8",
     )
@@ -450,6 +452,12 @@ def _draw_overlay(path: Path, entries: list[tuple[dict, dict]]) -> bool:
     ymin, ymax = min(0., min(p["force_n"] for p in obs)), max(p["force_n"] for p in obs)
     if xmax == xmin: xmax += 1.
     if ymax == ymin: ymax += 1.
+    def nice_step(value):
+        power = 10 ** math.floor(math.log10(value / 5))
+        return next(v * power for v in (1, 2, 2.5, 5, 10) if v * power >= value / 5)
+    xstep, ystep = nice_step(xmax-xmin), nice_step(ymax-ymin)
+    xmin, xmax = math.floor(xmin/xstep)*xstep, math.ceil(xmax/xstep)*xstep
+    ymin, ymax = math.floor(ymin/ystep)*ystep, math.ceil(ymax/ystep)*ystep
     xspan, yspan = xmax-xmin, ymax-ymin
     X=lambda x: 82+710*(x-xmin)/xspan
     Y=lambda y: 440-345*(y-ymin)/yspan
@@ -459,16 +467,17 @@ def _draw_overlay(path: Path, entries: list[tuple[dict, dict]]) -> bool:
     pieces=['<svg xmlns="http://www.w3.org/2000/svg" width="870" height="530" viewBox="0 0 870 530" role="img">',
             '<title>Sammenligning af kraftkurver</title><rect width="870" height="530" fill="white"/>',
             '<g font-family="sans-serif" fill="#172534">',
-            '<text x="28" y="28" font-size="19" font-weight="600">Sammenligning af kraftkurver</text>',
-            f'<text x="28" y="49" font-size="11">{escape(str(entries[0][0].get("source_origin")))} · Fælles akser; beskrivende, ikke matchet styrkevalidering</text>',
+            '<desc>Fælles akser; beskrivende sammenligning. Fmaks er største observerede prøveværdi pr. gruppe, ikke nødvendigvis verificeret brudkraft.</desc>',
             '<text x="25" y="268" transform="rotate(-90 25 268)" font-size="14">Kraft (N)</text>',
             f'<text x="437" y="487" text-anchor="middle" font-size="14">{"Midterudbøjning (mm)" if x_key=="deflection_mm" else "Tid (s)"}</text>']
-    for i in range(6):
-        x,y=X(xmin+xspan*i/5),Y(ymin+yspan*i/5)
+    for i in range(round(xspan/xstep)+1):
+        value=xmin+i*xstep; x=X(value)
         pieces.extend([f'<line x1="{x:.2f}" x2="{x:.2f}" y1="95" y2="440" stroke="#e8edf0"/>',
-                       f'<line x1="82" x2="792" y1="{y:.2f}" y2="{y:.2f}" stroke="#e8edf0"/>',
-                       f'<text x="{x:.2f}" y="458" text-anchor="middle" font-size="11">{fmt(xmin+xspan*i/5)}</text>',
-                       f'<text x="73" y="{y+4:.2f}" text-anchor="end" font-size="11">{fmt(ymin+yspan*i/5)}</text>'])
+                       f'<text x="{x:.2f}" y="458" text-anchor="middle" font-size="11">{fmt(value)}</text>'])
+    for i in range(round(yspan/ystep)+1):
+        value=ymin+i*ystep; y=Y(value)
+        pieces.extend([f'<line x1="82" x2="792" y1="{y:.2f}" y2="{y:.2f}" stroke="#e8edf0"/>',
+                       f'<text x="73" y="{y+4:.2f}" text-anchor="end" font-size="11">{fmt(value)}</text>'])
     pieces.append('<path d="M82 95 V440 H792" fill="none" stroke="#172534"/>')
     peaks = {}
     counts = defaultdict(int)
@@ -503,7 +512,9 @@ def _draw_overlay(path: Path, entries: list[tuple[dict, dict]]) -> bool:
             p=peaks[orientation]; px,py=X(p[x_key]),Y(p["force_n"])
             pieces.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="3" fill="white" stroke="{color}"/>')
             pieces.append(f'<text x="{max(160,min(780,px-7)):.2f}" y="{max(89,py-7):.2f}" text-anchor="end" font-size="11" fill="{color}" stroke="white" stroke-width="3" paint-order="stroke">F<tspan baseline-shift="sub" font-size="8">maks</tspan> = {fmt(p["force_n"])} N</text>')
-    pieces.append('<text x="28" y="511" font-size="10" fill="#52616b">Fmaks: største observerede prøveværdi pr. gruppe; ikke nødvendigvis verificeret brudkraft.</text></g></svg>')
+    origin = entries[0][0].get("source_origin", "")
+    footer = {"synthetic": "Syntetiske data", "published": "Publicerede data", "laboratory": "Laboratoriedata"}.get(origin, origin)
+    pieces.append(f'<text x="435" y="519" text-anchor="middle" font-size="11" fill="#64748b">{escape(footer)}</text></g></svg>')
     path.write_text("".join(pieces),encoding="utf-8")
     return True
 
